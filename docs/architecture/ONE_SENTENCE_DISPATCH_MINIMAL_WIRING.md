@@ -10,7 +10,7 @@
 1. **派活层新建 `agent_platform/dispatch/`，做控制平面，不塞进 `workflows/` 或 `runtime/`。**
    `workflows/` 是单 Run 内的 DAG 编译与多专家编排，`runtime/` 是执行期；派活要跨 Agent 创建多个任务/Run，属于控制平面，只能复用它们的端口，不能住在里面。
 2. **四个能力不是四个新平台，而是四组「已有账本 + 一个新表/一组新工具」。**
-   日程要新建 `platform_agenda_items`；成本直接读现有配额账本；记账要补上缺失的 `platform_finance_*` 迁移；操作电脑目前平台里完全没有，需要新建桌面工具并接回 `SupervisedToolGateway`。
+   日程要新建 `platform_agenda_items`；成本直接读现有配额账本；记账要补上缺失的 `platform_finance_*` 迁移；操作电脑不自研，接外部电脑工具作为受管工具，前提是先把 `local_runtime` 接回 `SupervisedToolGateway`。
 3. **未挂载模块里，真正「接线即用」的只有 `notifications.py`；`search.py` 小改可用；`value_management.py` 可接但不是本周重点；数字员工、市场、知识资产等多数是壳，别碰。**
 4. **最薄的一刀 = 1 个迁移 + `dispatch` 包 + 1 个种子脚本 + 1 处 Gateway 接线 + 改造现有「指令中心」页面。**
    不改 Workflow、不改黑板、不改知识库、不改 3D 办公室、不做复式记账。
@@ -57,7 +57,7 @@ agent_platform/dispatch/
 
 **它负责**：
 - 接收一句话，产出可审阅的计划（步骤、目标角色、能力类型、期望产出、风险级别）。
-- 把计划落库，按步骤调用不同的**端口**：任务中心、日程仓储、财务仓储、审批服务、桌面工具。
+- 把计划落库，按步骤调用不同的**端口**：任务中心、日程仓储、财务仓储、审批服务、外部电脑工具适配器。
 - 跟踪每一步的状态，给前端/飞书返回统一的 `dispatch_id` 和深链。
 
 **它不负责**：
@@ -221,38 +221,125 @@ primary key (tenant_id, item_id)
 - 增加一个系统入口：run 结算后（或定时作业）把 `platform_usage_ledger` 中未入账的 `event_id` 写成 `expense / account_code=model_cost / source=system_usage / source_ref=event_id`，金额按配置汇率换算；没有汇率就只记 USD 原币，不猜。
 - 手工记账仍由 finance agent 通过 `ledger_add_entry` 完成，保留凭证要求。
 
-### 2.4 操作电脑：平台现在没有，必须新建工具 + 接回审批
+### 2.4 操作电脑：不自研「手」，只造「缰绳」——外部工具作为受管工具接入
 
-**现状核对**：`grep -rn "computer|pyautogui|xdotool|screenshot|playwright" agent_platform` 没有找到任何桌面操作实现；`agent_platform/sandbox/` 只有 OCI 生命周期（`sandbox/oci.py`），不是桌面。所以这不是「接线」，是新建能力。
+**定位**：平台不实现截屏、点击、输入，也不内嵌 OpenClaw。外部电脑操作工具（OpenClaw 或同类）作为**受管工具后端**接入；平台只负责五件事：注册、风险、审批、审计、幂等与降级。外部工具的行为边界、系统权限、安装升级由它自己负责。
 
-**风险表达**：风险必须由**服务端工具注册表**静态声明，不能由模型选（`approval/policy.py:1-5` 的原则）。建议四个工具，而不是一个万能 `computer_action`：
+**现状核对**：`grep -rn "computer|pyautogui|xdotool|screenshot|playwright" agent_platform` 没有找到任何桌面操作实现；`agent_platform/sandbox/` 只有 OCI 生命周期（`sandbox/oci.py`），不是桌面。所以接入点是新建的，但「手」在外部。
 
-| tool_id | 动作 | RiskLevel | 策略 |
+#### 2.4.1 选型：CLI/进程适配，不直连 MCP
+
+**选最省事的：进程 + stdin/stdout JSON。**
+
+- 仓库里没有通用 outbound MCP client；`runtime/strands_mcp_provider.py` 是可选依赖，且面向「平台自己的 Gateway MCP」而不是任意外部桌面工具，直接接 MCP 还要处理 session、鉴权、重连、工具发现。
+- 外部桌面工具通常自带 CLI（或能通过 `uvx`/`npx` 启动）。进程适配最容易做：固定可执行文件、固定参数、硬超时、杀进程组、限制环境变量，**不经过 shell**。
+- 如果外部工具只提供 MCP，用一个独立的 `mcp-proxy` 进程把它包成 CLI（不在本仓库实现、不归平台维护）；平台仍然只对接 CLI，不引入 MCP 客户端。
+- 配置（环境变量，不新增配置文件）：
+  - `DESKTOP_TOOL_CMD=/absolute/path/to/openclaw`（必须是绝对路径，禁止 `sh -c`）
+  - `DESKTOP_TOOL_TIMEOUT_SECONDS=30`
+  - `DESKTOP_TOOL_PROFILE=default`（透传给外部工具的 profile/账号名）
+
+**调用协议**（平台 <-> 外部工具）：
+
+```json
+// stdin
+{"action":"observe|open|input|command","arguments":{...},"idempotency_key":"tenant:run:call"}
+
+// stdout
+{"status":"succeeded|failed","output":{...},"error":{"code":"...","message":"..."}}
+```
+
+平台只读 stdout 的 JSON，限制输出大小（默认 1 MiB）；stderr 只保留尾部 500 字符并脱敏。外部工具负责把截图落到临时文件并返回 `{"artifact_path": "..."}`；适配器再通过现有文件资产端口登记，避免把大图塞进模型上下文。
+
+#### 2.4.2 注册：一个适配文件 + 四个固定工具
+
+新增 `agent_platform/tools/external_desktop.py`，定义四个 `ToolDefinition` 并合并进 `REGISTRY_TOOL_HANDLERS`（`agent_platform/tools/registry_tools.py:1120-1242`）。四个定义都必须提供 `resource_resolver`、`resource_authorizer` 和 `input_schema`：`SupervisedToolGateway` 构造时会强制校验前两者，缺一个就拒绝启动（`tools/gateway.py:106-117`）；`input_schema` 在调用前由 jsonschema 校验，是第一道输入防线（`tools/gateway.py:239-249`）。
+
+**不做动态工具发现**：外部工具新增能力时，必须新增一个经过风险评审的 `ToolDefinition`；模型不能传任意 `action` 字符串，避免「一个万能工具」把风险等级变成模型可选项。工具仍然只在 Agent 的 `tool_ids` 声明后才暴露（`deploy/local_runtime.py:673-683`）。
+
+#### 2.4.3 风险等级：四档，按最坏后果定
+
+| 平台 tool_id | 外部 action | RiskLevel | 策略 |
 |---|---|---|---|
-| `computer_observe` | 截屏、列窗口、读当前前台应用 | `READ_ONLY` | 自动执行，写审计 |
-| `computer_open` | 打开 App/URL、切换窗口、滚动 | `INTERNAL_REVERSIBLE` | 自动执行，写审计 |
-| `computer_input` | 点击、输入文本、按键、粘贴 | `EXTERNAL_OR_IRREVERSIBLE` | 必须人工审批；审批绑定完整动作摘要 |
-| `computer_shell` | 执行命令/脚本、删文件、登录、支付 | `FINANCIAL_OR_SECURITY` | Agent 不可执行，只允许人工在控制台直接操作 |
+| `desktop_observe` | 截屏、列窗口、读前台应用 | `READ_ONLY`（L0） | 自动执行，写 `platform_tool_audit` |
+| `desktop_open` | 打开 App/URL、切换窗口、滚动 | `INTERNAL_REVERSIBLE`（L1） | 自动执行，写审计 |
+| `desktop_input` | 点击、输入文本、按键、粘贴 | `EXTERNAL_OR_IRREVERSIBLE`（L2） | 调用前必须有人工审批；审批绑定完整动作摘要 |
+| `desktop_command` | 执行命令/脚本、删文件、登录、支付 | `FINANCIAL_OR_SECURITY`（L3） | Agent 永远不可执行；只允许人在控制台直接操作 |
 
-对应 `RiskLevel` 见 `approval/policy.py:16-20`：L2 需要 `approval_id` 且 `approved_action_hash == request.digest()`（`policy.py:80-88`）；L3 直接拒绝（`policy.py:74-78`）。
+对应 `RiskLevel` 见 `agent_platform/approval/policy.py:16-20`：L2 需要 `approval_id` 且 `approved_action_hash == request.digest()`（`policy.py:80-88`）；L3 直接拒绝（`policy.py:74-78`）。
 
-**审批怎么走**：
-1. 模型调用 `computer_input` → `SupervisedToolGateway.call` 在 `tools/gateway.py:313-339` 校验 `approval_id`；没有则 `ToolExecutionDenied("valid human approval is required")`。
-2. 派活层/运行层捕获「需要审批」的拒绝，调用 `ApprovalService.request(...)` 写 `platform_approvals`（表在 `storage/postgres/001_platform_core.sql:107-125`，`risk_level` 只允许 2..3）。
-3. 前端在现有审批中心 `/operations/approvals` 批准；`PostgresApprovalVerifier.consume`（`approval/postgres.py:13-40`）校验 digest/run/policy_version 并一次性消费。
-4. 批准后带 `approval_id` 重试该工具调用；`PostgresToolEffectStore`（`tools/idempotency.py:135`）保证同一个 `run_id+call_id` 不会重复点击/重复输入。
+`desktop_command` 保留注册是为了让模型看到明确边界并留下 `denied` 审计，不是给 Agent 留后门；它没有可用的 Agent 执行路径。
 
-**必须先修的前置**：`deploy/local_runtime.py:853-864` 现在是直接调 handler，审批和执行期策略完全不生效。要把工具调用改成走 `SupervisedToolGateway`（`tools/gateway.py:92-120`），并在 `build_run_execution` 里注入：
-- `approval_verifier = PostgresApprovalVerifier(connection_factory)`
-- `audit_sink = PostgresAuditSink(connection_factory)`
-- `idempotency_store = PostgresToolEffectStore(connection_factory)`
-- 每次工具调用生成 `call_id`（uuid），并传 `run_id/agent_id/actor_roles=("*",)`
+#### 2.4.4 审批必须卡在调用之前
 
-当前注册表里的工具风险都在 L0/L1（`registry_tools.py:1120-1242`），改成 Gateway 不会阻断现有工具；只有新增的 `computer_input` 会进入审批。
+1. 模型调用 `desktop_input` → `SupervisedToolGateway.call` 先做 `resource_resolver`，资源由服务端从参数推导（`desktop:screen` / `desktop:<app_id>` / `desktop:command`），**不接受模型自报**。
+2. 构造 `ActionRequest(action=tool_name, resource=resolved, parameters=normalized_args, actor_id, approval_id)`，在 handler/子进程启动**之前**执行 `SupervisedPolicy.evaluate`（`tools/gateway.py:313-339`）。没有审批就直接 `ToolExecutionDenied("valid human approval is required")`，外部工具进程根本不会启动。
+3. 运行层捕获这个拒绝，调用 `ApprovalService.request(...)` 写 `platform_approvals`（表在 `storage/postgres/001_platform_core.sql:107-125`，`risk_level` 只允许 2..3），把 `approval_id` 挂到当前 Run 的待决策项上。
+4. 前端在现有审批中心 `/operations/approvals` 批准；`PostgresApprovalVerifier.consume`（`approval/postgres.py:13-40`）校验 digest、run、policy_version 并一次性消费。
+5. 批准后带 `approval_id` 重试同一工具调用；`approval_id` 由运行层从步骤/干预记录读取，**不由模型传入**。`PostgresToolEffectStore` 保证不会重复点击/重复输入。L3 不进入审批，直接返回「需你本人操作」，派活步骤标记 `skipped`。
 
-**执行端**：新增 `agent_platform/desktop/executor.py`，定义 `DesktopExecutor` 协议 + macOS 实现（`screencapture` / `open` / `osascript`，固定动作枚举，**不做任意 shell**）+ 一个返回「不支持」的 Null 实现。`computer_*` handler 只调用这个协议，不让模型拼命令。这样在 Linux/CI 上可以单测，在用户的 Mac 上可演示。
+#### 2.4.5 action_digest 怎么算
 
-**第一版范围**：只做 `computer_observe` / `computer_open` / `computer_input`（输入文本到当前焦点）。`computer_shell` 只建模、不实现执行端。
+完全复用现有策略的摘要，不另造一套（`approval/policy.py:31-45`）：
+
+```python
+canonical = json.dumps(
+    {"action": tool_name, "resource": resolved_resource,
+     "actor_id": actor_id, "parameters": normalized_args},
+    ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False,
+)
+digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+```
+
+关键约束：
+
+- `parameters` 必须是**归一化后的外部动作参数**（补默认值、去未知键、统一类型），审批时和重试时用同一个归一化函数；否则 digest 必然不匹配。
+- `parameters` 里不要把 `approval_id`、时间戳、trace id 这类易变字段算进去；截图/窗口句柄等运行时值由服务端在调用前固定并写进参数，不能由外部工具回填后再算 digest。
+- `resource` 必须由 `resource_resolver` 从参数确定性推导，例如 `desktop:<bundle_id>` 或 `desktop:screen`；路径类资源要 `realpath` 规范化。
+- 如果外部工具会改写参数（例如自动补全坐标），在**调用前**完成归一化，调用后不再重算 digest。
+
+#### 2.4.6 幂等：平台兜底，外部工具可选配合
+
+- Gateway 对 L2/L3 强制要求幂等存储、`run_id`、`call_id`（`tools/gateway.py:282-311`）；缺任何一项直接拒绝。
+- `call_id` 由运行层为每个逻辑工具调用生成一次，重试同一逻辑调用时复用；`PostgresToolEffectStore`（`tools/idempotency.py:135`）在子进程启动前 `claim`，成功后 `complete`，失败 `fail`。
+- 相同 `(tenant_id, run_id, call_id)` + 相同 digest → 返回已存结果（`replayed`）；digest 不同 → 拒绝；状态不是 `retryable` → 拒绝并要求对账。
+- 同时把 `idempotency_key = "tenant:run:call"` 透传给外部 CLI（若它支持）；外部工具不支持时，以平台 effect store 为准，语义是 **at-most-once**，绝不自动重试。
+- 超时发生在子进程启动之后 = 副作用未知：标记 `failed`，进入现有 Run 页的 tool-effect 对账（`/operations/runs/:runId`），不自动重试。
+
+#### 2.4.7 失败与超时怎么回报
+
+| 情况 | 适配器返回 code | 处理 |
+|---|---|---|
+| 可执行文件不存在/不可执行/版本不兼容 | `unavailable` | 不启动；返回结构化错误；派活步骤 `skipped` |
+| 启动后超过 `DESKTOP_TOOL_TIMEOUT_SECONDS` | `timeout` | 杀进程组；effect 标记 failed；需对账，不重试 |
+| 非零退出 | `tool_error` | 带 stderr 尾部（脱敏）；effect failed；返回给模型 |
+| stdout 不是合法 JSON / 超过大小限制 | `invalid_output` | 视为失败；不信任输出内容 |
+| 策略/授权拒绝 | `denied` | Gateway 直接抛 `ToolExecutionDenied`；不启动进程 |
+
+统一返回给模型的结构是 `{"status":"failed","code":"...","message":"..."}`，同时写 `platform_tool_audit`（`outcome=failed/denied`）。派活步骤记 `failed` 并保留错误，不把技术栈信息直接抛给用户。
+
+#### 2.4.8 外部工具不可用时怎么降级
+
+- 适配器内置 `probe()` 健康探针（不注册成 LLM 工具）：执行 `<cmd> --version` 或一次 3 秒的 `observe`，缓存 30 秒；派活前和 Run 启动时各探一次。
+- 不可用时的行为：
+  - **L2 步骤先 `probe()` 再申请审批**，避免让人批准一个注定失败的操作；
+  - 工具仍然注册，但调用直接返回 `{"status":"unavailable","message":"外部电脑工具未安装或未启动，已跳过电脑步骤"}`；
+  - `dispatch` 把 desktop 步骤标记 `skipped`，其余步骤照常执行，结果页给出可操作提示（安装/启动哪个命令）；
+  - **绝不回退到平台自研自动化、`shell=True` 或任意脚本**。
+- 如果外部工具只支持部分动作，`probe()` 返回 `supported_actions`；不支持的子能力对应工具返回 `unavailable`，planner 不生成该步骤。
+- 平台不负责静默安装或升级外部工具；版本不兼容就显式失败。
+
+#### 2.4.9 前置条件（否则审批只是纸面）
+
+- **必须先把 `deploy/local_runtime.py` 接回 `SupervisedToolGateway`**：`deploy/local_runtime.py:853-864` 现在直接调 handler，审批和执行期策略完全不生效。
+- 在 `build_run_execution` 注入：
+  - `approval_verifier = PostgresApprovalVerifier(connection_factory)`
+  - `audit_sink = PostgresAuditSink(connection_factory)`
+  - `idempotency_store = PostgresToolEffectStore(connection_factory)`
+  - 每次工具调用生成 `call_id`（uuid），传 `run_id/agent_id/actor_roles=("*",)`；`actor_id` 取 Run 的 `created_by`（发起人），不是 Agent id，这样审批摘要把人绑定住。
+- 依赖表已存在：`platform_tool_audit`（`001_platform_core.sql:147`）、`platform_tool_effects`（`013_tool_effect_idempotency.sql`）、`platform_approvals`（`001_platform_core.sql:107`）。
+- `ops` 等角色的 `tool_ids` 要显式包含 `desktop_*`，否则 `tool_schemas_for_llm` 不会暴露（`deploy/local_runtime.py:673-683`）。
+- 外部工具以独立进程运行，平台只给它最小环境变量和白名单参数；不把平台数据库 DSN、密钥传给它。
 
 ### 2.5 一句话派活：载体是「计划 + 步骤」，不是一张任务表
 
@@ -309,18 +396,19 @@ primary key (tenant_id, item_id)
 |---|---|
 | `agent_platform/production.py` | 在 `create_scheduler_router` 之后（约 1102 行）挂 `create_dispatch_router`；注入 `connection_factory`、`run_execution.task_service_resolver`、registry resolver、`approval_service`、planner 模型 |
 | `agent_platform/scheduling/service.py` | `DEFAULT_JOBS` 加 `agenda_reminder`；加 `_job_agenda_reminder`，复用 `_notify` 与 `platform_notification_log` |
-| `deploy/local_runtime.py` | 把 853-864 的直接 handler 调用改成 `SupervisedToolGateway.call_resolved`；在 `build_run_execution` 注入审批校验、审计、幂等存储；生成 `call_id` |
+| `deploy/local_runtime.py` | 把 853-864 的直接 handler 调用改成 `SupervisedToolGateway.call_resolved`；在 `build_run_execution` 注入审批校验、审计、幂等存储；生成 `call_id`。**这是 2.4 外部电脑工具审批生效的前置，不做则审批只是纸面。** |
 | `agent_platform/tools/registry_tools.py` | 四个 `ledger_*` handler 改调统一仓储（去掉硬编码 `LEDGER_ROOT`，允许 `source='system_usage'` 免凭证）；`REGISTRY_TOOL_HANDLERS` 合并新工具 |
 | `agent_platform/tools/company_tools.py`（新建） | `agenda_create` / `agenda_list` / `cost_query` 三个工具：让 secretary/finance 在对话里也能直接办，而不是只靠派活层 |
 
-### 4.3 操作电脑（2 个文件，可后置到 P0.5）
+### 4.3 操作电脑（1 个文件 + 1 组配置，可后置到 P0.5）
 
 | 文件 | 内容 |
 |---|---|
-| `agent_platform/desktop/executor.py`（新建） | `DesktopExecutor` 协议、macOS 实现、Null 实现、固定动作枚举 |
-| `agent_platform/tools/computer_tools.py`（新建） | `computer_observe` / `computer_open` / `computer_input` 三个 `ToolDefinition`，风险分别为 0/1/2 |
+| `agent_platform/tools/external_desktop.py`（新建） | 外部电脑工具 CLI 适配层 + `desktop_observe` / `desktop_open` / `desktop_input` / `desktop_command` 四个 `ToolDefinition`；含 health 探针、超时/错误归一化、输出大小限制；合并进 `REGISTRY_TOOL_HANDLERS` |
+| 环境配置（不新增文件） | `DESKTOP_TOOL_CMD`、`DESKTOP_TOOL_TIMEOUT_SECONDS`、`DESKTOP_TOOL_PROFILE` |
 
-> 如果一周内只能保一个，保 `computer_observe + computer_open`（能演示「打开浏览器/应用并截屏回报」），`computer_input` 的审批链路用现有审批中心做一次手工演示即可。
+> 外部工具本体不进仓库、不由平台安装升级。若它只提供 MCP，用一个独立的 `mcp-proxy` 包成 CLI，平台仍只对接 CLI。
+> 如果一周内只能保一个，保 `desktop_observe + desktop_open`（能演示「打开浏览器/应用并截屏回报」），`desktop_input` 的审批链路用现有审批中心做一次手工演示即可。
 
 ### 4.4 种子：让「公司」第一次有员工
 
@@ -344,7 +432,7 @@ primary key (tenant_id, item_id)
 
 - 不改 `workflows/`、`blackboard/`、`knowledge/`、`graph/`、`marketplace/`、`digital_employees`。
 - 不做复式记账、不做结账/报表准则、不做发票 OCR。
-- 不做任意 shell / 远程桌面 / 多屏控制；只做固定动作枚举。
+- 不自研桌面执行、不内嵌 OpenClaw；不把 `desktop_command` 暴露给 Agent；不负责外部工具的安装/升级/系统权限；不做远程桌面/多屏控制。
 - 不改执行图结构（单节点 assistant + 工具循环），不迁移那 8901 行 runtime 平行实现。
 - 不做 RLS、不统一三套事件队列、不做连接池；这些是后续治理项，不阻塞演示。
 - 不做多 Agent 并行计划；首版串行执行，最多 3 步，失败即停在当前步。
@@ -353,7 +441,7 @@ primary key (tenant_id, item_id)
 
 1. **排日程 + 记账**：`明天下午三点提醒我和客户开会，另外记一笔 2000 元服务费，凭证用我刚上传的发票` → 生成 1 个 `platform_agenda_items`、1 个 `platform_finance_entries`、1 条提醒作业记录。
 2. **算成本**：`把上周所有 Agent 的模型成本拉出来，按角色分` → 返回 `platform_usage_ledger` 聚合结果，显示 USD 与估算 CNY。
-3. **派活 + 操作电脑**：`打开浏览器，搜索今天的 AI 新闻，截个图发我` → 计划 2~3 步，`computer_open` 自动执行，`computer_input` 进入审批中心，批准后执行并回传截图资产。
+3. **派活 + 操作电脑**：`打开浏览器，搜索今天的 AI 新闻，截个图发我` → 计划 2~3 步，`desktop_open` 通过外部工具自动执行，`desktop_input` 进入审批中心，批准后由外部工具执行并回传截图资产。
 4. **跨角色**：`让财务把上个月的账报给我` → 路由到 finance，`ledger_report` 返回真实数据，而不是模型编造。
 
 ---
@@ -367,7 +455,9 @@ primary key (tenant_id, item_id)
 | 调度器 `DEFAULT_JOBS` 新增作业写错，启动即异常 | 平台起不来 | 作业初始化失败已被 `start()` 捕获并只记日志（`scheduling/service.py:160-168`）；单测覆盖 `_job_agenda_reminder` 正常/空/异常三分支 |
 | 计划模型输出非法 JSON / 幻觉角色 | 派错人或派不出去 | 严格 schema + `capability` 必须在注册表白名单；解析失败回落规则模板；最多 3 步；未解析角色则整单停在 `planned` |
 | 一句话默认执行高风险动作 | 误操作 | 两段式确认；L2 必须审批，L3 直接 `skipped`；审批 digest 绑定 actor/resource/parameters（`approval/policy.py:31-45`） |
-| 桌面工具在 API 进程内执行 | 误伤主机 | 固定动作枚举、无任意 shell、`computer_shell` 不实现；`computer_input` 走审批与幂等；执行端协议可替换为 Null |
+| 外部工具被错误参数/恶意输入驱动 | 误伤主机 | 固定可执行文件与动作枚举、无 shell、输入 schema 校验；L2 审批绑定归一化参数，L3 永不暴露给 Agent；`resource_resolver` 只认服务端推导的资源 |
+| 外部工具不可用或版本不兼容 | 电脑步骤失败、演示中断 | `probe()` 健康探针 + 30 秒缓存；不可用时步骤标记 `skipped` 并给安装/启动提示；不回退自研自动化，不静默安装 |
+| 外部工具超时后副作用未知 | 重复点击/重复输入 | 启动前 `claim` effect；超时标记 failed 并进入 tool-effect 对账；不自动重试；`idempotency_key` 透传外部工具 |
 | Gateway 接线改变现有工具行为 | 现有 Agent 调工具失败 | 当前工具风险全为 L0/L1（`registry_tools.py:1120-1242`），不需要审批；单测覆盖每个现有工具的 `call_resolved` |
 | 财务表迁移与既有 135 个迁移冲突 | 迁移失败 | 新编号 111，带 `.sha256`；`scripts/validate_migrations.py` 只读校验；在空 PG 16 上全量跑一遍 |
 | `task_dispatch` 的 `platform_tasks` 外键 | Agent 间转派失败 | 种子脚本 upsert `platform_agents` 影子行（`028...:27`）；或后续迁移删除该 FK，二选一 |
@@ -380,21 +470,25 @@ primary key (tenant_id, item_id)
 ```bash
 # 后端语法与导入
 python -m compileall agent_platform/dispatch agent_platform/tools/company_tools.py \
-  agent_platform/tools/computer_tools.py agent_platform/desktop scripts/seed_company.py
+  agent_platform/tools/external_desktop.py scripts/seed_company.py
 
 # 迁移文件名/校验和（不需要数据库）
 python scripts/validate_migrations.py --directory agent_platform/storage/postgres
 
-# 新增纯函数与服务单测（用假仓储/假任务中心端口）
+# 新增纯函数与服务单测（用假仓储/假任务中心端口/假子进程）
 python -m pytest tests/test_dispatch_routing.py tests/test_dispatch_service.py \
-  tests/test_agenda_service.py tests/test_finance_ledger.py -q
+  tests/test_agenda_service.py tests/test_finance_ledger.py \
+  tests/test_external_desktop_adapter.py -q
+
+# 外部桌面适配器重点覆盖：digest 归一化前后一致、超时杀进程、非零退出、
+# 非法 JSON、可执行文件缺失、health 不可用、L2 未审批时绝不启动子进程
 
 # 前端门禁
 cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 ```
 
-**能证明**：路由函数、计划 schema、状态机、仓储 SQL 形状、前端类型与构建、迁移命名。
-**不能证明**：worker 真的 claim 了 Run、工具真的执行、审批真的消费、飞书真的收到、桌面真的被操作。
+**能证明**：路由函数、计划 schema、状态机、仓储 SQL 形状、外部工具 CLI 协议的解析与错误归一化、`action_digest` 稳定性、前端类型与构建、迁移命名。
+**不能证明**：worker 真的 claim 了 Run、外部电脑工具真的被调用、审批真的消费、飞书真的收到、桌面真的被操作。
 
 ### 5.3 有 PG/Redis/MinIO 的机器上做的端到端验证
 
@@ -402,8 +496,10 @@ cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build
 # 1. 迁移
 PG_DSN=... ./scripts/migrate_postgres.sh
 
-# 2. 起服务（仓库自带的本地入口）
+# 2. 起服务（仓库自带的本地入口；外部电脑工具必须已安装并可执行）
 LOCAL_OBJECT_STORAGE_DIR=/tmp/fde-files \
+DESKTOP_TOOL_CMD=/absolute/path/to/openclaw \
+DESKTOP_TOOL_TIMEOUT_SECONDS=30 \
   python -m uvicorn deploy.local_app:app --host 127.0.0.1 --port 8000
 
 # 3. 种公司
@@ -414,12 +510,18 @@ curl -s -X POST http://127.0.0.1:8000/api/platform/v1/dispatch \
   -H 'content-type: application/json' \
   -d '{"text":"明天下午三点提醒我和客户开会，另外记一笔 2000 元服务费"}'
 
-# 5. 查结果
+# 5. 一句话派活（电脑操作）
+curl -s -X POST http://127.0.0.1:8000/api/platform/v1/dispatch \
+  -H 'content-type: application/json' \
+  -d '{"text":"打开浏览器，搜索今天的 AI 新闻，截个图发我"}'
+
+# 6. 查结果
 curl -s http://127.0.0.1:8000/api/platform/v1/dispatch/<dispatch_id>
 psql "$PG_DSN" -c "select * from platform_dispatch_steps order by created_at desc limit 5"
 psql "$PG_DSN" -c "select * from platform_agenda_items order by created_at desc limit 5"
 psql "$PG_DSN" -c "select * from platform_finance_entries order by created_at desc limit 5"
 psql "$PG_DSN" -c "select * from platform_tool_audit order by created_at desc limit 20"
+psql "$PG_DSN" -c "select * from platform_tool_effects order by updated_at desc limit 20"
 psql "$PG_DSN" -c "select * from platform_approvals where status='pending'"
 ```
 
@@ -428,7 +530,8 @@ psql "$PG_DSN" -c "select * from platform_approvals where status='pending'"
 - 任务类步骤的 `run_id` 在 `platform_runs` 里能查到，且 `platform_runs.created_by` 是发起人。
 - 日程条目出现在 `platform_agenda_items`，提醒作业在 `platform_scheduled_job_runs` 有记录。
 - 记账流水在 `platform_finance_entries`，且 `source_ref` 不重复。
-- 电脑操作在 `platform_tool_audit` 有 `started/succeeded/denied` 记录；L2 操作在 `platform_approvals` 有待审记录。
+- 电脑操作在 `platform_tool_audit` 有 `started/succeeded/denied` 记录；L2 操作在 `platform_approvals` 有待审记录，批准前 `platform_tool_effects` 没有 `succeeded`。
+- 把 `DESKTOP_TOOL_CMD` 指向一个不存在的路径重启，电脑步骤应变成 `skipped`/`unavailable`，其余步骤不受影响，且没有回退到任何自研执行或 shell。
 
 ### 5.4 已知但本期不解决
 
