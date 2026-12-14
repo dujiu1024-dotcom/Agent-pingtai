@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
 import { ErrorState, LoadingState } from '@/components/States'
+import { Pagination } from '@/components/Pagination'
 import { apiClient } from '@/lib/api/api-client'
 import { useRegistryCaches } from '@/lib/registry-names'
 import { valueLabel } from '@/lib/i18n/labels'
@@ -71,6 +72,8 @@ export function AgentDefinitionPage() {
   const queryClient = useQueryClient()
   const listKey = ['registry', 'agent']
   const [newItemId, setNewItemId] = useState('')
+  const [listPage, setListPage] = useState(1)
+  const [listPageSize, setListPageSize] = useState(20)
   const [form, setForm] = useState<AgentDefinition>(EMPTY)
 
   const list = useQuery({
@@ -166,6 +169,14 @@ export function AgentDefinitionPage() {
     (item) => item.isError,
   )?.error
 
+  const listItems = list.data?.items ?? []
+  const listTotalPages = Math.max(1, Math.ceil(listItems.length / listPageSize))
+  const safeListPage = Math.min(listPage, listTotalPages)
+  const pagedItems = listItems.slice(
+    (safeListPage - 1) * listPageSize,
+    safeListPage * listPageSize,
+  )
+
   if (!agentId) {
     return (
       <section className="page-content">
@@ -188,6 +199,7 @@ export function AgentDefinitionPage() {
             onChange={(event) => setNewItemId(event.target.value)}
             placeholder="新 Agent ID，例如 support-agent"
             aria-label="新 Agent ID"
+            style={{ maxWidth: 360 }}
           />
           <button className="button-primary" type="submit">
             新建 Agent
@@ -205,7 +217,7 @@ export function AgentDefinitionPage() {
         {list.data && list.data.items.length === 0 && (
           <p className="detail-empty">当前租户还没有 Agent 定义。</p>
         )}
-        {list.data && list.data.items.length > 0 && (
+        {list.data && listItems.length > 0 && (
           <div className="generic-table-wrap">
             <table className="generic-table">
               <thead>
@@ -220,7 +232,7 @@ export function AgentDefinitionPage() {
                 </tr>
               </thead>
               <tbody>
-                {list.data.items.map((item) => {
+                {pagedItems.map((item) => {
                   const tools = (item.definition.tool_ids as string[]) ?? []
                   const skills = (item.definition.skill_ids as string[]) ?? []
                   return (
@@ -266,6 +278,18 @@ export function AgentDefinitionPage() {
               </tbody>
             </table>
           </div>
+        )}
+        {list.data && listItems.length > 0 && (
+          <Pagination
+            total={listItems.length}
+            page={safeListPage}
+            pageSize={listPageSize}
+            onPageChange={setListPage}
+            onPageSizeChange={(size) => {
+              setListPageSize(size)
+              setListPage(1)
+            }}
+          />
         )}
       </section>
     )

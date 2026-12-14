@@ -418,10 +418,15 @@ class PostgresRunStateStore(RunStateStore):
   if not worker_id.strip() or lease_seconds<5:raise ValueError("invalid worker lease parameters")
   c=await self._connect()
   async with c:
-   cur=await c.execute("""UPDATE platform_runs SET worker_id=%s,lease_token=lease_token+1,lease_expires_at=now()+(%s * interval '1 second')
+   # 同一 worker 续租（仍持有有效租约）只是刷新过期时间，不递增 lease_token，
+   # 否则 claim_workbench_tasks 已设定的 token 会在 execute() 的续租里被再次
+   # 递增，导致 lifecycle.start 的 fencing 校验拿 ContextVar(N) 对 DB(N+1) 失配。
+   cur=await c.execute("""UPDATE platform_runs SET worker_id=%s,
+     lease_token=CASE WHEN worker_id=%s AND lease_expires_at>now() THEN lease_token ELSE lease_token+1 END,
+     lease_expires_at=now()+(%s * interval '1 second')
     WHERE tenant_id=%s AND run_id=%s AND status IN ('queued','running')
       AND (worker_id IS NULL OR worker_id=%s OR lease_expires_at<=now()) RETURNING run_id""",
-    (worker_id,lease_seconds,tenant_id,run_id,worker_id))
+    (worker_id,worker_id,lease_seconds,tenant_id,run_id,worker_id))
    return await cur.fetchone() is not None
  async def owns_lease(self,tenant_id:str,run_id:str,worker_id:str,*,lease_token:int)->bool:
   if type(lease_token) is not int or lease_token<1:

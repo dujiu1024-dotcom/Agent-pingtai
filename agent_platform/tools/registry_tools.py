@@ -1242,6 +1242,98 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
 }
 
 
+# ────────────────────────────────────────────────────────────────────────
+# Trusted Tool Plugin Registry
+#
+# Allows additional ToolDefinition entries to register themselves at import
+# time without editing this file. The trusted boundary is the fixed subpackage
+# ``agent_platform.tools.handlers`` — modules elsewhere are never scanned.
+# ────────────────────────────────────────────────────────────────────────
+
+_REGISTRATION_LOCK = None  # threading.Lock is imported lazily to avoid early side-effects
+
+
+def register_tool_def(tool_def: ToolDefinition) -> None:
+    """Add (or replace) a ToolDefinition in the global registry.
+
+    Args:
+        tool_def: Fully-constructed :class:`ToolDefinition`. The ``name``
+            attribute is used as the dict key.
+
+    Raises:
+        ValueError: If ``tool_def.name`` is empty or collides with a
+            core built-in handler — core entries in this file are immutable.
+
+    Usage (from a module under ``agent_platform.tools.handlers``)::
+
+        from agent_platform.tools.gateway import ToolDefinition
+        from agent_platform.tools.registry_tools import register_tool_def
+
+        async def _my_handler(arguments): ...
+
+        register_tool_def(ToolDefinition(
+            name="my_custom_tool", handler=_my_handler, ...
+        ))
+    """
+    global _REGISTRATION_LOCK
+    if not tool_def.name.strip():
+        raise ValueError("ToolDefinition.name must not be empty")
+    # Prevent plugins from overwriting core entries.
+    if tool_def.name in REGISTRY_TOOL_HANDLERS:
+        # Check whether it's a core entry (defined above) vs. a plugin that
+        # already registered — core name collisions must raise, plugin re-regs
+        # are allowed (enables idempotent module reloads in tests).
+        # Core entries were present before any plugins registered, so compare
+        # with the frozen baseline captured below.
+        if tool_def.name in _CORE_TOOL_NAMES:
+            raise ValueError(
+                f"Tool {tool_def.name!r} collides with a built-in handler. "
+                f"Plugin names must differ from core tools: {sorted(_CORE_TOOL_NAMES)}"
+            )
+    REGISTRY_TOOL_HANDLERS[tool_def.name] = tool_def
+
+
+# Capture core tool names BEFORE plugin discovery runs so register_tool_def()
+# can distinguish "overwriting a plugin" (allowed) from "overwriting a core" (not).
+_CORE_TOOL_NAMES: frozenset[str] = frozenset(REGISTRY_TOOL_HANDLERS.keys())
+
+
+def auto_discover_trusted_handlers() -> None:
+    """Import every module under ``agent_platform.tools.handlers`` so each can
+    call :func:`register_tool_def` at import time.
+
+    Safe to call multiple times — repeated imports are no-ops in Python's
+    module cache. Never scans outside the ``handlers`` subpackage.
+    """
+    import importlib
+    import pkgutil
+
+    try:
+        import agent_platform.tools.handlers as _handlers_pkg
+    except ImportError:
+        return  # No handlers subpackage yet — that's fine
+    pkg_path = getattr(_handlers_pkg, "__path__", None)
+    if not pkg_path:
+        return
+    for module_info in pkgutil.iter_modules(pkg_path):
+        module_name = f"agent_platform.tools.handlers.{module_info.name}"
+        importlib.import_module(module_name)
+
+
+# Run discovery once at module load. Additional handlers imported later
+# (e.g. MCP adapters created dynamically) can call register_tool_def() directly.
+try:
+    auto_discover_trusted_handlers()
+except Exception:
+    # Discovery failure must NEVER break the core registry — log and continue.
+    import logging
+    logging.getLogger(__name__).warning(
+        "Failed to auto-discover tool handlers in agent_platform.tools.handlers; "
+        "core tools remain available.",
+        exc_info=True,
+    )
+
+
 def tool_schemas_for_llm() -> list[dict[str, Any]]:
     """Build OpenAI-compatible function schemas from trusted handlers for LLM function calling."""
     tool_list: list[dict[str, Any]] = []

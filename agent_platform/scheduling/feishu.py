@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -96,6 +97,34 @@ def _mask(value: str) -> str:
     return f"{value[:6]}***{value[-4:]}"
 
 
+def _load_secret_from_keychain(service: str, account: str) -> str:
+    """从 macOS Keychain 取 App Secret（明文不落 .env/日志）。
+
+    取不到返回空串，调用方回退到 env/.env。Keychain 优先于明文 .env，
+    与《AI公司知识库/12-凭证与密钥管理规范.md》一致。
+    """
+    if not (service and account):
+        return ""
+    try:
+        r = subprocess.run(["security", "find-generic-password",
+                            "-a", account, "-s", service, "-w"],
+                           capture_output=True, text=True, timeout=10)
+        val = (r.stdout or "").strip()
+        return val if r.returncode == 0 and val else ""
+    except Exception:  # noqa: BLE001 — Keychain 不可用时回退环境变量
+        return ""
+
+
+def _read_feishu_apps_config(repo_root: Path) -> dict:
+    """读 agency/config.json 的 feishu.apps 段（用于多 bot 定位 + Keychain 服务名）。"""
+    cfg_path = repo_root / "agency" / "config.json"
+    try:
+        cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return ((cfg.get("feishu") or {}).get("apps") or {})
+
+
 def load_feishu_config(repo_root: Path | None = None) -> FeishuConfig:
     root = repo_root or _repo_root()
     files = {name: _read_env_file(root / name) for name in ENV_FILES}
@@ -106,6 +135,26 @@ def load_feishu_config(repo_root: Path | None = None) -> FeishuConfig:
         values[key] = value
         if value:
             sources.append(source)
+
+    # 多 bot 支持：FEISHU_BOT=secretary/keeper 时，app_id/secret 按 bot 名定位。
+    # app_id 取 config.json 的 bots[name].app_id；secret 优先 Keychain，回退 env/.env。
+    bot_name = os.environ.get("FEISHU_BOT", "").strip()
+    secret_source = sources[0] if sources else ""
+    if bot_name:
+        prod_apps = _read_feishu_apps_config(root).get("prod") or {}
+        bot = (prod_apps.get("bots") or {}).get(bot_name) or {}
+        if bot.get("app_id"):
+            values["FEISHU_APP_ID"] = bot["app_id"]
+            sources.append(f"bots.{bot_name}")
+        kc_secret = _load_secret_from_keychain(
+            bot.get("keychain_service", ""), bot.get("keychain_account", ""))
+        if kc_secret:
+            values["FEISHU_APP_SECRET"] = kc_secret
+            sources.append(f"keychain:{bot.get('keychain_service', '')}")
+        # 多 bot 模式下 open_id 按应用隔离，且用户明确不用白名单（仅本人在用）。
+        # 忽略 env/.env 里的 FEISHU_USER_OPEN_ID，避免误用其他应用作用域的 open_id 拦截真实用户。
+        values["FEISHU_USER_OPEN_ID"] = ""
+
     base_url, _ = _resolve("FEISHU_BASE_URL", files=files)
     # 来源只用于说明凭据从哪读到的，取第一个命中的来源即可。
     return FeishuConfig(
@@ -179,7 +228,7 @@ class FeishuNotifier:
 
     async def send_to(self, receiver_type: str, receiver_id: str, text: str) -> dict[str, Any]:
         """向指定 open_id / chat_id 发送文本，供入站监听回复使用。"""
-        if not self.configured:
+        if not (self.config.app_id and self.config.app_secret):
             return {"status": "skipped", "message": "飞书未配置，已跳过通知"}
         if receiver_type not in {"open_id", "chat_id"} or not receiver_id:
             return {"status": "failed", "message": "飞书收件人无效"}
@@ -218,7 +267,7 @@ class FeishuNotifier:
 
     async def reply_text(self, message_id: str, text: str) -> dict[str, Any]:
         """回复指定消息，保持会话线程。"""
-        if not self.configured:
+        if not (self.config.app_id and self.config.app_secret):
             return {"status": "skipped", "message": "飞书未配置，已跳过通知"}
         payload = {
             "msg_type": "text",

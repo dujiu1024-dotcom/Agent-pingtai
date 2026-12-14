@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { apiClient } from '@/lib/api'
 import {
@@ -7,6 +8,7 @@ import {
   localizedJson,
 } from '@/lib/i18n/labels'
 import { EmptyState, ErrorState, LoadingState } from '@/components/States'
+import { Pagination } from '@/components/Pagination'
 
 function toList(raw: unknown): unknown[] {
   if (Array.isArray(raw)) return raw
@@ -68,6 +70,8 @@ export function GenericListPage(props: GenericListPageProps) {
     queryFn: () => apiClient.get<unknown>(apiPath),
     refetchInterval: refetchInterval || undefined,
   })
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   if (q.isPending) return <LoadingState label={`正在加载${title}`} />
   if (q.isError)
@@ -86,6 +90,12 @@ export function GenericListPage(props: GenericListPageProps) {
     )
 
   const rows = toList(q.data)
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedRows = rows.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
+  )
 
   return (
     <section className="page-content">
@@ -97,35 +107,47 @@ export function GenericListPage(props: GenericListPageProps) {
       {rows.length === 0 ? (
         <EmptyState title={`暂无${title}`} description="服务端未返回记录。" />
       ) : (
-        <div className="generic-table-wrap">
-          <table className="generic-table">
-            <thead>
-              <tr>
-                {Object.keys(rows[0] as Record<string, unknown>).map((k) => (
-                  <th key={k}>{fieldLabel(k)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, i) => (
-                <tr key={i}>
-                  {Object.entries(row as Record<string, unknown>).map(([k, v]) => (
-                    <td
-                      key={k}
-                      className={
-                        k.endsWith('_at') || k.endsWith('_id')
-                          ? 'cell-nowrap'
-                          : undefined
-                      }
-                    >
-                      {cell(k, v)}
-                    </td>
+        <>
+          <div className="generic-table-wrap">
+            <table className="generic-table">
+              <thead>
+                <tr>
+                  {Object.keys(rows[0] as Record<string, unknown>).map((k) => (
+                    <th key={k}>{fieldLabel(k)}</th>
                   ))}
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {pagedRows.map((row, i) => (
+                  <tr key={i}>
+                    {Object.entries(row as Record<string, unknown>).map(([k, v]) => (
+                      <td
+                        key={k}
+                        className={
+                          k.endsWith('_at') || k.endsWith('_id')
+                            ? 'cell-nowrap'
+                            : undefined
+                        }
+                      >
+                        {cell(k, v)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pagination
+            total={rows.length}
+            page={safePage}
+            pageSize={pageSize}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size)
+              setPage(1)
+            }}
+          />
+        </>
       )}
     </section>
   )

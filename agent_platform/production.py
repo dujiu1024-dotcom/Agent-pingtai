@@ -115,6 +115,7 @@ from agent_platform.storage.production_composition import ManagedFileProcessingW
 from agent_platform.tools.production_reconciliation import build_tool_effect_reconciliation_service
 from agent_platform.web.board_page import create_board_page_router
 from agent_platform.web.console_pages import create_console_pages_router
+from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.workflows.production_resolver import (
     load_trusted_workflow_compiler_resolver,
     workflow_compiler_unavailable,
@@ -1176,6 +1177,10 @@ def create_production_app(
     @app.get("/", include_in_schema=False)
     async def root_redirect() -> RedirectResponse:
         return RedirectResponse(url="/app", status_code=307)
+
+    # Fail-fast router presence check. Catches "scheduler router got silently
+    # dropped" class of bug before the process can serve broken traffic.
+    assert_production_extras_present(app)
 
     return app
 

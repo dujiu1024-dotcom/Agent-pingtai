@@ -3,7 +3,21 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError, apiClient } from '@/lib/api'
 import { EmptyState, ErrorState, LoadingState, ModeRestrictedState } from '@/components/States'
+import { Pagination } from '@/components/Pagination'
 import './session-file-workbench.css'
+
+const FILE_STATUS_LABELS: Record<string, string> = {
+  available: '可用',
+  ready: '就绪',
+  processing: '处理中',
+  pending: '待处理',
+  failed: '失败',
+  deleted: '已删除',
+}
+
+function fileStatusLabel(status: string) {
+  return FILE_STATUS_LABELS[status] ?? status
+}
 
 type SessionRecord = {
   session_id: string
@@ -244,6 +258,8 @@ function SessionDetail({ sessionId }: { sessionId: string }) {
 
 function FileList() {
   const [filter, setFilter] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const filesQuery = useQuery({
     queryKey: ['session-workbench', 'files', 'all'],
     queryFn: () => apiClient.get<FileList>(`${API}/files?limit=100&all_visible=true`, { etag: false, cache: 'no-store' }),
@@ -257,13 +273,22 @@ function FileList() {
       file.filename, file.asset_id, file.session_id ?? '', file.project_id ?? '', file.media_type,
     ].some((value) => value.toLocaleLowerCase().includes(q)))
   }, [files, filter])
-  if (filesQuery.isPending) return <main className="page-content sf-page"><LoadingState label="正在加载文件与产物" /></main>
-  if (filesQuery.error) return <main className="page-content sf-page"><ErrorState title="文件列表加载失败" description={errorLabel(filesQuery.error)} onRetry={() => void filesQuery.refetch()} /></main>
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize))
+  const safePage = Math.min(page, totalPages)
+  const pagedFiles = visible.slice(
+    (safePage - 1) * pageSize,
+    safePage * pageSize,
+  )
+  const heading = (
+    <header className="sf-heading"><div><p className="eyebrow">OPERATIONS / FILES</p><h1>文件与产物</h1><p>展示当前身份经服务端授权可访问的文件元数据与版本。</p></div>{filesQuery.data && <span className="sf-count">{visible.length} / {files.length} 个文件</span>}</header>
+  )
+  if (filesQuery.isPending) return <main className="page-content sf-page">{heading}<LoadingState label="正在加载文件与产物" /></main>
+  if (filesQuery.error) return <main className="page-content sf-page">{heading}<ErrorState title="文件列表加载失败" description={errorLabel(filesQuery.error)} onRetry={() => void filesQuery.refetch()} /></main>
   return (
     <main className="page-content sf-page">
-      <header className="sf-heading"><div><p className="eyebrow">OPERATIONS / FILES</p><h1>文件与产物</h1><p>展示当前身份经服务端授权可访问的文件元数据与版本。</p></div><span className="sf-count">{visible.length} / {files.length} 个文件</span></header>
+      {heading}
       <div className="sf-toolbar"><label>搜索文件<input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="文件名、资产 ID、会话或项目" /></label><button className="sf-secondary" type="button" onClick={() => void filesQuery.refetch()}>刷新</button></div>
-      {visible.length === 0 ? <EmptyState title="暂无文件或产物" description={files.length ? '没有符合筛选条件的文件。' : '服务端没有返回当前身份可访问的文件。'} /> : <div className="sf-table-wrap"><table className="sf-table"><thead><tr><th>文件名</th><th>类型</th><th>大小</th><th>来源会话</th><th>版本 / 状态</th><th>产物关联</th><th>上传时间</th><th>操作</th></tr></thead><tbody>{visible.map((file) => <tr key={file.asset_id}><td><strong>{file.filename}</strong><small>{file.asset_id}</small></td><td>{file.media_type}</td><td>{byteLabel(file.size_bytes)}</td><td>{file.session_id ? <Link to={`/operations/conversations/${encodeURIComponent(file.session_id)}`}>{file.session_id}</Link> : file.project_id || '—'}</td><td>{file.status} · v{file.version}</td><td>{file.artifact_type || '—'}{file.task_id && <> · <Link to={`/operations/tasks/${encodeURIComponent(file.task_id)}`}>Task</Link></>}{file.run_id && <> · <Link to={`/operations/runs/${encodeURIComponent(file.run_id)}`}>Run</Link></>}</td><td>{dateLabel(file.created_at)}</td><td><Link to={`/operations/files/${encodeURIComponent(file.asset_id)}`}>详情 / 下载</Link></td></tr>)}</tbody></table></div>}
+      {visible.length === 0 ? <EmptyState title="暂无文件或产物" description={files.length ? '没有符合筛选条件的文件。' : '服务端没有返回当前身份可访问的文件。'} /> : <><div className="sf-table-wrap"><table className="sf-table"><thead><tr><th>文件名</th><th>类型</th><th>大小</th><th>来源会话</th><th>版本 / 状态</th><th>产物关联</th><th>上传时间</th><th>操作</th></tr></thead><tbody>{pagedFiles.map((file) => <tr key={file.asset_id}><td><strong>{file.filename}</strong><small>{file.asset_id}</small></td><td>{file.media_type}</td><td>{byteLabel(file.size_bytes)}</td><td>{file.session_id ? <Link to={`/operations/conversations/${encodeURIComponent(file.session_id)}`}>{file.session_id}</Link> : file.project_id || '—'}</td><td>{fileStatusLabel(file.status)} · v{file.version}</td><td>{file.artifact_type || '—'}{file.task_id && <> · <Link to={`/operations/tasks/${encodeURIComponent(file.task_id)}`}>Task</Link></>}{file.run_id && <> · <Link to={`/operations/runs/${encodeURIComponent(file.run_id)}`}>Run</Link></>}</td><td>{dateLabel(file.created_at)}</td><td><Link to={`/operations/files/${encodeURIComponent(file.asset_id)}`}>详情 / 下载</Link></td></tr>)}</tbody></table></div><Pagination total={visible.length} page={safePage} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1) }} /></>}
       <p className="sf-footnote">仅显示服务端返回的前 100 条。服务端逐项执行 file、session、project 授权并记录访问审计。</p>
     </main>
   )

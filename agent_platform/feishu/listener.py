@@ -37,8 +37,12 @@ import lark_oapi as lark
 from lark_oapi.api.im.v1 import P2ImMessageReceiveV1
 
 from agent_platform.scheduling.feishu import FeishuNotifier, load_feishu_config
+from agent_platform.feishu import keeper_commands as _keeper
 
 logger = logging.getLogger("agent_platform.feishu.listener")
+
+# 当前进程扮演的机器人：FEISHU_BOT=keeper 走资料管理员命令层，否则走秘书意图路由。
+_BOT_ROLE = os.environ.get("FEISHU_BOT", "").strip()
 
 PLATFORM_BASE_URL = os.environ.get("PLATFORM_BASE_URL", "https://127.0.0.1:8000")
 PLATFORM_AGENT_ID = os.environ.get("FEISHU_AGENT_ID", "local-assistant")
@@ -362,6 +366,27 @@ def _result_text(task: dict[str, Any]) -> str:
     return json.dumps(output, ensure_ascii=False)[:1500] if output else "（无输出）"
 
 
+def _usage_line(task: dict[str, Any]) -> str:
+    """从任务输出里提取 token 用量，生成一行简洁统计；无记录返回空串。"""
+    output = task.get("output")
+    usage = None
+    if isinstance(output, dict):
+        usage = output.get("usage")
+    if not isinstance(usage, dict):
+        return ""
+    total = usage.get("total_tokens")
+    prompt = usage.get("prompt_tokens")
+    completion = usage.get("completion_tokens")
+    if not isinstance(total, int):
+        return ""
+    parts = [f"总计 {total}"]
+    if isinstance(prompt, int):
+        parts.append(f"输入 {prompt}")
+    if isinstance(completion, int):
+        parts.append(f"输出 {completion}")
+    return "📊 " + " · ".join(parts)
+
+
 class FeishuCommandService:
     def __init__(
         self, notifier: FeishuNotifier, platform: PlatformClient,
@@ -426,7 +451,7 @@ class FeishuCommandService:
         task_id = str(task.get("task_id") or "")
         await self._reply(
             message_id,
-            f"已交给 {agent_name}（{reason}），处理完成后会把结果发回这里。",
+            f"📥 已交给 {agent_name}（{reason}），处理完成会把结果发回这里。",
         )
         _pending_add(task_id, message_id)
         asyncio.create_task(self._await_result(task_id, message_id))
@@ -442,16 +467,20 @@ class FeishuCommandService:
                     continue
                 status = task.get("status")
                 if status == "succeeded":
-                    await self._reply(
-                        message_id, f"处理完成，结果如下：\n{_result_text(task)}",
-                    )
+                    result = _result_text(task)
+                    usage = _usage_line(task)
+                    # 结果先行：正文在前，统计在尾部，中间用分隔线分层。
+                    body = f"✅ 处理完成\n{result}"
+                    if usage:
+                        body += f"\n\n{usage}"
+                    await self._reply(message_id, body)
                     return
                 if status in {"failed", "cancelled"}:
                     error = task.get("last_error") or "未记录原因"
                     status_zh = "执行失败" if status == "failed" else "已取消"
-                    await self._reply(message_id, f"处理未完成（{status_zh}）：{error}")
+                    await self._reply(message_id, f"❌ 处理{status_zh}：{error}")
                     return
-            await self._reply(message_id, "任务还在执行中，完成后会在这里回复你。")
+            await self._reply(message_id, "⏳ 任务还在执行中，完成后会在这里回复你。")
         finally:
             _pending_remove(task_id)
 
@@ -545,8 +574,10 @@ def _mentions_bot(message: Any, bot_open_id: str, bot_name: str) -> bool:
 
 def build_listener() -> Any:
     config = load_feishu_config()
-    if not config.configured:
-        raise RuntimeError("飞书未配置：缺少 FEISHU_APP_ID / FEISHU_APP_SECRET / 收件人")
+    # 监听/接收 bot 只需要应用凭据（app_id+app_secret），不需要收件人；
+    # 收件人（user_open_id/chat_id）是「发送通知」场景才需要的。
+    if not (config.app_id and config.app_secret):
+        raise RuntimeError("飞书未配置：缺少 FEISHU_APP_ID / FEISHU_APP_SECRET")
     notifier = FeishuNotifier(config)
     platform = PlatformClient()
     router = AgentRouter(platform)
@@ -588,8 +619,15 @@ def build_listener() -> Any:
         if not _first_time(str(message.message_id or "")):
             return
         sender = event.sender.sender_id.open_id if event.sender and event.sender.sender_id else ""
+        # 诊断：打印实际 sender 与配置期望的 owner，确认是否 open_id 跨应用问题
+        logger.info(
+            "收到消息 sender=%s expected_owner=%s source=%s bot_role=%s",
+            _mask_id(sender) or "(空)", _mask_id(config.user_open_id) or "(未配)",
+            config.source or "(?)", _BOT_ROLE or "(?)",
+        )
         if config.user_open_id and sender != config.user_open_id:
-            logger.warning("忽略非白名单用户消息：%s", _mask_id(sender))
+            logger.warning("忽略非白名单用户消息：%s（期望 %s，可能 open_id 跨应用）",
+                           _mask_id(sender), _mask_id(config.user_open_id))
             return
         if str(getattr(message, "chat_type", "") or "") == "group":
             if not _mentions_bot(message, bot_open_id, bot_name):
@@ -600,6 +638,18 @@ def build_listener() -> Any:
         text = _clean_text(message.content)
         if not text:
             asyncio.create_task(service._reply(str(message.message_id), HELP_TEXT))
+            return
+        # 资料管理员 bot：走独立凭证命令层（不进秘书的意图路由/平台 API）
+        if _BOT_ROLE == "keeper":
+            async def _keeper_reply() -> None:
+                reply = _keeper.handle(text, str(getattr(message, "chat_id", "") or ""))
+                if reply:
+                    chat_id = str(getattr(message, "chat_id", "") or "")
+                    if chat_id:
+                        await notifier.send_to("chat_id", chat_id, reply)
+                    else:
+                        await service._reply(str(message.message_id), reply)
+            asyncio.create_task(_keeper_reply())
             return
         asyncio.create_task(service.handle(text, str(message.message_id)))
 

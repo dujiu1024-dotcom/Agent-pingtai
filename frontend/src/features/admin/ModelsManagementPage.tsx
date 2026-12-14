@@ -217,7 +217,7 @@ export function ModelsManagementPage({ authEnabled = true }: { authEnabled?: boo
         <h1>{section.label}</h1>
         <p>租户隔离的模型资源登记、配置版本与发布状态。密钥只保存 Secret 引用，不接收或回显密钥明文。</p>
       </div>
-      <nav className="ops-panel-heading" aria-label="模型管理分类">
+      <nav className="models-tabs" aria-label="模型管理分类">
         {modelSections.map((item) => (
           <Link
             key={item.path}
@@ -238,6 +238,7 @@ export function ModelsManagementPage({ authEnabled = true }: { authEnabled?: boo
           <label className="field-label" htmlFor="model-registry-filter">筛选资源</label>
           <input
             id="model-registry-filter"
+            className="models-filter"
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
             placeholder="按名称、资源 ID、状态或配置内容筛选"
@@ -319,7 +320,7 @@ export function ModelsManagementPage({ authEnabled = true }: { authEnabled?: boo
             <>
               <div className="ops-panel-heading"><h2>新建配置版本</h2><span>Draft</span></div>
               <p className="muted">创建操作会写入 Registry 草稿版本；只有显式点击“发布版本”才会成为 active 配置。</p>
-              <form onSubmit={handleCreateDraft}>
+              <form className="models-form" onSubmit={handleCreateDraft}>
                 <label className="field-label" htmlFor="model-resource-id">资源 ID</label>
                 <input
                   id="model-resource-id"
@@ -339,7 +340,11 @@ export function ModelsManagementPage({ authEnabled = true }: { authEnabled?: boo
                 />
                 <p className="muted">可填写 provider_type、endpoint、model、timeout_seconds、max_retries、fallback_model、secret_ref 等声明字段。不要填写 API Key、Token、密码等密钥明文。</p>
                 {formError ? <p role="alert">{formError}</p> : null}
-                <button type="submit" disabled={draftMutation.isPending}>
+                <button
+                  className="button-primary"
+                  type="submit"
+                  disabled={draftMutation.isPending}
+                >
                   {draftMutation.isPending ? '保存中…' : '保存为草稿'}
                 </button>
               </form>

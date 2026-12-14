@@ -22,7 +22,21 @@
     "table_deps": "tbloTQ3fRN6wVndr",
     "apps": {
       "prod": {
-        "app_id": "cli_aa7c73aac5bb5bb4"
+        "app_id": "cli_aa7c73aac5bb5bb4",
+        "bots": {
+          "secretary": {
+            "app_id": "cli_ab90914a1978dce4",
+            "keychain_service": "feishu_app_secret_secretary",
+            "keychain_account": "cli_ab90914a1978dce4",
+            "label": "秘书"
+          },
+          "keeper": {
+            "app_id": "cli_ab908cb1ddb8dd03",
+            "keychain_service": "feishu_app_secret_datamanager",
+            "keychain_account": "cli_ab908cb1ddb8dd03",
+            "label": "资料管理员"
+          }
+        }
       },
       "dev": {
         "app_id": "cli_aa795d3121b8dcfe"

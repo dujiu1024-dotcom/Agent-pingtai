@@ -875,27 +875,6 @@ class PostgresSchedulerService:
         async with self._connection() as connection:
             cursor = await connection.execute(
                 """
-                SELECT defn->>'name' AS name, COUNT(*) AS cnt,
-                       array_agg(item_id ORDER BY item_id) AS ids
-                FROM platform_registry_active r,
-                     platform_registry_versions v,
-                     jsonb_array_elements_text(
-                       CASE WHEN v.definition->>'name' IS NULL
-                         THEN jsonb_build_array(r.item_id)
-                         ELSE jsonb_build_object('name', v.definition->>'name')->>'name'
-                       END
-                     ) AS names(name)
-                WHERE r.tenant_id = %s AND r.kind = 'agent'
-                  AND v.kind = 'agent' AND v.status = 'published'
-                  AND v.item_id = r.item_id AND v.version = r.active_version
-                GROUP BY defn->>'name'
-                HAVING COUNT(*) > 1
-                """,
-                (tenant_id,),
-            )
-            # 上一条 SQL 可能过于复杂，用简单查询替代：
-            cursor = await connection.execute(
-                """
                 SELECT v.definition->>'name' AS name,
                        r.item_id, r.active_version AS version
                 FROM platform_registry_active r

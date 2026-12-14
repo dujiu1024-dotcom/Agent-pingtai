@@ -31,9 +31,14 @@ import { PromptRegistryPage } from '@/features/admin/PromptRegistryPage'
 import { Dashboard } from '@/features/dashboard/Dashboard'
 import { OperationsDashboard } from '@/components'
 import { HomeWorkspace } from '@/features/home/HomeWorkspace'
+import { AuthProvider } from '@/providers/AuthProvider'
 import { OfficeWorkspace } from '@/components/OfficeWorkspace'
 import { CostQualityCenter } from '@/features/quality-cost/CostQualityCenter'
 import { SystemOpsPage } from '@/features/admin/SystemOpsPage'
+import { AuditCenterPage } from '@/features/audit/AuditCenterPage'
+import { MemoryGovernancePage } from '@/features/memories/MemoryGovernancePage'
+import { CrudListPage } from '@/components/crud/CrudListPage'
+import { schedulerJobConfig, subscriptionConfig } from '@/components/crud/resource-configs'
 import { AgentRuntimeList } from '@/features/agents/AgentRuntimePage'
 import { KnowledgeWorkbench } from '@/features/knowledge/KnowledgeWorkbench'
 import { SessionFileWorkbench } from '@/features/sessions/SessionFileWorkbench'
@@ -63,11 +68,13 @@ import {
   navigationSections,
   getRouteBreadcrumbs,
   getAuthEntryRedirect,
+  findNavigationSection,
 } from '@/routes/route-config'
 import type { PageRoute } from '@/routes/route-config'
 import { useUiStore } from '@/stores/ui-store'
 import { AdminInitPage, LoginPage } from '@/features/auth/AuthPages'
 import '@/routes/issue-818-breadcrumbs.css'
+import '@/routes/prototype-navigation.css'
 
 function BootstrapGate() {
   const [config, setConfig] = useState<BootstrapConfig | null>(null)
@@ -115,7 +122,11 @@ function BootstrapGate() {
     )
   }
 
-  return <PlatformRouter config={config} />
+  return (
+    <AuthProvider enabled={config.auth.enabled}>
+      <PlatformRouter config={config} />
+    </AuthProvider>
+  )
 }
 
 function PlatformRouter({ config }: { config: BootstrapConfig }) {
@@ -195,35 +206,72 @@ function AppShell({ config }: { config: BootstrapConfig }) {
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
   }, [navigate])
+  useEffect(() => {
+    const root = document.documentElement
+    const vars = [
+      '--ui-scale',
+      '--ui-canvas-width',
+      '--ui-canvas-height',
+      '--ui-dx',
+      '--ui-dy',
+      '--ui-side',
+      '--ui-offset',
+    ]
+    const clear = () => {
+      root.classList.remove('scaled-ui')
+      vars.forEach((name) => root.style.removeProperty(name))
+    }
+    const apply = () => {
+      if (window.innerWidth < 1181) {
+        clear()
+        return
+      }
+      const width = window.innerWidth
+      const height = window.innerHeight
+      let scale = height / 1024
+      let canvasWidth = Math.min(width / scale, 2600)
+      if (canvasWidth < 1536) {
+        scale = width / 1536
+        canvasWidth = 1536
+      }
+      const canvasHeight = Math.max(1024, height / scale)
+      root.style.setProperty('--ui-scale', scale.toFixed(4))
+      root.style.setProperty('--ui-canvas-width', `${canvasWidth.toFixed(2)}px`)
+      root.style.setProperty(
+        '--ui-canvas-height',
+        `${canvasHeight.toFixed(2)}px`,
+      )
+      root.style.setProperty('--ui-dx', `${(canvasWidth - 1536).toFixed(2)}px`)
+      root.style.setProperty('--ui-dy', `${(canvasHeight - 1024).toFixed(2)}px`)
+      root.style.setProperty('--ui-side', '0px')
+      root.style.setProperty('--ui-offset', '0px')
+      root.classList.add('scaled-ui')
+    }
+    apply()
+    window.addEventListener('resize', apply)
+    return () => {
+      window.removeEventListener('resize', apply)
+      clear()
+    }
+  }, [])
 
   const showToast = (message: string) => {
     setToast(message)
     window.setTimeout(() => setToast(''), 1700)
   }
 
-  const navigation = navigationSections.map((section) => ({
-    path: section.path,
-    title: section.label,
-    icon: section.icon,
-    view: section.id === 'home' || section.id === 'office' ? section.id : undefined,
-  }))
-
-  const navigationExtensions = navigationSections.flatMap((section) =>
-    section.subpages
-      .filter((page) => page.path !== section.path)
-      .filter((page) => (!page.authOnly || config.auth.enabled) &&
-        (!page.capability || config.capabilities.includes(page.capability)))
-      .map((page) => ({ path: page.path, title: page.label, icon: section.icon })),
-  ).concat(
-    globalRoutes
-      .filter((route) => route.path !== '/search')
-      .map((route) => ({
-        path: route.path,
-        title: route.title,
-        icon: route.path === '/notifications' ? '♧' : '◷',
-      })),
+  const activeSection = findNavigationSection(location.pathname)
+  const notificationsRoute = globalRoutes.find(
+    (route) => route.path === '/notifications',
   )
-
+  const subNav = (activeSection?.subpages ?? []).filter(
+    (page) =>
+      (!page.authOnly || config.auth.enabled) &&
+      (!page.capability || config.capabilities.includes(page.capability)),
+  )
+  const siblingPages = subNav.filter(
+    (page) => page.path !== location.pathname,
+  )
 
   return (
     <div className={collapsed ? 'app-shell nav-collapsed' : 'app-shell'} data-v={location.pathname.startsWith('/workspace/office') ? 'office' : 'home'}>
@@ -233,38 +281,42 @@ function AppShell({ config }: { config: BootstrapConfig }) {
           {!collapsed && <span>Agent 平台</span>}
         </Link>
         <nav className="prototype-navigation" aria-label="全局导航">
-          {navigation.map((item) => (
+          {navigationSections.map((section) => (
             <NavLink
-              key={item.path}
-              to={item.path}
-              title={collapsed ? item.title : undefined}
-              data-v={item.view}
+              key={section.id}
+              to={section.path}
+              title={collapsed ? section.label : undefined}
+              data-v={
+                section.id === 'home' || section.id === 'office'
+                  ? section.id
+                  : undefined
+              }
               end={
-                item.path === '/workspace/overview' ||
-                item.path === '/workspace/office'
+                section.path === '/workspace/overview' ||
+                section.path === '/workspace/office'
               }
-              className={({ isActive }) =>
-                isActive ? 'prototype-nav-item on' : 'prototype-nav-item'
+              className={
+                activeSection?.id === section.id
+                  ? 'prototype-nav-item on'
+                  : 'prototype-nav-item'
               }
             >
-              <i aria-hidden="true">{item.icon}</i>
-              {!collapsed && <span>{item.title}</span>}
+              <i aria-hidden="true">{section.icon}</i>
+              {!collapsed && <span>{section.label}</span>}
             </NavLink>
           ))}
-          <div className="prototype-nav-section-label" aria-hidden="true">新增业务</div>
-          {navigationExtensions.map((item) => (
+          {notificationsRoute && (
             <NavLink
-              key={item.path}
-              to={item.path}
-              title={collapsed ? item.title : undefined}
+              to={notificationsRoute.path}
+              title={collapsed ? notificationsRoute.title : undefined}
               className={({ isActive }) =>
                 isActive ? 'prototype-nav-item on' : 'prototype-nav-item'
               }
             >
-              <i aria-hidden="true">{item.icon}</i>
-              {!collapsed && <span>{item.title}</span>}
+              <i aria-hidden="true">♧</i>
+              {!collapsed && <span>{notificationsRoute.title}</span>}
             </NavLink>
-          ))}
+          )}
           <button
             className="prototype-nav-item collapse-nav-item"
             type="button"
@@ -314,13 +366,19 @@ function AppShell({ config }: { config: BootstrapConfig }) {
             </button>
           </div>
         </header>
-        {breadcrumbs.length > 0 && (
-          <nav className="app-breadcrumbs" aria-label="面包屑">
-            {breadcrumbs.map((crumb, index) => (
-              <span className="app-breadcrumb-item" key={`${crumb.label}-${index}`}>
-                {index > 0 && <span className="app-breadcrumb-separator" aria-hidden="true">/</span>}
-                {crumb.path && index < breadcrumbs.length - 1 ? <Link to={crumb.path}>{crumb.label}</Link> : <span aria-current="page">{crumb.label}</span>}
-              </span>
+        {siblingPages.length > 0 && (
+          <nav className="section-tabs" aria-label={`${activeSection?.label ?? ''}`}>
+            {subNav.map((page) => (
+              <NavLink
+                key={page.path}
+                to={page.path}
+                end
+                className={({ isActive }) =>
+                  isActive ? 'section-tab active' : 'section-tab'
+                }
+              >
+                {page.label}
+              </NavLink>
             ))}
           </nav>
         )}
@@ -373,7 +431,7 @@ function RouteGuard({
   if (route.path === '/admin/rbac') return <OrganizationAccessPage page="rbac" />
   if (route.path === '/admin/settings') return <SystemSettingsPage config={{ auth: { enabled: authEnabled }, version, capabilities }} />
   if (route.path === '/operations/dashboard') return <OperationsDashboard />
-  if (route.path === '/workspace/overview') return <HomeWorkspace authEnabled={authEnabled} />
+  if (route.path === '/workspace/overview') return <OperationsDashboard />
   if (route.path === '/workspace/office') return <OfficeWorkspace />
   if (route.path === '/search')
     return (
@@ -387,6 +445,7 @@ function RouteGuard({
   if (route.path === '/operations/agents') return <AgentRuntimeList />
   if (route.path === '/operations/agents/:agentId') return <AgentDefinitionPage />
   if (route.path === '/workspace/quality-cost') return <CostQualityCenter />
+  if (route.path === '/admin/audit') return <AuditCenterPage />
   if (route.path === '/admin/ops') return <SystemOpsPage />
   if (route.path === '/operations/knowledge-bases' || route.path === '/operations/knowledge-bases/:collectionId' || route.path === '/operations/documents/:documentId') return <KnowledgeWorkbench />
   if (route.path === '/operations/approvals') return <GenericListPage title="审批中心" description="查看服务端返回且当前身份有权访问的审批请求。" apiPath="/platform/v1/approvals" refetchInterval={15000} />
@@ -401,6 +460,9 @@ function RouteGuard({
   if (route.path === '/operations/runs/:runId') return <RunTracePage />
   const adminPage = resolveAdminPage(route.path, authEnabled)
   if (adminPage) return adminPage
+  if (route.path === '/admin/scheduler/jobs' || route.path === '/admin/scheduler/jobs/:jobId') return <CrudListPage config={schedulerJobConfig} />
+  if (route.path === '/admin/scheduler/subscriptions' || route.path === '/admin/scheduler/subscriptions/:subscriptionId') return <CrudListPage config={subscriptionConfig} />
+  if (route.path === '/operations/memories' || route.path === '/operations/memories/:memoryId') return <MemoryGovernancePage />
   if (route.path === '/admin/tools') return <ToolsRegistryPage />
   if (route.path === '/admin/tools/:toolId') return <ToolSkillResourcePage kind="tool" />
   return (

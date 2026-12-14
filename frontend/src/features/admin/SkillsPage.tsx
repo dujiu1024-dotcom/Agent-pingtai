@@ -3,6 +3,19 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { ApiError, apiClient } from '@/lib/api'
+import { Pagination } from '@/components/Pagination'
+
+const SKILL_STATUS_LABELS: Record<string, string> = {
+  draft: '草稿',
+  published: '已发布',
+  active: '已启用',
+  deprecated: '已弃用',
+  disabled: '已停用',
+}
+
+function skillStatusLabel(status: string) {
+  return SKILL_STATUS_LABELS[status] ?? status
+}
 
 type RegistryItem = {
   kind: string
@@ -49,6 +62,8 @@ export function SkillsPage() {
   const queryClient = useQueryClient()
   const [filter, setFilter] = useState('')
   const [newId, setNewId] = useState('')
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
   const [newDefinition, setNewDefinition] = useState('{"name":"","description":""}')
   const [editDefinition, setEditDefinition] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -67,6 +82,12 @@ export function SkillsPage() {
         .join(' ').toLocaleLowerCase().includes(needle),
     )
   }, [filter, items])
+  const skillTotalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
+  const skillSafePage = Math.min(page, skillTotalPages)
+  const pagedSkills = filtered.slice(
+    (skillSafePage - 1) * pageSize,
+    skillSafePage * pageSize,
+  )
   const activeQuery = useQuery({
     queryKey: ['skill-active', skillId],
     queryFn: () => apiClient.get<RegistryItem>(`${itemPath(skillId!)}/active`),
@@ -141,18 +162,27 @@ export function SkillsPage() {
         <section className="ops-panel">
           <div className="ops-panel-heading"><h2>Skill Registry</h2><span>{items.length} 项 · 30 秒刷新</span></div>
           <label className="field-label" htmlFor="skills-filter">筛选 Skill</label>
-          <input id="skills-filter" value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="按名称、ID、状态或定义筛选" />
+          <input id="skills-filter" value={filter} onChange={(event) => { setFilter(event.target.value); setPage(1) }} placeholder="按名称、ID、状态或定义筛选" />
           {listQuery.isLoading ? <p className="muted">正在加载 Skills…</p> : null}
           {listQuery.isError ? <div role="alert" className="ops-query-error"><span>{errorMessage(listQuery.error)}</span><button type="button" onClick={() => void listQuery.refetch()}>重试</button></div> : null}
           {!listQuery.isLoading && !listQuery.isError && filtered.length === 0 ? <p className="muted">{items.length ? '没有匹配的 Skill。' : '当前 Registry 暂无 Skill。'}</p> : null}
           <div className="ops-ranking" role="list">
-            {filtered.map((item) => (
+            {pagedSkills.map((item) => (
               <div role="listitem" key={item.item_id} className="ops-panel-heading">
-                <div><strong>{labelFor(item)}</strong><small>{item.item_id} · v{item.version} · {item.status}</small></div>
+                <div><strong>{labelFor(item)}</strong><small>{item.item_id} · v{item.version} · {skillStatusLabel(item.status)}</small></div>
                 <Link className="text-link" to={`/admin/skills/${encodeURIComponent(item.item_id)}`}>详情</Link>
               </div>
             ))}
           </div>
+          {filtered.length > 0 && (
+            <Pagination
+              total={filtered.length}
+              page={skillSafePage}
+              pageSize={pageSize}
+              onPageChange={setPage}
+              onPageSizeChange={(size) => { setPageSize(size); setPage(1) }}
+            />
+          )}
           <hr />
           <h3>注册 Skill</h3>
           <label className="field-label" htmlFor="new-skill-id">Skill ID</label>

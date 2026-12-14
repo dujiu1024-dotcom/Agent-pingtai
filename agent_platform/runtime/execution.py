@@ -7,10 +7,11 @@ from uuid import uuid4
 
 from agent_platform.observability.trace_spans import trace_span
 from agent_platform.runtime.lifecycle import (
- RunLifecycleManager,
- RunSnapshot,
- RunStatus,
- WorkerLeaseLost,
+    RunLifecycleManager,
+    RunSnapshot,
+    RunStatus,
+    WorkerLeaseLost,
+    _CURRENT_WORKER_LEASE_TOKEN,
 )
 
 
@@ -325,7 +326,10 @@ class LangGraphRunExecutor:
      await self.registry_runtime_provider.release(tenant_id,run_id)
    finally:
     if acquired and release is not None:
-     await release(tenant_id,run_id,self.worker_id)
+     await release(
+      tenant_id,run_id,self.worker_id,
+      lease_token=_CURRENT_WORKER_LEASE_TOKEN.get() or 0,
+     )
  async def resume_claimed(self,*,snapshot:RunSnapshot,input:Any,session_context:Any|None=None)->Any:
   """Resume one Run already claimed by this worker's durable queue poll."""
   tenant_id=snapshot.tenant_id;run_id=snapshot.run_id

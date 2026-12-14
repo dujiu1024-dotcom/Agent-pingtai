@@ -1,0 +1,264 @@
+/* 视觉细节统一：表单控件、按钮、标题、表格、分页 */
+
+/* ---- 表单控件 ---- */
+.page-content input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+.page-content select,
+.page-content textarea {
+  min-height: 34px;
+  padding: 0 10px;
+  border: 1px solid rgba(120, 140, 190, 0.28);
+  border-radius: 8px;
+  background: #fff;
+  color: #1c2540;
+  font-size: 13px;
+  line-height: 1.4;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+.page-content select {
+  padding-right: 28px;
+}
+.page-content textarea {
+  padding: 8px 10px;
+}
+.page-content input:focus,
+.page-content select:focus,
+.page-content textarea:focus {
+  outline: none;
+  border-color: rgba(47, 106, 240, 0.6);
+  box-shadow: 0 0 0 3px rgba(47, 106, 240, 0.12);
+}
+.page-content input::placeholder,
+.page-content textarea::placeholder {
+  color: #9aa4bd;
+}
+
+/* ---- 按钮 ---- */
+.page-content button {
+  font-size: 13px;
+}
+.page-content .button-primary,
+.page-content .button-secondary,
+.page-content .button-danger {
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-decoration: none;
+}
+.page-content button:not([aria-label]):not(.icon-button):not(.segmented-item) {
+  min-height: 34px;
+  border-radius: 8px;
+}
+
+/* ---- 页面标题 ---- */
+.page-content h1 {
+  font-size: 28px;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+.page-content:has(.spatial-home) h1,
+.page-content:has(.office-workspace) h1 {
+  font-size: 36px;
+}
+.page-content h2 {
+  font-size: 16px;
+  line-height: 1.4;
+}
+
+/* ---- 表格 ---- */
+.sf-table thead th {
+  padding: 10px 12px;
+  color: #5b6785;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.sf-table tbody td {
+  padding: 11px 12px;
+  font-size: 13px;
+}
+.sf-table tbody tr:hover td {
+  background: rgba(47, 106, 240, 0.04);
+}
+.sf-table-wrap {
+  border: 1px solid rgba(120, 140, 190, 0.2);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.generic-table-wrap {
+  border: 1px solid rgba(120, 140, 190, 0.2);
+  border-radius: 12px;
+  background: #fff;
+  overflow: auto;
+}
+.generic-table thead th {
+  padding: 10px 14px;
+  color: #5b6785;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.generic-table tbody td {
+  padding: 11px 14px;
+  font-size: 13px;
+  color: #1c2540;
+}
+.generic-table tbody tr:hover td {
+  background: rgba(47, 106, 240, 0.04);
+}
+
+/* ---- 分页 ---- */
+.pagination {
+  margin-top: 12px;
+}
+.pagination button,
+.pagination select {
+  min-height: 30px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+
+/* ---- 侧边栏间距 ---- */
+html.scaled-ui .app-shell:not(:has(.spatial-home)) .sidebar {
+  background:
+    linear-gradient(
+      180deg,
+      rgba(11, 22, 46, 0.62) 0%,
+      rgba(11, 22, 46, 0.76) 60%,
+      rgba(13, 24, 48, 0.95) 100%
+    ),
+    #0d1830 url('./assets/sidebar-bg.jpg') center top / 100% auto no-repeat;
+}
+.prototype-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 10px;
+}
+.prototype-nav-item {
+  height: 49px;
+  flex: 0 0 49px;
+  padding: 0 12px 0 16px;
+  border-radius: 10px;
+  gap: 14px;
+  font-size: 16px;
+}
+.prototype-navigation .collapse-nav-item {
+  margin-top: auto;
+}
+
+/* ---- 工具页筛选 ---- */
+.tools-filter input {
+  width: 220px;
+}
+
+/* ---- 非首页统一背景（原图内嵌了首页按钮热点，数据页复用会造成误导） ---- */
+html.scaled-ui .main-content:not(:has(.spatial-home)):before {
+  height: 100%;
+  background:
+    radial-gradient(1000px 560px at 84% 2%, rgba(122, 166, 255, 0.2), transparent 62%),
+    radial-gradient(760px 480px at 8% 96%, rgba(150, 190, 255, 0.14), transparent 64%),
+    linear-gradient(165deg, #f7faff 0%, #eef4fd 46%, #f8fbff 100%);
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* ---- 模型管理页 ---- */
+.models-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 4px;
+  width: fit-content;
+  border: 1px solid rgba(120, 140, 190, 0.2);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.72);
+}
+.models-tabs .text-link {
+  padding: 6px 14px;
+  border-radius: 8px;
+  color: #5b6785;
+  font-size: 13px;
+  text-decoration: none;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.models-tabs .text-link:hover {
+  color: #2359d8;
+  background: rgba(47, 106, 240, 0.07);
+}
+.models-tabs .text-link.active {
+  color: #fff;
+  background: linear-gradient(135deg, #2f6af0, #1f4fc4);
+}
+.models-filter {
+  width: 100%;
+}
+.models-form .field-label {
+  display: block;
+  margin: 14px 0 6px;
+  color: #5b6785;
+  font-size: 12px;
+  font-weight: 600;
+}
+.models-form .field-label:first-child {
+  margin-top: 0;
+}
+.models-form input:not([type='checkbox']):not([type='radio']) {
+  width: 100%;
+  max-width: 420px;
+}
+.models-form textarea {
+  width: 100%;
+  min-height: 200px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.models-form button {
+  margin-top: 12px;
+}
+
+
+/* ---- 一级菜单下的 Tab 切换 ---- */
+.section-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 4px;
+  width: fit-content;
+  max-width: 100%;
+  border: 1px solid rgba(120, 140, 190, 0.22);
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+.section-tab {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 0 14px;
+  border-radius: 8px;
+  color: #5b6785;
+  font-size: 13px;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+.section-tab:hover {
+  color: #2359d8;
+  background: rgba(47, 106, 240, 0.08);
+}
+.section-tab.active {
+  color: #fff;
+  background: linear-gradient(135deg, #2f6af0, #1f4fc4);
+  box-shadow: 0 2px 8px -2px rgba(47, 106, 240, 0.45);
+}
