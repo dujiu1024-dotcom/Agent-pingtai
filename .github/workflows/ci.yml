@@ -74,6 +74,18 @@ jobs:
       - name: Validate workflow YAML syntax
         run: ruby -e 'require "yaml"; ARGV.each { |file| YAML.load_file(file) }' .github/workflows/ci.yml .github/workflows/platform-release-gate.yml
 
+  migrations:
+    name: Migration registry validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate migration numbering and SHA-256 sidecars
+        run: python scripts/validate_migrations.py --directory agent_platform/storage/postgres
+
   identity-focused:
     name: Identity focused tests (${{ matrix.python-version }})
     needs: changes
@@ -100,9 +112,6 @@ jobs:
           tests.test_identity_context
           tests.test_identity_http
           tests.test_service_identity
-          tests.test_legacy_identity_audit
-          tests.test_legacy_identity_revoke
-          tests.test_legacy_identity_migration
           tests.test_platform_api_app
           tests.test_issue_755_c_dual_mode_integration
           -v

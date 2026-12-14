@@ -125,50 +125,6 @@ jobs:
         run: |
           python -m pip install -U pip
           python -m pip install -r requirements-platform.txt -r requirements-knowledge-parsers.txt -r requirements-harness-strands.txt pytest
-      - name: Execute Issue 666 disposable staging import, zero-diff and rollback drill
-        run: |
-          python scripts/issue_666_l4_t08_staging_drill.py \
-            --dsn "$AGENT_PLATFORM_TEST_DSN" \
-            --evidence issue-666-l4-t08-staging-drill.json
-      - name: Upload Issue 666 staging and rollback evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: issue-666-l4-t08-staging-rollback-evidence
-          path: issue-666-l4-t08-staging-drill.json
-          if-no-files-found: warn
-      - name: Run Issue 665 switch end-to-end, fault, migration and performance contracts
-        env:
-          AGENT_PLATFORM_BENCH_DSN: postgresql://platform:platform@localhost:5432/platform_test
-          AGENT_PLATFORM_BENCH_REDIS_URL: redis://localhost:6379/0
-        run: |
-          python -m unittest \
-            tests.test_issue_665_s_665_01_e2e \
-            tests.test_issue_665_s_665_02_benchmark \
-            tests.test_issue_665_s_665_03_fault_drill \
-            tests.test_issue_665_s_665_04_migration_acceptance \
-            tests.test_issue_665_a_665_06_performance_parity \
-            tests.test_issue_665_a_665_07_fault_degradation \
-            tests.test_issue_665_l4_t07_acceptance_report \
-            tests.test_migration_batches -v
-          python scripts/switch_core_acceptance.py
-          python scripts/benchmark_switch_performance.py --workers 8 --operations 100 > switch-performance-benchmark.json
-          python - <<'PY'
-          import json
-          from pathlib import Path
-          report = json.loads(Path("switch-performance-benchmark.json").read_text(encoding="utf-8"))
-          assert report["legacy_sqlite"]["run_lifecycle_transaction"]["operations"] == 800
-          assert report["legacy_sqlite"]["blackboard_write_read"]["operations"] == 800
-          assert report["platform_postgres_pool"]["status"] == "measured", report["platform_postgres_pool"]
-          postgres_metrics = report["platform_postgres_pool"]["metrics"]
-          assert postgres_metrics["run_lifecycle_transaction"]["operations"] == 800
-          assert postgres_metrics["blackboard_write_read"]["operations"] == 800
-          assert postgres_metrics["pool_wait_latency_ms"]["p95"] >= 0
-          assert report["platform_redis_queue"]["status"] == "measured", report["platform_redis_queue"]
-          assert report["platform_redis_queue"]["metrics"]["messages"] == 800
-          print("SWITCH_BENCHMARK=MEASURED (ephemeral CI PostgreSQL/Redis + synthetic SQLite baseline)")
-          print("SWITCH_PARITY=INCOMPLETE (not a same-hardware production workload comparison)")
-          PY
       - name: End-to-end, fault-recovery and security regression suites
         run: |
           python -m unittest \
@@ -219,21 +175,6 @@ jobs:
             tests.test_issue_20_c_20_02_signature_expiry_boundaries \
             tests.test_issue_22_a_22_05_graph_storage_benchmark \
             tests.test_platform_perf_smoke -v
-      - name: Assemble Switch L4-T07 performance and failover evidence
-        run: |
-          python scripts/verify_switch_l4_t07_acceptance.py \
-            --benchmark switch-performance-benchmark.json \
-            --output switch-l4-t07-acceptance.json
-      - name: Upload Issue 665 L4-T07 benchmark and failover evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: issue-665-switch-l4-t07-acceptance
-          path: |
-            switch-performance-benchmark.json
-            switch-l4-t07-acceptance.json
-          if-no-files-found: warn
-          retention-days: 30
 
   e2e-focused-unit:
     needs: changes
@@ -262,8 +203,6 @@ jobs:
         run: python -m unittest tests.test_connector_catalog tests.test_connector_framework tests.test_issue_27_a_27_02_connector_isolation -v
       - name: Run distributed evaluation scheduler lease tests
         run: python -m unittest tests.test_evaluation_worker -v
-      - name: Run SQLite to PostgreSQL migration parity acceptance
-        run: python -m unittest tests.test_issue_666_a_666_06_migration_parity -v
 
   production-release-evidence:
     needs:

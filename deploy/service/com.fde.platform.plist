@@ -14,9 +14,11 @@
     <key>WorkingDirectory</key>
     <string>/Users/longyi/FDE工程</string>
 
-    <!-- 启动命令 -->
+    <!-- 启动命令：先经 load-service-env.sh 注入密钥环境变量，再 exec 真正的进程 -->
     <key>ProgramArguments</key>
     <array>
+        <string>/bin/bash</string>
+        <string>/Users/longyi/FDE工程/deploy/service/load-service-env.sh</string>
         <string>/opt/homebrew/bin/python3</string>
         <string>-m</string>
         <string>uvicorn</string>
@@ -48,7 +50,9 @@
         <true/>
     </dict>
 
-    <!-- 环境变量 -->
+    <!-- 环境变量：仅放非密钥配置。
+         OPENAI_API_KEY / SENSENOVA_API_KEY 等密钥不写入 plist，
+         由 load-service-env.sh 从仓库外的 ~/.fde/service.env（chmod 600）注入。 -->
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
@@ -67,12 +71,8 @@
         <string>true</string>
         <key>ALLOWED_ORIGINS</key>
         <string>https://127.0.0.1:8000,https://localhost:8000,https://127.0.0.1,https://localhost</string>
-        <key>OPENAI_API_KEY</key>
-        <string>sk-EdnEKrd7LsBGXn1taoaPf2mwcFzVNFO4</string>
         <key>OPENAI_BASE_URL</key>
         <string>https://token.sensenova.cn/v1</string>
-        <key>SENSENOVA_API_KEY</key>
-        <string>sk-EdnEKrd7LsBGXn1taoaPf2mwcFzVNFO4</string>
     </dict>
 
     <!-- 标准输出日志 -->
