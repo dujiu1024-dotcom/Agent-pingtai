@@ -50,11 +50,15 @@ from agent_platform.runtime.registry_runtime import (
     RegistryRuntimeAssembler,
     RegistryRuntimeProvider,
 )
-from agent_platform.tools.registry_tools import (
-    REGISTRY_TOOL_HANDLERS, tool_schemas_for_llm,
-)
+from agent_platform.tools.registry_tools import REGISTRY_TOOL_HANDLERS
 from agent_platform.runtime.registry_snapshot import RunRegistrySnapshotService
 from agent_platform.runtime.workbench_tasks import RegistryLangGraphExecutorResolver
+
+from deploy.local_tool_gateway import (
+    build_run_tool_gateway,
+    invoke_tool,
+    tool_schemas_for_llm,
+)
 
 SECRET_REF = "secret://fde/models/sensenova"
 
@@ -523,26 +527,6 @@ def _registry_tool_handlers() -> dict[str, Any]:
     return dict(REGISTRY_TOOL_HANDLERS)
 
 
-async def _run_tool_handler(
-    *, handler: Any, arguments: dict[str, Any],
-    tenant_id: str, run_id: str, agent_id: str,
-    session_id: str | None = None,
-) -> Any:
-    """Invoke a trusted tool handler with execution context fields injected."""
-    augmented = dict(arguments)
-    augmented["_tenant_id"] = tenant_id
-    augmented["_run_id"] = run_id
-    augmented["_agent_id"] = agent_id
-    if session_id:
-        augmented["_session_id"] = session_id
-    try:
-        result = await handler(augmented)
-        return result
-    except Exception as exc:
-        logger.warning("tool %s failed: %s", getattr(handler, "__name__", "?"), exc)
-        return {"error": str(exc)}
-
-
 async def _agent_roster(dsn: str, tenant_id: str) -> str:
     """把租户当前已发布的 Agent 清单注入系统指令，避免模型凭空猜测组织架构。"""
     try:
@@ -575,7 +559,11 @@ async def _agent_roster(dsn: str, tenant_id: str) -> str:
     return "\n".join(lines)
 
 
-def _graph_factory(*, dsn: str):
+def _graph_factory(
+    *, dsn: str,
+    connection_factory: Any,
+    actor_roles_resolver: Any,
+):
     def factory(*, agent_definition: Mapping[str, Any], snapshot: Any,
                 task_record: Mapping[str, Any], runtime_provider: Any) -> Any:
         instructions = str(
@@ -586,6 +574,8 @@ def _graph_factory(*, dsn: str):
         tenant_id = str(task_record.get("tenant_id") or "")
         run_id = str(task_record.get("run_id") or "")
         agent_id = str(task_record.get("agent_id") or "")
+        # 工具执行的 actor 只能来自 Run 的创建者，不能由模型或参数指定。
+        actor_id = str(task_record.get("created_by") or "")
         session_id = task_record.get("session_id")  # 用于 assistant 内部查 DB 历史
 
         @asynccontextmanager
@@ -670,17 +660,25 @@ def _graph_factory(*, dsn: str):
                     messages.extend(history_messages)
                     messages.append({"role": "user", "content": prompt})
 
-                    # 从 agent_definition.tool_ids 取可用 tool schemas
-                    agent_tool_ids = agent_definition.get("tool_ids") or []
-                    available_tools = tool_schemas_for_llm() if agent_tool_ids else None
-                    if available_tools:
-                        # 只暴露 agent 请求的那些 tool
-                        available_tools = [
-                            t for t in available_tools
-                            if t["function"]["name"] in set(agent_tool_ids)
-                        ]
-                        if not available_tools:
-                            available_tools = None
+                    # Run 级工具集合来自已 pin 的 Registry Runtime；模型只能看到
+                    # 网关可执行的工具，执行也必须经过同一个网关。
+                    runtime_tools = tuple(getattr(runtime, "tools", ()) or ())
+                    available_tools = (
+                        tool_schemas_for_llm(runtime_tools) if runtime_tools else None
+                    )
+                    tool_gateway = (
+                        build_run_tool_gateway(
+                            tools=runtime_tools,
+                            connection_factory=connection_factory,
+                            session_id=session_id,
+                        )
+                        if runtime_tools else None
+                    )
+                    actor_roles: tuple[str, ...] = ()
+                    if tool_gateway is not None and actor_id:
+                        actor_roles = tuple(
+                            await actor_roles_resolver(tenant_id, actor_id)
+                        )
 
                     logger.info("assistant run=%s session=%s history_msgs=%d tools=%d",
                                 run_id, session_id, len(history_messages),
@@ -767,37 +765,33 @@ def _graph_factory(*, dsn: str):
                                 and not ANY_TOOL_CALL_TRIGGERED
                                 and not FALLBACK_INJECTED
                             ):
-                                # 找 registry_list_agents 作为预热工具
+                                # 找 registry_list_agents 作为预热工具；它必须已在
+                                # Run 的 registry 快照中，才能经网关执行。
                                 list_agents_schema = next(
                                     (t for t in available_tools
                                      if t["function"]["name"] == "registry_list_agents"),
                                     None,
                                 )
-                                if list_agents_schema is not None:
+                                if list_agents_schema is not None and tool_gateway is not None:
                                     FALLBACK_INJECTED = True
                                     logger.warning(
                                         "agent=%s first-round no tool_calls, "
                                         "injecting registry_list_agents fallback (run=%s)",
                                         agent_id, run_id,
                                     )
-                                    # 框架层自动调一次 registry_list_agents
-                                    handler = REGISTRY_TOOL_HANDLERS.get(
-                                        "registry_list_agents"
+                                    # 框架层自动调一次 registry_list_agents（仍走网关）
+                                    fallback_result: Any = await invoke_tool(
+                                        tool_gateway,
+                                        tenant_id=tenant_id,
+                                        actor_id=actor_id,
+                                        actor_roles=actor_roles,
+                                        run_id=run_id,
+                                        agent_id=agent_id,
+                                        tool_name="registry_list_agents",
+                                        arguments={},
+                                        call_id=f"fallback-registry-list-{run_id}",
+                                        correlation_id=run_id,
                                     )
-                                    fallback_result: Any
-                                    if handler is None:
-                                        fallback_result = {
-                                            "error": "registry_list_agents handler missing"
-                                        }
-                                    else:
-                                        fallback_result = await _run_tool_handler(
-                                            handler=handler.handler,
-                                            arguments={},
-                                            tenant_id=tenant_id,
-                                            run_id=run_id,
-                                            agent_id=str(task_record.get("agent_id") or ""),
-                                            session_id=session_id,
-                                        )
                                     tool_calls_history.append({
                                         "tool_name": "registry_list_agents",
                                         "agentic": False,
@@ -850,17 +844,22 @@ def _graph_factory(*, dsn: str):
                                 tool_args = json.loads(tool_args_str)
                             except json.JSONDecodeError:
                                 tool_args = {}
-                            handler = REGISTRY_TOOL_HANDLERS.get(tool_name)
-                            if handler is None:
+                            if tool_gateway is None or not tool_name:
                                 tool_result = {"error": f"tool {tool_name} not available"}
                             else:
-                                tool_result = await _run_tool_handler(
-                                    handler=handler.handler,
-                                    arguments=tool_args,
+                                # 统一走 SupervisedToolGateway：角色/资源授权、
+                                # 风险策略、审批消费、幂等与写前审计都在网关内。
+                                tool_result = await invoke_tool(
+                                    tool_gateway,
                                     tenant_id=tenant_id,
+                                    actor_id=actor_id,
+                                    actor_roles=actor_roles,
                                     run_id=run_id,
-                                    agent_id=str(task_record.get("agent_id") or ""),
-                                    session_id=session_id,
+                                    agent_id=agent_id,
+                                    tool_name=str(tool_name),
+                                    arguments=tool_args,
+                                    call_id=tool_call_id,
+                                    correlation_id=run_id,
                                 )
                             tool_calls_history.append({
                                 "tool_name": tool_name,
@@ -942,6 +941,26 @@ def build_run_execution(
         )
         return RegistryService(repository)
 
+    async def actor_roles_resolver(tenant_id: str, actor_id: str) -> tuple[str, ...]:
+        """Resolve the Run creator's tenant roles from trusted identity state.
+
+        Fail closed: a lookup failure yields no roles, so tools that declare
+        ``allowed_roles`` are denied by the gateway instead of silently allowed.
+        """
+        try:
+            context = await identity_repository.get_authorization_context(
+                tenant_id=tenant_id, user_id=actor_id,
+            )
+        except Exception:
+            logger.warning(
+                "解析 Run 执行者角色失败 tenant=%s actor=%s", tenant_id, actor_id,
+                exc_info=True,
+            )
+            return ()
+        if context is None:
+            return ()
+        return tuple(sorted(context.tenant_roles))
+
     def snapshot_for_tenant(tenant_id: str) -> RunRegistrySnapshotService:
         service = snapshots_by_tenant.get(tenant_id)
         if service is None:
@@ -1000,7 +1019,11 @@ def build_run_execution(
         snapshots=snapshot_router,
         lifecycle_resolver=lambda _tenant_id: lifecycle,
         runtime_provider_resolver=lambda _tenant_id: runtime_provider,
-        graph_factory=_graph_factory(dsn=settings.postgres_dsn),
+        graph_factory=_graph_factory(
+            dsn=settings.postgres_dsn,
+            connection_factory=connection_factory,
+            actor_roles_resolver=actor_roles_resolver,
+        ),
         run_context_resolver=run_context_resolver,
         trace_service_resolver=lambda _tenant_id: trace_service,
         session_repository_resolver=lambda tenant_id: PostgresSessionRepository(

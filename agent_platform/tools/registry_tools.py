@@ -1,7 +1,9 @@
 """Trusted registry management + task dispatch tool handlers for agent execution.
 
 These handlers execute inside the Run context and are authorized by role.
-Agent-side calls reach them through SupervisedToolGateway → build_tool_definitions.
+Agent-side calls reach them through SupervisedToolGateway → build_tool_definitions;
+audit, approval, idempotency and risk policy are enforced by that gateway, so
+handlers must not write their own best-effort audit rows.
 """
 
 from __future__ import annotations
@@ -11,19 +13,37 @@ import hashlib
 import json
 import os
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, Mapping
 from uuid import uuid4
 
 from agent_platform.approval.policy import RiskLevel
+from agent_platform.production_config import (
+    ProductionConfigurationError,
+    resolve_postgres_dsn,
+)
 from agent_platform.tools.gateway import ToolDefinition
+
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _dsn() -> str:
-    import os
-    dsn = os.environ.get("FDE_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
-    if not dsn:
-        raise RuntimeError("DATABASE_URL not configured for registry tool handlers")
-    return dsn
+    """Resolve the same DSN as the API composition root.
+
+    Accepts FDE_DATABASE_URL (local override), AGENT_PLATFORM_DSN, DATABASE_URL
+    or the POSTGRES_* set so a tool call never fails merely because only one of
+    those spellings was configured.
+    """
+    override = os.environ.get("FDE_DATABASE_URL", "").strip()
+    if override:
+        return override
+    try:
+        return resolve_postgres_dsn()
+    except ProductionConfigurationError as exc:
+        raise RuntimeError(
+            "工具执行需要数据库连接：请配置 AGENT_PLATFORM_DSN 或 DATABASE_URL，"
+            "或 POSTGRES_HOST/POSTGRES_DB/POSTGRES_USER/POSTGRES_PASSWORD"
+        ) from exc
 
 
 async def _registry_conn():
@@ -32,65 +52,6 @@ async def _registry_conn():
     return await psycopg.AsyncConnection.connect(_dsn(), row_factory=dict_row)
 
 
-async def _write_tool_audit(
-    tool_name: str, arguments: Mapping[str, Any], outcome: str = "succeeded",
-    detail: str = "",
-) -> None:
-    """Append a row to platform_tool_audit. Fire-and-forget: failures are swallowed."""
-    try:
-        tenant_id = arguments.get("_tenant_id") or ""
-        if not tenant_id:
-            return
-        run_id = arguments.get("_run_id")
-        agent_id = arguments.get("_agent_id")
-        actor_id = agent_id or "system"
-        public_args = {k: v for k, v in arguments.items() if not k.startswith("_")}
-        action_digest = hashlib.sha256(
-            json.dumps(public_args, sort_keys=True, default=str).encode()
-        ).hexdigest()
-        resource = f"tool:{tool_name}"
-        conn = await _registry_conn()
-        async with conn:
-            await conn.execute(
-                """INSERT INTO platform_tool_audit
-                   (tenant_id, actor_id, action, resource, action_digest,
-                    outcome, run_id, agent_id, detail)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-                (tenant_id, actor_id, f"tool.{tool_name}", resource,
-                 action_digest, outcome, run_id, agent_id, detail),
-            )
-    except Exception:
-        pass  # audit 失败不能影响工具结果
-
-
-def audit_tool(tool_name: str):
-    """Decorator: wrap a tool handler and write a tool_audit row on exit.
-
-    Usage:
-        @audit_tool("ledger_query")
-        async def _ledger_query_handler(arguments): ...
-    """
-    def _wrap(fn):
-        async def _inner(arguments: Mapping[str, Any], *args, **kwargs) -> Any:
-            outcome = "failed"
-            detail = ""
-            try:
-                result = await fn(arguments, *args, **kwargs)
-                outcome = "succeeded"
-                return result
-            except Exception as exc:
-                outcome = "failed"
-                detail = str(exc)[:200]
-                raise
-            finally:
-                await _write_tool_audit(tool_name, arguments, outcome, detail)
-        # Preserve original name for introspection
-        _inner.__name__ = fn.__name__
-        return _inner
-    return _wrap
-
-
-@audit_tool("registry_list_agents")
 async def _list_agents_handler(arguments: Mapping[str, Any]) -> Any:
     tenant_id = arguments.get("_tenant_id")
     if not tenant_id:
@@ -113,7 +74,6 @@ async def _list_agents_handler(arguments: Mapping[str, Any]) -> Any:
     return {"agents": rows, "count": len(rows)}
 
 
-@audit_tool("registry_create_agent")
 async def _create_agent_handler(arguments: Mapping[str, Any]) -> Any:
     tenant_id = arguments.get("_tenant_id")
     item_id = arguments.get("agent_id", "").strip()
@@ -166,7 +126,6 @@ async def _create_agent_handler(arguments: Mapping[str, Any]) -> Any:
     return {"agent_id": item_id, "version": 1, "status": "published"}
 
 
-@audit_tool("registry_update_agent")
 async def _update_agent_handler(arguments: Mapping[str, Any]) -> Any:
     tenant_id = arguments.get("_tenant_id")
     item_id = arguments.get("agent_id", "").strip()
@@ -211,7 +170,6 @@ async def _update_agent_handler(arguments: Mapping[str, Any]) -> Any:
     return {"agent_id": item_id, "old_version": current_version, "new_version": new_version}
 
 
-@audit_tool("task_dispatch")
 async def _dispatch_task_handler(arguments: Mapping[str, Any], context: Any = None) -> Any:
     """让当前 agent 把一个活转派给另一个 agent。
 
@@ -559,7 +517,10 @@ def _tenant_roles_allowed(ctx, args):
 from datetime import datetime, timezone  # noqa: E402
 from decimal import Decimal  # noqa: E402
 
-LEDGER_ROOT = "/Users/longyi/FDE工程/finance"
+# 账本根目录：默认仓库内 .local-data/finance，可被 LEDGER_ROOT 覆盖。
+LEDGER_ROOT = os.environ.get("LEDGER_ROOT", "").strip() or str(
+    _REPOSITORY_ROOT / ".local-data" / "finance"
+)
 
 
 def _ledger_path(tenant_id: str, ledger_id: str = "main") -> str:
@@ -575,7 +536,6 @@ def _ledger_path(tenant_id: str, ledger_id: str = "main") -> str:
     return f"{directory}/{safe_ledger}.json"
 
 
-@audit_tool("ledger_create")
 async def _ledger_create_handler(arguments: Mapping[str, Any]) -> Any:
     """Create (or verify) a ledger row in platform_finance_ledger.
 
@@ -630,7 +590,6 @@ async def _ledger_create_handler(arguments: Mapping[str, Any]) -> Any:
     }
 
 
-@audit_tool("ledger_add_entry")
 async def _ledger_add_entry_handler(arguments: Mapping[str, Any]) -> Any:
     """Record an income or expense entry.
 
@@ -729,7 +688,6 @@ async def _ledger_add_entry_handler(arguments: Mapping[str, Any]) -> Any:
     }
 
 
-@audit_tool("ledger_query")
 async def _ledger_query_handler(arguments: Mapping[str, Any]) -> Any:
     """Read ledger status + entries from platform_finance_entries."""
     tenant_id = arguments.get("_tenant_id", "default")
@@ -805,7 +763,6 @@ async def _ledger_query_handler(arguments: Mapping[str, Any]) -> Any:
     }
 
 
-@audit_tool("ledger_report")
 async def _ledger_report_handler(arguments: Mapping[str, Any]) -> Any:
     """Generate income/expense summary + by-category breakdown from DB."""
     tenant_id = arguments.get("_tenant_id", "default")
@@ -886,7 +843,6 @@ async def _ledger_report_handler(arguments: Mapping[str, Any]) -> Any:
     }
 
 
-@audit_tool("registry_list_tools")
 async def _list_tools_handler(arguments: Mapping[str, Any]) -> Any:
     """List all registered tools (from both DB and handlers) with descriptions."""
     tenant_id = arguments.get("_tenant_id")
@@ -970,7 +926,6 @@ def _match_tools_by_description(description: str) -> list[str]:
     return matched
 
 
-@audit_tool("agent_factory")
 async def _agent_factory_handler(arguments: Mapping[str, Any]) -> Any:
     """一站式 agent 创建/更新。
 
@@ -1117,13 +1072,16 @@ async def _agent_factory_handler(arguments: Mapping[str, Any]) -> Any:
     }
 
 
+# allowed_roles=() means "any tenant member": the gateway skips the literal role
+# intersection, while resource_authorizer still runs. Do not use ("*",) — the
+# gateway matches role ids literally, so a "*" entry would deny every actor.
 REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
     "registry_list_agents": ToolDefinition(
         name="registry_list_agents",
         risk=RiskLevel.READ_ONLY,
         handler=_list_agents_handler,
         description="List all currently published agents in this tenant's registry.",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: "agents",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1132,7 +1090,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.INTERNAL_REVERSIBLE,
         handler=_create_agent_handler,
         description="Create and publish a new agent in the registry.",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"agent:{args.get('agent_id', '')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1141,7 +1099,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.INTERNAL_REVERSIBLE,
         handler=_update_agent_handler,
         description="Update an existing agent's definition (instructions, tools, name, etc.) and publish a new version.",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"agent:{args.get('agent_id', '')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1155,7 +1113,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
             "用这个工具把活派给合适的 agent，等它做完会把结果带回来。"
             "如果目标 agent 不存在会报错，先用 registry_list_agents 查名单。"
         ),
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"agent:{args.get('agent_id', '')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1165,7 +1123,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.INTERNAL_REVERSIBLE,
         handler=_ledger_create_handler,
         description="在本地创建一个空账本（JSON 文件），包含余额字段（收入/支出/结余）。路径是本地文件系统，不涉及外部服务。",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"ledger:{args.get('ledger_id', 'main')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1174,7 +1132,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.INTERNAL_REVERSIBLE,
         handler=_ledger_add_entry_handler,
         description="在账本中记录一笔收入或支出。自动更新累计余额。amount 必须是正数。",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"ledger:{args.get('ledger_id', 'main')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1183,7 +1141,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.READ_ONLY,
         handler=_ledger_query_handler,
         description="查询账本状态（余额、流水列表）。支持按 entry_type/category/日期范围过滤。",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"ledger:{args.get('ledger_id', 'main')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1192,7 +1150,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.READ_ONLY,
         handler=_ledger_report_handler,
         description="生成本月或全部时间段的账本汇总报表：总收入、总支出、净结余、按分类统计。",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"ledger:{args.get('ledger_id', 'main')}",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1202,7 +1160,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
         risk=RiskLevel.READ_ONLY,
         handler=_list_tools_handler,
         description="列出当前租户所有已注册的工具（tool_id、描述、风险等级、输入schema）。招人/接活时先调这个看自己有哪些手脚。",
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: "tools",
         resource_authorizer=_tenant_roles_allowed,
     ),
@@ -1216,7 +1174,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
             "即可自动匹配工具、生成 instructions、写注册表。"
             "已存在的 agent 会追加工具并升到新版本。"
         ),
-        allowed_roles=("*",),
+        allowed_roles=(),
         resource_resolver=lambda args: f"agent:{args.get('agent_id', '')}",
         resource_authorizer=_tenant_roles_allowed,
         input_schema={

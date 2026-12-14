@@ -16,24 +16,43 @@ class PostgresApprovalVerifier:
 
     async def consume(
         self, *, tenant_id: str, approval_id: str, action_digest: str,
-        policy_version: str = "1",
+        policy_version: str = "1", run_id: str | None = None,
     ) -> bool:
+        """Atomically consume one approval, optionally bound to a Run.
+
+        ``run_id`` mirrors the Gateway call contract. When provided, the UPDATE
+        only matches an approval created for that Run, so an approval issued
+        for one Run cannot be replayed by another. ``None`` keeps compatibility
+        with approvals created without a Run by matching ``run_id IS NULL``.
+        """
+        if run_id is None:
+            run_clause = "run_id IS NULL"
+            params: tuple[Any, ...] = (
+                tenant_id, UUID(approval_id), action_digest, policy_version,
+            )
+        else:
+            run_clause = "run_id = %s"
+            params = (
+                tenant_id, UUID(approval_id), action_digest, policy_version,
+                UUID(run_id),
+            )
         connection = await self._connection_factory()
         async with connection:
             async with connection.transaction():
                 cursor = await connection.execute(
-                    """
+                    f"""
                     UPDATE platform_approvals
                     SET status = 'consumed', consumed_at = now()
                     WHERE tenant_id = %s
                       AND approval_id = %s
                       AND action_hash = %s
                       AND policy_version = %s
+                      AND {run_clause}
                       AND status = 'approved'
                       AND expires_at > now()
                     RETURNING approval_id
                     """,
-                    (tenant_id, UUID(approval_id), action_digest, policy_version),
+                    params,
                 )
                 return await cursor.fetchone() is not None
 

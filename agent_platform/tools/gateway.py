@@ -27,7 +27,7 @@ class ToolExecutionDenied(PermissionError):
 class ApprovalVerifier(Protocol):
     async def consume(
         self, *, tenant_id: str, approval_id: str, action_digest: str,
-        policy_version: str = "1",
+        policy_version: str = "1", run_id: str | None = None,
     ) -> bool:
         """Atomically validate and consume a one-time approval."""
         ...

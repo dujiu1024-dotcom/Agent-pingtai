@@ -88,6 +88,8 @@ from agent_platform.observability.prompt_store import PostgresPromptRegistry
 from agent_platform.observability.run_trace import PostgresRunTraceRepository
 from agent_platform.production_config import (
     ProductionSettings,
+    export_database_url,
+    load_env_file,
     load_production_settings,
     validate_production_security_config,
 )
@@ -119,6 +121,10 @@ from agent_platform.workflows.production_resolver import (
     load_trusted_workflow_compiler_resolver,
     workflow_compiler_unavailable,
 )
+
+# Load the deployment .env once, before any configuration is read. Existing
+# process environment variables always win, so container secrets are untouched.
+load_env_file()
 
 
 def _postgres_connection_factory(dsn: str) -> Callable[[], Any]:
@@ -171,6 +177,9 @@ def create_production_app(
     """Build the production API graph; optional arguments are test seams only."""
     validate_production_security_config()
     configured = settings or load_production_settings()
+    # Legacy tool handlers and deployment helpers read DATABASE_URL directly;
+    # publish the resolved DSN once instead of failing per tool call.
+    export_database_url(configured.postgres_dsn)
     if workflow_compiler_resolver is None:
         workflow_compiler_resolver = load_trusted_workflow_compiler_resolver()
     if workflow_compiler_resolver is None:

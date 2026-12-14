@@ -49,3 +49,4 @@ frontend/playwright-report/
 # 服务运行时数据
 deploy/service/logs/
 deploy/service/run/
+.local-data/

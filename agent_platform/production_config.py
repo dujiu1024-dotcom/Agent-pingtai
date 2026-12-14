@@ -4,12 +4,136 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Mapping
+from typing import Mapping, MutableMapping, Sequence
 from urllib.parse import quote, urlsplit
+
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT_ENV_FILE = _REPOSITORY_ROOT / ".env"
+_LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 
 class ProductionConfigurationError(ValueError):
     """Raised when a production process cannot be safely configured."""
+
+
+def load_env_file(
+    path: str | os.PathLike[str] | None = None,
+    environ: MutableMapping[str, str] | None = None,
+    *,
+    override: bool = False,
+) -> Path | None:
+    """Load a ``.env`` file without expanding variables or overriding real env.
+
+    Start-up entrypoints call this before reading configuration so a fresh
+    checkout works from the documented ``.env.example`` template. Missing files
+    are not an error: container deployments inject variables directly.
+    """
+    env = os.environ if environ is None else environ
+    target = Path(path) if path is not None else _DEFAULT_ENV_FILE
+    try:
+        text = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ProductionConfigurationError(f"cannot read env file: {target}") from exc
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[len("export "):].lstrip()
+        key, separator, value = line.partition("=")
+        key = key.strip()
+        if not separator or not key:
+            continue
+        if not all(char.isalnum() or char in "._-" for char in key):
+            raise ProductionConfigurationError(
+                f"invalid environment variable name in env file: {key!r}"
+            )
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        if override or key not in env:
+            env[key] = value
+    return target
+
+
+def validate_allowed_origins(origins: Sequence[str]) -> tuple[str, ...]:
+    """Validate the single browser Origin allowlist shared by API and config.
+
+    Non-loopback origins must be exact HTTPS origins. Loopback hosts may use
+    HTTP so laptop-local development matches the ``.env.example`` sample
+    (``http://localhost:3000``) instead of crashing at import time.
+    """
+    cleaned = tuple(origin.strip() for origin in origins if origin and origin.strip())
+    if not cleaned:
+        raise ProductionConfigurationError(
+            "at least one allowed origin is required; set ALLOWED_ORIGINS"
+        )
+    for origin in cleaned:
+        try:
+            parsed = urlsplit(origin)
+            host = parsed.hostname or ""
+            is_loopback = host in _LOOPBACK_HOSTS
+            valid = (
+                bool(host)
+                and parsed.username is None
+                and parsed.password is None
+                and not parsed.path
+                and not parsed.query
+                and not parsed.fragment
+                and "*" not in parsed.netloc
+                and (parsed.scheme == "https" or (is_loopback and parsed.scheme == "http"))
+            )
+        except ValueError:
+            valid = False
+        if not valid:
+            raise ProductionConfigurationError(
+                "ALLOWED_ORIGINS must contain exact HTTPS origins "
+                "(http:// is only allowed for loopback hosts)"
+            )
+    return cleaned
+
+
+def resolve_postgres_dsn(environ: Mapping[str, str] | None = None) -> str:
+    """Resolve one PostgreSQL DSN from the supported environment variables."""
+    env = os.environ if environ is None else environ
+    postgres_dsn = env.get("AGENT_PLATFORM_DSN", "").strip() or env.get(
+        "DATABASE_URL", ""
+    ).strip()
+    if postgres_dsn:
+        return postgres_dsn
+    host = env.get("POSTGRES_HOST", "").strip()
+    database = env.get("POSTGRES_DB", "").strip()
+    username = env.get("POSTGRES_USER", "").strip()
+    if not all((host, database, username)):
+        raise ProductionConfigurationError(
+            "missing required configuration: AGENT_PLATFORM_DSN or "
+            "DATABASE_URL, or POSTGRES_HOST/POSTGRES_DB/POSTGRES_USER"
+        )
+    password = _secret(
+        env, value_key="POSTGRES_PASSWORD", file_key="POSTGRES_PASSWORD_FILE"
+    )
+    port = env.get("POSTGRES_PORT", "5432").strip()
+    if not port.isdigit() or not 1 <= int(port) <= 65535:
+        raise ProductionConfigurationError("POSTGRES_PORT must be between 1 and 65535")
+    return (
+        f"postgresql://{quote(username, safe='')}:{quote(password, safe='')}"
+        f"@{host}:{port}/{quote(database, safe='')}"
+    )
+
+
+def export_database_url(dsn: str, environ: MutableMapping[str, str] | None = None) -> str:
+    """Publish the resolved DSN as ``DATABASE_URL`` for legacy consumers.
+
+    Registry tool handlers and deployment helpers historically read
+    ``DATABASE_URL`` directly. Normalising here keeps one DSN source instead of
+    surfacing ``DATABASE_URL not configured`` to a model as a tool result.
+    """
+    env = os.environ if environ is None else environ
+    if dsn and not env.get("DATABASE_URL", "").strip():
+        env["DATABASE_URL"] = dsn
+    return dsn
 
 
 def _secret(environ: Mapping[str, str], *, value_key: str, file_key: str) -> str:
@@ -112,28 +236,7 @@ def load_production_settings(
     """Load settings and fail fast instead of serving a partially wired API."""
     env = os.environ if environ is None else environ
     validate_production_security_config(env)
-    postgres_dsn = env.get("AGENT_PLATFORM_DSN", "").strip() or env.get(
-        "DATABASE_URL", ""
-    ).strip()
-    if not postgres_dsn:
-        host = env.get("POSTGRES_HOST", "").strip()
-        database = env.get("POSTGRES_DB", "").strip()
-        username = env.get("POSTGRES_USER", "").strip()
-        if not all((host, database, username)):
-            raise ProductionConfigurationError(
-                "missing required configuration: AGENT_PLATFORM_DSN or "
-                "DATABASE_URL, or POSTGRES_HOST/POSTGRES_DB/POSTGRES_USER"
-            )
-        password = _secret(
-            env, value_key="POSTGRES_PASSWORD", file_key="POSTGRES_PASSWORD_FILE"
-        )
-        port = env.get("POSTGRES_PORT", "5432").strip()
-        if not port.isdigit() or not 1 <= int(port) <= 65535:
-            raise ProductionConfigurationError("POSTGRES_PORT must be between 1 and 65535")
-        postgres_dsn = (
-            f"postgresql://{quote(username, safe='')}:{quote(password, safe='')}"
-            f"@{host}:{port}/{quote(database, safe='')}"
-        )
+    postgres_dsn = resolve_postgres_dsn(env)
 
     redis_url = env.get("REDIS_URL", "").strip()
     if not redis_url:
@@ -161,31 +264,7 @@ def load_production_settings(
         raise ProductionConfigurationError(
             "ALLOWED_ORIGINS is required; production must configure exact HTTPS origins"
         )
-    for origin in origins:
-        try:
-            parsed = urlsplit(origin)
-            host = parsed.hostname or ""
-            # Localhost origins (HTTP or HTTPS, any port) are always valid
-            # for laptop-local development.  Real production origins must
-            # still be exact HTTPS per the original rules.
-            is_local = host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-            valid = is_local or (
-                parsed.scheme == "https"
-                and bool(parsed.hostname)
-                and parsed.username is None
-                and parsed.password is None
-                and not parsed.path
-                and not parsed.query
-                and not parsed.fragment
-                and "*" not in parsed.netloc
-            )
-        except ValueError:
-            valid = False
-        if not valid:
-            raise ProductionConfigurationError(
-                "ALLOWED_ORIGINS must contain exact HTTPS origins "
-                "(localhost variants are automatically allowed)"
-            )
+    origins = validate_allowed_origins(origins)
     return ProductionSettings(
         postgres_dsn=postgres_dsn,
         redis_url=redis_url,

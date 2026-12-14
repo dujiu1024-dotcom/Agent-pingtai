@@ -56,6 +56,7 @@ from agent_platform.knowledge.service import KnowledgeService
 from agent_platform.memory.extraction import MemoryExtractionService
 from agent_platform.memory.service import MemoryService
 from agent_platform.observability.trace_middleware import TraceContextASGIMiddleware
+from agent_platform.production_config import validate_allowed_origins
 from agent_platform.security.audit_http import AuditRequestASGIMiddleware
 from agent_platform.web.app import create_platform_web_router
 
@@ -204,22 +205,9 @@ def create_platform_app(
         raise ValueError("auth_enabled=True requires identity service")
     if isinstance(allowed_origins, str):
         raise ValueError("allowed_origins must be a sequence of exact origins")
-    origins = tuple(origin.strip() for origin in allowed_origins if origin.strip())
-    if not origins:
-        raise ValueError("at least one exact HTTPS allowed_origin is required")
-    for origin in origins:
-        parsed = urlsplit(origin)
-        if (
-            parsed.scheme != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path
-            or parsed.query
-            or parsed.fragment
-            or "*" in parsed.netloc
-        ):
-            raise ValueError("allowed_origins must contain exact HTTPS origins only")
+    # One validation layer shared with ALLOWED_ORIGINS parsing: https everywhere,
+    # http only for loopback hosts so the documented local sample works.
+    origins = validate_allowed_origins(tuple(allowed_origins))
 
     audit_request_configured = any(value is not None for value in (
         audit_request_sink, audit_actor_resolver, audit_null_actor_tenant_resolver,
