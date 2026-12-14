@@ -25,27 +25,66 @@ ACTOR = "22222222-2222-2222-2222-222222222222"
 
 
 class RecordingAuditSink:
-    """Audit sink fake that can simulate an unavailable audit store."""
+    """Audit sink fake with the exact ``AuditSink`` protocol signature."""
 
     def __init__(self, *, fail_on: str | None = None) -> None:
         self.fail_on = fail_on
         self.attempts: list[dict[str, Any]] = []
         self.records: list[dict[str, Any]] = []
 
-    async def record(self, **kwargs: Any) -> None:
-        self.attempts.append(dict(kwargs))
-        if self.fail_on is not None and kwargs.get("outcome") == self.fail_on:
+    async def record(
+        self,
+        *,
+        tenant_id: str,
+        actor_id: str,
+        action: str,
+        resource: str,
+        action_digest: str,
+        outcome: str,
+        run_id: str | None = None,
+        agent_id: str | None = None,
+        detail: str = "",
+    ) -> None:
+        entry = {
+            "tenant_id": tenant_id,
+            "actor_id": actor_id,
+            "action": action,
+            "resource": resource,
+            "action_digest": action_digest,
+            "outcome": outcome,
+            "run_id": run_id,
+            "agent_id": agent_id,
+            "detail": detail,
+        }
+        self.attempts.append(entry)
+        if self.fail_on is not None and outcome == self.fail_on:
             raise RuntimeError("audit store unavailable")
-        self.records.append(dict(kwargs))
+        self.records.append(entry)
 
 
 class FakeApprovalVerifier:
+    """Approval verifier fake matching ``ApprovalVerifier.consume`` exactly."""
+
     def __init__(self, *, valid: bool) -> None:
         self.valid = valid
         self.calls: list[dict[str, Any]] = []
 
-    async def consume(self, **kwargs: Any) -> bool:
-        self.calls.append(dict(kwargs))
+    async def consume(
+        self,
+        *,
+        tenant_id: str,
+        approval_id: str,
+        action_digest: str,
+        policy_version: str = "1",
+        run_id: str | None = None,
+    ) -> bool:
+        self.calls.append({
+            "tenant_id": tenant_id,
+            "approval_id": approval_id,
+            "action_digest": action_digest,
+            "policy_version": policy_version,
+            "run_id": run_id,
+        })
         return self.valid
 
 

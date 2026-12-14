@@ -6,6 +6,7 @@ cannot choose a tool's risk level or provide proof of their own approval.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, Awaitable, Callable, Mapping, Protocol
@@ -68,7 +69,7 @@ class ToolExecutionContext:
 
 
 ResourceAuthorizer = Callable[
-    [ToolExecutionContext, Mapping[str, Any]], Awaitable[bool]
+    [ToolExecutionContext, Mapping[str, Any]], "bool | Awaitable[bool]"
 ]
 ContextualToolHandler = Callable[
     [Mapping[str, Any], ToolExecutionContext], Awaitable[Any]
@@ -259,7 +260,13 @@ class SupervisedToolGateway:
             correlation_id=correlation_id,
         )
         try:
-            resource_allowed = await resource_authorizer(execution_context, arguments)
+            # Trusted authorizers may be plain functions. Awaiting a sync
+            # return used to raise TypeError, which was swallowed as "denied"
+            # and silently blocked every tool wired to a sync authorizer.
+            authorization = resource_authorizer(execution_context, arguments)
+            if inspect.isawaitable(authorization):
+                authorization = await authorization
+            resource_allowed = bool(authorization)
         except Exception as exc:
             resource_allowed = False
             authorization_detail = type(exc).__name__
