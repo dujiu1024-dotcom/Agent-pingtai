@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent-pingtai 改造计划 v1（TL 产出，待拍板）</title>
+<style>
+  :root{
+    --ink:#16181d; --sub:#5b6472; --line:#e2e6ec; --bg:#fbfcfd;
+    --accent:#1f4fd8; --warn:#b4441f; --ok:#1f6b45;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; padding:40px 28px 72px; background:var(--bg); color:var(--ink);
+    font:15px/1.72 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  }
+  .wrap{max-width:1020px;margin:0 auto;background:#fff;padding:44px 48px 56px;border:1px solid var(--line);border-radius:10px;box-shadow:0 1px 3px rgba(20,26,38,.05)}
+  header{border-bottom:2px solid var(--ink);padding-bottom:16px;margin-bottom:28px}
+  h1{font-size:25px;line-height:1.35;margin:0 0 10px;letter-spacing:.2px}
+  .meta{color:var(--sub);font-size:13px;display:flex;flex-wrap:wrap;gap:6px 20px}
+  h2{font-size:17px;margin:38px 0 12px;padding-left:10px;border-left:4px solid var(--accent)}
+  h3{font-size:15px;margin:22px 0 8px;color:#26303d}
+  p{margin:8px 0}
+  ul,ol{margin:8px 0 8px 22px;padding:0}
+  li{margin:5px 0}
+  table{width:100%;border-collapse:collapse;margin:10px 0 6px;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:8px 10px;vertical-align:top;text-align:left}
+  th{background:#f3f6fa;font-weight:600;white-space:nowrap}
+  td.id{white-space:nowrap;color:var(--sub);font-variant-numeric:tabular-nums}
+  .goal{background:#f6f8ff;border:1px solid #d9e2fb;border-left:4px solid var(--accent);padding:14px 18px;border-radius:6px;margin:6px 0 4px}
+  .goal strong{font-size:15.5px}
+  .judge{display:grid;grid-template-columns:1fr;gap:10px;margin:10px 0}
+  .jcard{border:1px solid var(--line);border-radius:8px;padding:12px 16px;background:#fff}
+  .jcard b{color:var(--accent)}
+  .jcard span.tag{font-size:12px;color:var(--sub);border:1px solid var(--line);border-radius:99px;padding:1px 8px;margin-left:8px}
+  .risk td:first-child{font-weight:600;white-space:nowrap}
+  .no li{color:#3a4250}
+  .decision{border:1px solid #f0dcc9;background:#fdf8f3;border-radius:8px;padding:4px 18px 10px;margin:12px 0}
+  .decision dt{font-weight:600;margin-top:10px}
+  .decision dd{margin:2px 0 0 0;color:#454f5c;font-size:14px}
+  code{background:#f2f4f8;padding:1px 5px;border-radius:4px;font-size:12.8px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  .appendix{margin-top:56px;border-top:2px solid var(--ink);padding-top:8px}
+  .appendix h2{border-left-color:#96a2b4}
+  .note{color:var(--sub);font-size:13px}
+  .must{color:var(--warn);font-weight:600}
+  .flag{color:var(--ok);font-weight:600}
+  footer{margin-top:44px;padding-top:14px;border-top:1px solid var(--line);color:var(--sub);font-size:12.5px}
+  @media print{
+    body{padding:0;background:#fff}
+    .wrap{border:0;box-shadow:none;padding:0;max-width:none}
+    h2{page-break-after:avoid}
+    table,.jcard,.decision{page-break-inside:avoid}
+    .appendix{page-break-before:always}
+  }
+  @media (max-width:720px){
+    body{padding:16px 10px}
+    .wrap{padding:22px 16px}
+    table{font-size:12.5px}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Agent-pingtai 改造计划 v1：把「一句话 AI 公司」接上电</h1>
+  <div class="meta">
+    <span>作者：项目经理（TL）</span>
+    <span>日期：2026-12-15</span>
+    <span>状态：草案 v1，待用户拍板 D1–D3 后定稿</span>
+    <span>范围：本版只做「能用的最小闭环」，不做全面治理</span>
+  </div>
+</header>
+
+<h2>0. 一句话目标</h2>
+<div class="goal">
+  <strong>用户在一个输入框里说一句人话，系统自己接单、拆解、派活、分级要审批、记账算成本、回报结果并沉淀；用户只在一张事卡上看进度、在一本账上对钱。</strong>
+</div>
+<p class="note">判断标准（用户原话）：我自己觉得好用。翻译成可验收的尺度：<b>一周内他愿意用它替代自己动手，而不是打开一次就回去干活。</b></p>
+
+<h2>1. 三个必须同时成立的判断（缺一不算完）</h2>
+<div class="judge">
+  <div class="jcard">
+    <b>J1 一句话到事卡，30 秒内，且不需要点第二下。</b><span class="tag">决定「好不好用」</span>
+    <p>输入一句自然语言，得到一张事卡：拆成 <b>≤3 步</b>，每步有承接角色、验收标准、预计花费；拆不出来时必须只回一个澄清问题，不允许空跑或回一段闲聊。</p>
+  </div>
+  <div class="jcard">
+    <b>J2 每一步留痕，且能对账。</b><span class="tag">决定「敢不敢交活」</span>
+    <p>派单、审批、花费、成本落在同一本账上；任意一次运行都能回答「谁批的、花了多少、动了什么」；预估与实际的差额能解释（单式记账，不要求复式凭证）。</p>
+  </div>
+  <div class="jcard">
+    <b>J3 门禁和冷启动是真的。</b><span class="tag">决定「是不是玩具」</span>
+    <p>新机器按 README 一条命令起得来；CI 主命令在只有标准库的环境下跑得完；没有永久 skip、没有从未执行过的测试文件、没有「只在新路径才生效」的审批。</p>
+  </div>
+</div>
+<p class="note">任一条不成立，都会退回到用户的那句抱怨：<i>弄的还不如自己做</i>。因此本计划<b>不接受</b>「功能做了、判断没验」的交付。</p>
+
+<h2>2. 里程碑（顺序即依赖顺序）</h2>
+<table>
+  <thead>
+    <tr><th>里程碑</th><th>交付物</th><th>验收标准（可判定）</th><th>谁能独立验证</th><th>依赖</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><b>M0 止血收口</b><br><span class="note">已在并行，TL 只核对不重派</span></td>
+      <td>四路修复合并：工具执行回归网关、配置归口（.env/跨域/DSN/硬编码）、前端崩溃与三档门禁、失效测试清理与基线、迁移复位与 workflow 与明文密钥</td>
+      <td>CI 主命令全绿且无永久 skip 名单；<code>compileall</code> 通过；迁移校验 0 重复编号、0 缺指纹；仓库无明文密钥与 <code>/Users/</code> 路径；前端 typecheck / lint / vitest 全绿</td>
+      <td>运维发布（命令级）、测试工程师</td>
+      <td>无（进行中）</td>
+    </tr>
+    <tr>
+      <td><b>M1 一句话派活</b><br><span class="note">最薄一刀，J1 的唯一战场</span></td>
+      <td><code>agent_platform/dispatch/</code>（planner / routing / service）＋ 5 张迁移（编号从 136 起）＋ 4 个 API 并挂载 ＋ 指令中心页面（输入框 / 事卡 / 步骤条）＋ 5 个角色种入注册表 ＋ 工具执行统一走网关</td>
+      <td>沙箱内标准库单测证明：空拆解→只问 1 个澄清；步数超限→截断为 3；无匹配能力→可解释失败码；分派写回 run_id。真实环境：一句话 30 秒内出事卡并派出去</td>
+      <td>架构师（契约）、后端开发（单测）、测试工程师（真实环境 e2e）</td>
+      <td>M0 的迁移复位必须先完成；角色种子先于 routing 联调</td>
+    </tr>
+    <tr>
+      <td><b>M2 账与成本</b></td>
+      <td>单式记账 2 张表与入账 API ＋ 成本复用配额账本（reserve→settle）＋「账」「成本」两个前端入口 ＋ 对账脚本</td>
+      <td>一次运行的预估、结算、账目三方对账差异为 0；无凭证也能入账；支持手工补录并标注来源；账与成本全部只读</td>
+      <td>测试工程师（对账脚本）、运维（抽查）</td>
+      <td>M1（需要 run 主键作为账目锚点）；现有配额服务接口</td>
+    </tr>
+    <tr>
+      <td><b>M3 日程与入口收敛</b></td>
+      <td>agenda 表与日程 API（不复用周期作业表）＋ 日程页 ＋ 30 秒接单确认（接单 / 改期 / 拒绝）＋ 首页四入口（我的事 / 日程 / 账 / 成本）＋ 侧边栏收敛与功能开关清单</td>
+      <td>未登记页面全部默认关闭（开关为关），侧边栏入口数 = 4 ＋ 设置；接单确认 30 秒内可完成，不改期即自动排期</td>
+      <td>产品经理（入口清单）、前端开发（可达性测试）</td>
+      <td>M1（事卡）、M2（成本数字上卡）</td>
+    </tr>
+    <tr>
+      <td><b>M4 操作电脑与收口</b></td>
+      <td>CLI 适配外部工具 ＋ 4 个固定工具（L0 观察 / L1 打开 / L2 点击输入 / L3 命令执行）＋ 审批卡在子进程启动之前 ＋ 1 页使用说明与演示脚本</td>
+      <td>L3 对 Agent 永远返回拒绝（单测）；L2 无审批时子进程根本没被创建（进程断言）；真实环境完成一次 L0/L1 任务（如打开 PDF 读出金额）</td>
+      <td>架构师（权限矩阵）、测试工程师（拒绝路径）</td>
+      <td>M1 的网关入口；外部工具选型（待拍板 D1）</td>
+    </tr>
+  </tbody>
+</table>
+<p class="note">里程碑之间不放「缓冲期」。M1 结束就是一次可演示的判断点：<b>J1 不成立就停下来修 J1，不往前堆 M2</b>。</p>
+
+<h2>3. 并行与串行边界</h2>
+<h3>必须排队（谁先谁后有硬约束）</h3>
+<ol>
+  <li><b>迁移复位（M0）→ 新迁移</b>：否则 26 组重号再撞一次，校验器还是会失效。</li>
+  <li><b>配置归口（M0）→ 任何冷启动验收</b>：<code>.env</code> 没人加载、跨域两处校验打架时，冷启动结论没有意义。</li>
+  <li><b>网关接入（M1）→ 审批前置（M4）</b>：同一个执行入口，不能存在两套。</li>
+  <li><b><code>frontend/src/routes.ts</code> 与 <code>App.tsx</code> 单点写入</b>：前端任务排队合入，禁止多人同时改。</li>
+  <li><b>角色种入注册表 → routing 联调</b>：routing 按能力解析，注册表空着就没法测匹配。</li>
+  <li><b>M1 → M2 → M3</b>：账挂在 run 上，日程挂在事卡上，顺序反了要返工。</li>
+</ol>
+<h3>可以同时做（文件范围互不重叠）</h3>
+<ul>
+  <li>后端三块并行：<code>agent_platform/dispatch/</code>（新目录）、<code>agent_platform/storage/postgres/*.sql</code>（运维独占）、<code>agent_platform/api/*.py</code>（新增文件，<code>app.py</code> 排队改）。</li>
+  <li>前端三块并行：指令中心、日程、账/成本分属三个新目录；共用文件只有 <code>routes.ts</code>。</li>
+  <li>账与日程的表结构可同时设计，但都等 M1 的 run 主键落地后才能联调。</li>
+  <li>使用说明与演示脚本在 M1 之后即可开写，不阻塞开发。</li>
+</ul>
+
+<h2>4. 风险清单（按「会不会又让用户觉得鸡肋」排序）</h2>
+<table class="risk">
+  <thead><tr><th>风险</th><th>触发条件</th><th>应对</th></tr></thead>
+  <tbody>
+    <tr><td>R1 一句话仍然只是聊天窗</td><td>planner 只回一段文字，拆不出可派单步骤；或事卡没有承接人</td><td>硬约束 3 步、每步必带角色与验收标准；拆不出时只问 1 个澄清；M1 把这条当唯一 KPI</td></tr>
+    <tr><td>R2 事卡有了但推不动</td><td>派单落到任务中心后没有执行、没有回写状态</td><td>M1 只做单 Agent 串行，不做并发 DAG；每步必须写回状态，缺回写视为未完成</td></tr>
+    <tr><td>R3 审批是假合规</td><td>新路径走网关，<code>local_runtime</code> 旧直调还留着</td><td>旧直调删除而非注释；加静态断言（无 handler 直调）；拆掉网关后单测必须变红</td></tr>
+    <tr><td>R4 账记不全</td><td>强制凭证导致 AI 成本进不了账；无手工补录</td><td>单式记账；无凭证可入账；允许补录并标来源；对账脚本每轮跑</td></tr>
+    <tr><td>R5 前端又堆回三十个中心</td><td>新页面绕过清单直接加进侧边栏</td><td>入口白名单 ＋ 开关默认关；新增入口必须改本计划文档才允许合入</td></tr>
+    <tr><td>R6 迁移再撞号</td><td>新表复用旧编号或插在 136 之前</td><td>136 起严格递增 ＋ 指纹文件 ＋ 校验器必须卡 CI</td></tr>
+    <tr><td>R7 操作电脑越权或误操作</td><td>L2/L3 自动执行，或审批在子进程启动之后</td><td>L3 对 Agent 永久不可执行；L2 审批前置到进程创建前；能力默认关闭需显式开启</td></tr>
+  </tbody>
+</table>
+
+<h2>5. 明确不做（本版关闭或隐藏）</h2>
+<ul class="no">
+  <li><b>不做自研 Computer Use</b>：不造手，只接外部现成工具（OpenClaw 或同类）。</li>
+  <li><b>不做复式记账、发票、税务、多币种、真实支付</b>：第一版只到「单式记账 ＋ 成本可解释」。</li>
+  <li><b>不做多 Agent 并行 DAG、不做长周期定时编排</b>：本版只跑 3 步串行。</li>
+  <li><b>不给存量中心做体验打磨</b>：marketplace、supply_chain、graph、evaluation、digital_employees、operations cockpit 等 30+ 入口，侧边栏隐藏、路由保留、开关默认关。</li>
+  <li><b>不做迁移历史合并或重排</b>：只复位编号、补指纹、接流水线。</li>
+  <li><b>不做移动端适配、不补 i18n</b>。</li>
+  <li><b>不改公开 API / SDK 契约</b>。</li>
+</ul>
+
+<h2>6. 待你拍板（只列 3 条，会卡住派活）</h2>
+<dl class="decision">
+  <dt>D1 外部电脑操作工具选哪家，L2 授权粒度多大？</dt>
+  <dd>接 OpenClaw 还是同类？L2（点击 / 输入）是「每次都点头」还是「本次会话授权一次」？<span class="note">阻塞 M4 开工。建议：先定一家可运行的；L2 首版每次点头，宁可烦也不要错。</span></dd>
+
+  <dt>D2 首页之外的旧功能，是「藏」还是「删」？</dt>
+  <dd>藏＝工作量小、可回退、侧边栏干净；删＝代码库变轻，但要重写回来。<span class="note">建议：只藏不删，开关默认关，路由保留。影响 M3 工作量与回退成本。</span></dd>
+
+  <dt>D3 M1 是否必须等 M0 门禁全绿才能合入？</dt>
+  <dd>硬等＝稳，但派活要往后排；不等＝开发可并行，风险是脏基线叠加。<span class="note">建议：开发不等，合入主干前门禁必须绿。</span></dd>
+</dl>
+
+<div class="appendix">
+<h2>附录 A　任务拆分（可直接派活）</h2>
+<table>
+  <thead><tr><th>编号</th><th>任务</th><th>角色</th><th>输入</th><th>完成判定</th><th>冲突 / 边界</th></tr></thead>
+  <tbody>
+    <tr><td class="id">T0.1</td><td>四路修复交付核对</td><td>项目经理</td><td>四路交付说明与命令输出</td><td>逐条判定成立/不成立，更新本计划状态栏</td><td>只读核对，不改代码</td></tr>
+    <tr><td class="id">T1.1</td><td>dispatch 契约与目录（planner/routing/service 接口、错误码）</td><td>架构师</td><td>架构方案、<code>runtime/delegation_task_center.py</code></td><td>契约文件 ＋ 3 个空实现 ＋ 与 workflows/runtime 的边界说明</td><td>独占 <code>agent_platform/dispatch/</code>，不塞进 workflows</td></tr>
+    <tr><td class="id">T1.2</td><td>planner 拆解（≤3 步，每步带角色/验收标准/预估成本）</td><td>后端开发</td><td>T1.1 契约</td><td>标准库单测 4 例：空输入、1 步、3 步、超限</td><td>不依赖 LLM 也能测；真实模型跑通算加分不算验收</td></tr>
+    <tr><td class="id">T1.3</td><td>routing 能力匹配与可解释失败</td><td>后端开发</td><td>注册表能力标签</td><td>无匹配返回固定错误码与候选建议</td><td>依赖 T1.8 种子先落</td></tr>
+    <tr><td class="id">T1.4</td><td>service 分派到任务中心并写回 run_id</td><td>后端开发</td><td><code>runtime/delegation_task_center.py</code></td><td>单测断言分派记录含 run_id 与步骤号</td><td>不改任务中心既有契约</td></tr>
+    <tr><td class="id">T1.5</td><td>5 张表迁移（dispatch×2、agenda×1、finance×2）</td><td>后端开发写 SQL、运维发布编号与指纹</td><td>M0 复位后的编号规则</td><td>迁移校验 0 重复、0 缺指纹；空库可顺序执行</td><td>迁移目录运维独占，SQL 走 PR 审</td></tr>
+    <tr><td class="id">T1.6</td><td>dispatch 4 个 API 并挂载 <code>app.py</code></td><td>后端开发</td><td>T1.1–T1.4</td><td>路由表出现新前缀；契约测试覆盖鉴权与幂等</td><td><code>app.py</code> 单点写入，排队合入</td></tr>
+    <tr><td class="id">T1.7</td><td>工具执行统一走网关，删除 <code>local_runtime</code> 直调与吞异常</td><td>后端开发</td><td>M0 网关修复成果</td><td>无审批即拒绝的单测；静态断言无 handler 直调、无 <code>except: pass</code> 吞审计</td><td>与 M0 后端同文件，必须排在 M0 之后</td></tr>
+    <tr><td class="id">T1.8</td><td>5 个角色种入注册表（含能力标签）</td><td>后端开发</td><td><code>agents/</code> 现有角色卡；默认取 chief-of-staff、planner、producer、finance、ops 五个，架构师按能力标签确认</td><td>查询返回 5 条且能力标签可用于 routing</td><td>角色名单待 D1 关联确认</td></tr>
+    <tr><td class="id">T1.9</td><td>指令中心页面：一个输入框 ＋ 一张事卡 ＋ 步骤条</td><td>前端开发</td><td>API 契约</td><td>路由可达；组件测试通过；无 Provider 也不崩</td><td>新建 <code>features/dispatch/</code>；<code>routes.ts</code> 排队改</td></tr>
+    <tr><td class="id">T1.10</td><td>事卡状态回写通道（轮询或 SSE 二选一）</td><td>前端开发 ＋ 后端开发</td><td>T1.4、T1.6</td><td>真实环境：派单后事卡状态从待执行变执行中再变完成</td><td>需在有环境时验证</td></tr>
+    <tr><td class="id">T2.1</td><td>单式记账表与入账 API（无凭证可入，支持补录标来源）</td><td>后端开发</td><td>T1.5 的 finance 表</td><td>入账/查询/补录三条单测；金额精度用例</td><td>独立于配额模块</td></tr>
+    <tr><td class="id">T2.2</td><td>成本接配额账本 reserve→settle，产出单次运行成本</td><td>后端开发（架构师定口径）</td><td><code>quotas/run_ledger.py</code> 等现有实现</td><td>一次运行产出预估、结算、差额三值</td><td>不改配额对外接口</td></tr>
+    <tr><td class="id">T2.3</td><td>对账脚本：成本 ↔ 账目一致性</td><td>测试工程师</td><td>T2.1、T2.2</td><td>样例数据对账 0 差异；差异时退出码非 0</td><td><code>scripts/</code> 新增文件，运维审</td></tr>
+    <tr><td class="id">T2.4</td><td>「账」「成本」两个页面</td><td>前端开发</td><td>T2.1、T2.2 API</td><td>可看运行明细与合计；空态、错误态可用</td><td>新建 <code>features/finance/</code></td></tr>
+    <tr><td class="id">T3.1</td><td>agenda 表与日程 API（不复用周期作业表）</td><td>后端开发</td><td>T1.5 的 agenda 表</td><td>创建/改期/取消/查询四条单测；时区用例</td><td>独立目录，勿动 <code>scheduling/</code> 飞书逻辑</td></tr>
+    <tr><td class="id">T3.2</td><td>30 秒接单确认交互（接单 / 改期 / 拒绝）</td><td>前端开发</td><td>T3.1、T1.9</td><td>三态可操作；拒绝需填原因；不改期自动排期</td><td>事卡组件由 T1.9 作者改，避免抢文件</td></tr>
+    <tr><td class="id">T3.3</td><td>首页四入口 ＋ 侧边栏收敛 ＋ 功能开关清单</td><td>前端开发 ＋ 产品经理</td><td>入口白名单</td><td>侧边栏仅 4 入口 ＋ 设置；未登记入口开关为关，直链也拦</td><td><code>routes.ts</code> 与导航单点写入</td></tr>
+    <tr><td class="id">T3.4</td><td>日程页</td><td>前端开发</td><td>T3.1 API</td><td>今天/本周可看；与事卡互相跳转</td><td>新建 <code>features/schedule/</code></td></tr>
+    <tr><td class="id">T4.1</td><td>CLI 适配外部工具 ＋ 4 个固定工具与 L0–L3 权限矩阵</td><td>后端开发（架构师定矩阵）</td><td>D1 选型结论</td><td>矩阵文档 ＋ 4 个工具注册；L3 标记为 Agent 不可执行</td><td>受 D1 阻塞</td></tr>
+    <tr><td class="id">T4.2</td><td>审批卡在子进程启动之前</td><td>后端开发</td><td>T1.7 网关</td><td>L3 永远拒绝；L2 无审批时无子进程（进程断言）</td><td>与 T1.7 同一入口，禁止另开旁路</td></tr>
+    <tr><td class="id">T4.3</td><td>1 页使用说明 ＋ 演示脚本</td><td>产品经理（TL 复核）</td><td>M1–M3 实际行为</td><td>照着脚本能完整走通且不需要口头补课</td><td>不写未实现的功能</td></tr>
+    <tr><td class="id">T4.4</td><td>全链路演示验收：一句话→事卡→3 步→1 次审批→账→日程</td><td>项目经理 ＋ 测试工程师</td><td>M1–M4 全部</td><td>一次连续演示不中断；中断点必须给出人话原因</td><td>需在有环境时验证</td></tr>
+  </tbody>
+</table>
+
+<h2>附录 B　验收命令清单（区分「沙箱能跑」与「需环境」）</h2>
+<h3>本沙箱可验证（静态 ＋ 标准库）</h3>
+<ul>
+  <li><code>python3 -m compileall -q agent_platform deploy scripts</code>　语法级不回退</li>
+  <li><code>python3 scripts/validate_migrations.py</code>　0 重复编号、0 缺指纹（具体参数以脚本 --help 为准）</li>
+  <li>标准库子集测试：<code>python3 -m pytest tests -q</code> 中由测试工程师维护的「无第三方依赖」清单，必须全绿且不靠 skip 达成</li>
+  <li>静态断言三条：仓库无 <code>/Users/</code> 硬编码、无明文密钥、无 <code>registry</code> handler 直调</li>
+  <li>前端：<code>pnpm install &amp;&amp; pnpm typecheck &amp;&amp; pnpm lint &amp;&amp; pnpm test --run</code>（本沙箱无 <code>node_modules</code>，需联网安装后才有结论）</li>
+</ul>
+<h3>需在有环境时验证（本沙箱无法给结论）</h3>
+<ul>
+  <li>PostgreSQL 空库顺序迁移、pgvector 扩展、Redis、MinIO 起停</li>
+  <li><code>python -m uvicorn deploy.local_app:app</code> 冷启动 ＋ 前端构建产物挂载</li>
+  <li>Playwright 26 条（现 23 条失败）</li>
+  <li>真实模型派单（一句话 → 3 步 → 执行）与成本结算</li>
+  <li>外部电脑操作工具接入与 L2 审批真实拦截</li>
+</ul>
+
+<h2>附录 C　文件范围切分（防互相踩）</h2>
+<table>
+  <thead><tr><th>范围</th><th>归属（独占）</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td><code>agent_platform/dispatch/**</code></td><td>后端开发（M1 主线）</td><td>新目录，其他人只提 issue 不改文件</td></tr>
+    <tr><td><code>agent_platform/storage/postgres/*.sql</code></td><td>运维发布</td><td>后端出 SQL，运维定编号与指纹并合并</td></tr>
+    <tr><td><code>agent_platform/api/app.py</code>、<code>production_config.py</code></td><td>后端（M0 配置路 → M1）</td><td>单点写入，排队改，禁止并行编辑</td></tr>
+    <tr><td><code>deploy/local_runtime.py</code>、<code>agent_platform/tools/gateway.py</code>、<code>runtime/tool_gateway.py</code></td><td>后端（M0 → T1.7 → T4.2）</td><td>同一执行链，三阶段串行</td></tr>
+    <tr><td><code>frontend/src/routes.ts</code>、<code>App.tsx</code>、导航文件</td><td>前端开发（单点）</td><td>所有新页面先申请入口，再排队改</td></tr>
+    <tr><td><code>frontend/src/features/{dispatch,schedule,finance}/**</code></td><td>前端开发（按模块分人）</td><td>新目录互不重叠</td></tr>
+    <tr><td><code>tests/**</code></td><td>测试工程师</td><td>业务自测写在模块内，验收用例归测试</td></tr>
+    <tr><td><code>scripts/validate_migrations.py</code>、<code>.github/workflows/**</code></td><td>运维发布</td><td>其他人不改，只提需求</td></tr>
+  </tbody>
+</table>
+
+<h2>附录 D　TL 状态汇报模板（每轮固定 5 行）</h2>
+<ul>
+  <li>本轮完成：里程碑 + 任务编号，附一条可复现的验证输出。</li>
+  <li>判断进度：J1 / J2 / J3 各自「成立 / 未成立 / 未验证」，未验证要写卡在哪。</li>
+  <li>谁在等谁：列出被阻塞的任务与阻塞源（人 + 事项）。</li>
+  <li>风险变化：只写新增或升级的 R 编号，及已采取的应对。</li>
+  <li>下轮承诺：不超过 2 项，写清验收命令或操作路径。</li>
+</ul>
+</div>
+
+<footer>
+  依据：六份评审结论 ＋ 产品侧《MVP-一句话AI公司-最小可执行方案》＋ 架构侧《ONE_SENTENCE_DISPATCH_MINIMAL_WIRING》（两份方案文档未随本沙箱提供，结论已并入本计划）。<br>
+  已核对仓库事实（本轮实跑）：迁移 135 个 SQL，<code>python3 scripts/validate_migrations.py</code> 退出码 1，报 <b>26 条 duplicate_number ＋ 135 条 missing_checksum</b>；<code>deploy/local_runtime.py</code> 直调 <code>REGISTRY_TOOL_HANDLERS</code>；<code>deploy/local_app.py</code> 第 13 行硬编码 <code>/Users/longyi/.fde-local-data/files</code>；<code>agent_platform/dispatch/</code> 尚不存在；<code>agents/</code> 现有 14 个角色卡 ＋ ontology.md；前端本沙箱无 <code>node_modules</code>，Node v22 / pnpm 9.15.9 可用。<br>
+  本文件仅计划，不含代码改动、未提交。
+</footer>
+
+</div>
+</body>
+</html>
