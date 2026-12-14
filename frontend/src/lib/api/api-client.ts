@@ -1,6 +1,7 @@
 import type {
   ApiClientOptions,
   ApiErrorEnvelope,
+  ApiErrorResponse,
   ApiRequestOptions,
   PageEnvelope,
   PaginationParams,
@@ -350,17 +351,33 @@ export class ApiClient {
     payload: unknown,
     requestId?: string,
   ): ApiError {
-    const envelope = payload as Partial<ApiErrorEnvelope> | null
-    return new ApiError(
-      envelope?.message ?? `Request failed with status ${status}`,
-      {
-        status,
-        code: envelope?.code ?? 'HTTP_ERROR',
-        requestId: envelope?.request_id ?? requestId,
-        details: envelope?.details ?? payload,
-        retryable: envelope?.retryable ?? status >= 500,
-      },
-    )
+    // The platform API returns `{error: {code, message, details}}`; legacy and
+    // probe endpoints still return a flat envelope or an arbitrary payload.
+    const body =
+      payload && typeof payload === 'object'
+        ? (payload as Record<string, unknown>)
+        : null
+    const nested =
+      body?.error && typeof body.error === 'object'
+        ? (body.error as ApiErrorResponse['error'])
+        : undefined
+    const envelope = (nested ?? body ?? {}) as Partial<ApiErrorEnvelope>
+    const topLevelRequestId =
+      typeof body?.request_id === 'string' ? body.request_id : undefined
+    const message =
+      typeof envelope.message === 'string' && envelope.message.trim()
+        ? envelope.message
+        : `Request failed with status ${status}`
+    return new ApiError(message, {
+      status,
+      code:
+        typeof envelope.code === 'string' && envelope.code
+          ? envelope.code
+          : 'HTTP_ERROR',
+      requestId: envelope.request_id ?? topLevelRequestId ?? requestId,
+      details: envelope.details ?? payload,
+      retryable: envelope.retryable ?? status >= 500,
+    })
   }
 }
 

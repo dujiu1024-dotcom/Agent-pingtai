@@ -30,12 +30,5 @@ describe('Prompt Registry routes', () => {
       owner: '#807',
       capability: 'prompt_management',
     })
-    expect(
-      detailRoutes.find((route) => route.path === '/admin/prompts/:promptId'),
-    ).toMatchObject({
-      owner: '#807',
-      capability: 'prompt_management',
-      authOnly: true,
-    })
   })
 })

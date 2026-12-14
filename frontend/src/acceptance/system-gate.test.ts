@@ -35,7 +35,7 @@ describe('Issue #752 system integration gate: route contract', () => {
 
   it('registers global search, notifications, audit and operations pages', () => {
     expect(globalRoutes.map((route) => route.path)).toEqual(expect.arrayContaining([
-      '/search', '/notifications', '/admin/audit', '/admin/operations',
+      '/search', '/notifications', '/admin/audit', '/admin/ops',
     ]))
   })
 

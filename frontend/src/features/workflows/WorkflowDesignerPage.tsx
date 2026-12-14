@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -31,6 +30,19 @@ interface WorkflowDefinition {
   description: string
   nodes: string
   edges: string
+}
+
+interface WorkflowDiffChange {
+  path: string
+  operation: string
+  before?: unknown
+  after?: unknown
+}
+
+interface WorkflowDiff {
+  from_version: number
+  to_version: number
+  changes: WorkflowDiffChange[]
 }
 
 const EMPTY: WorkflowDefinition = {
@@ -129,9 +141,9 @@ export function WorkflowDesignerPage() {
     retry: false,
   })
 
-  const _diff = useQuery({
+  const diff = useQuery({
     queryKey: ['registry', 'workflow', workflowId, 'diff', compareVersion, active.data?.version],
-    queryFn: () => apiClient.get<Record<string, unknown>>(
+    queryFn: () => apiClient.get<WorkflowDiff>(
       `/platform/v1/registry/workflow/${workflowId}/diff/${compareVersion}/${active.data?.version}`,
     ),
     enabled: Boolean(workflowId && compareVersion && active.data && compareVersion !== active.data.version),
@@ -435,6 +447,33 @@ export function WorkflowDesignerPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {compareVersion !== null && (
+        <section aria-label="版本差异">
+          <h2 className="detail-section-title">
+            版本差异（v{compareVersion} → v{active.data?.version ?? '?'}）
+          </h2>
+          {diff.isPending && <p className="detail-empty">正在读取版本差异…</p>}
+          {diff.isError && (
+            <p className="auth-error" role="alert">
+              {diff.error instanceof Error ? diff.error.message : '版本差异读取失败'}
+            </p>
+          )}
+          {diff.data && diff.data.changes.length === 0 && (
+            <p className="detail-empty">两个版本的 definition 无差异。</p>
+          )}
+          {diff.data && diff.data.changes.length > 0 && (
+            <ul>
+              {diff.data.changes.map((change) => (
+                <li key={`${change.operation}-${change.path}`}>
+                  <code>{change.path}</code> · {change.operation}
+                  {change.before !== undefined && ` · 原值 ${JSON.stringify(change.before)}`}
+                  {change.after !== undefined && ` · 新值 ${JSON.stringify(change.after)}`}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </section>
   )

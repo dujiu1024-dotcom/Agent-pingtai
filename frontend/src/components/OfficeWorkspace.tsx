@@ -109,7 +109,7 @@ export function normalizeOfficeAgents(snapshot: unknown): NormalizedOfficeAgent[
     else if (['waiting_approval', 'waiting_human'].includes(rawStatus)) status = 'waiting_approval'
     else if (rawStatus === 'paused' || rawStatus === 'cancelled') status = 'paused'
     else if (['failed', 'error', 'timed_out'].includes(rawStatus)) status = 'failed'
-    else if (['idle', 'offline'].includes(rawStatus)) status = rawStatus
+    else if (rawStatus === 'idle' || rawStatus === 'offline') status = rawStatus
     else if (['succeeded', 'success', 'completed', 'done'].includes(rawStatus)) status = 'idle'
     else if (latest?.ok === true) status = 'idle'
     else if (latest?.ok === false || latest?.error) status = 'failed'

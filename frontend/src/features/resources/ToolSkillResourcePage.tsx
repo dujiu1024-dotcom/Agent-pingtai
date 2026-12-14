@@ -263,7 +263,9 @@ export function ToolSkillResourcePage({ kind }: { kind: ResourceKind }) {
                 className="button-secondary"
                 type="button"
                 disabled={
-                  compatibilityEvaluation.isPending || active.data.status !== 'published'
+                  compatibilityEvaluation.isPending ||
+                  !active.data ||
+                  active.data.status !== 'published'
                 }
                 onClick={() => compatibilityEvaluation.mutate()}
               >

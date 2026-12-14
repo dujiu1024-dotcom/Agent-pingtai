@@ -28,6 +28,12 @@ export interface ApiErrorEnvelope {
   retryable?: boolean
 }
 
+/** Server error body: the platform API nests the envelope under `error`. */
+export interface ApiErrorResponse {
+  error?: Partial<ApiErrorEnvelope>
+  request_id?: string
+}
+
 export interface ApiEnvelope<T> {
   data: T
   request_id?: string

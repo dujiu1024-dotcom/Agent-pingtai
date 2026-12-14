@@ -54,17 +54,18 @@ describe('buildDailyUsageTrend', () => {
       },
     ])
 
-    expect(trend).toEqual([
-      {
-        date: '2026-11-22',
-        inputTokens: 6_000_000_000_000_000,
-        outputTokens: 1_000_000_000_000_000,
-        totalTokens: 7_000_000_000_000_000,
-        costUsd: 3e150,
-        pricedEvents: 2,
-        unpricedEvents: 0,
-      },
-    ])
+    // 1e150 + 2e150 在 IEEE-754 下不等于字面量 3e150，按相对误差校验数值未被截断。
+    expect(trend).toHaveLength(1)
+    expect(trend[0]).toMatchObject({
+      date: '2026-11-22',
+      inputTokens: 6_000_000_000_000_000,
+      outputTokens: 1_000_000_000_000_000,
+      totalTokens: 7_000_000_000_000_000,
+      pricedEvents: 2,
+      unpricedEvents: 0,
+    })
+    expect(trend[0].costUsd).not.toBeNull()
+    expect(Math.abs((trend[0].costUsd ?? 0) - 3e150) / 3e150).toBeLessThan(1e-15)
   })
 
   it('preserves negative adjustments instead of clamping them to zero', () => {

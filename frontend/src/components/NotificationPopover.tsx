@@ -1,8 +1,7 @@
-// @ts-nocheck
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Bell, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 
 import { ErrorState, LoadingState } from '@/components/States'
 import { apiClient } from '@/lib/api/api-client'

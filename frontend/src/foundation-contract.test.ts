@@ -54,8 +54,16 @@ describe('P-UI-001 frontend foundation contracts', () => {
     const noAuthAdmin = noAuth.find((section) => section.id === 'administration')
     const authAdmin = auth.find((section) => section.id === 'administration')
 
-    expect(noAuthAdmin?.subpages.some((page) => page.path === '/admin/access-control')).toBe(false)
-    expect(authAdmin?.subpages.some((page) => page.path === '/admin/access-control')).toBe(true)
+    expect(noAuthAdmin?.subpages.some((page) => page.path === '/admin/rbac')).toBe(false)
+    expect(authAdmin?.subpages.some((page) => page.path === '/admin/rbac')).toBe(true)
+  })
+
+  it('mounts AuthProvider with the server-declared auth mode around routed pages', () => {
+    const app = source('./App.tsx')
+
+    expect(app).toContain("import { AuthProvider } from '@/providers/AuthProvider'")
+    expect(app).toContain('<AuthProvider enabled={config.auth.enabled}>')
+    expect(app).toContain('<PlatformRouter config={config} />')
   })
 
   it('keeps shared loading, empty, error and fatal boundary states accessible', () => {

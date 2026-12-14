@@ -375,8 +375,8 @@ export function AgentCollaborationCenter({
 } = {}) {
   const queryClient = useQueryClient()
   const { session } = useAuth()
-  const ownerId = session?.user?.user_id ?? ''
-  const ownerName = session?.user?.display_name || session?.user?.email?.split('@')[0] || ''
+  const ownerId = session?.user_id ?? ''
+  const ownerName = session?.display_name || session?.email?.split('@')[0] || ''
   const [scope, setScope] = useState('')
   const [scopeId, setScopeId] = useState('')
   const [runId, setRunId] = useState(initialRunId)

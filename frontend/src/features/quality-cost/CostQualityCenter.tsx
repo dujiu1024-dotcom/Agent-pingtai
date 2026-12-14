@@ -7,7 +7,6 @@ import { EmptyState, ErrorState, LoadingState } from '@/components/States'
 import { Pagination } from '@/components/Pagination'
 import { ApiError, apiClient } from '@/lib/api'
 import {
-  displayValue,
   fieldLabel,
   formatDateTime,
   localizedJson,
@@ -70,7 +69,6 @@ type MetricSample = { name: string; value: number; labels?: Record<string, strin
 type MetricFamily = { name: string; type: string; help?: string; samples?: MetricSample[]; labels?: Record<string, string>; value?: number }
 type MetricsResponse = { items?: MetricFamily[]; count?: number }
 type Health = { status: 'ok' | 'warning' | 'critical' | 'unavailable'; [key: string]: unknown }
-type EvaluationReport = Record<string, unknown>
 type EffectivePolicy = {
   tenant_id: string
   limits: Record<string, number>
@@ -189,8 +187,6 @@ export function CostQualityCenter() {
   const [runId, setRunId] = useState('')
   const [projectId, setProjectId] = useState('')
   const [agentId, setAgentId] = useState('')
-  const [datasetId, setDatasetId] = useState('')
-  const [submittedDataset, setSubmittedDataset] = useState('')
   const [tab, setTab] = useState<'cost' | 'performance' | 'quality' | 'quota'>('cost')
   const [policyProjectId, setPolicyProjectId] = useState('')
   const [policySubjectId, setPolicySubjectId] = useState('')
@@ -231,14 +227,6 @@ export function CostQualityCenter() {
     queryKey: ['quality-cost', 'capacity-health'],
     queryFn: () => apiClient.get<Health>('/platform/v1/observability/health/capacity'),
     refetchInterval: 30_000,
-    retry: false,
-  })
-  const reports = useQuery({
-    queryKey: ['quality-cost', 'evaluation-reports', submittedDataset],
-    queryFn: () => apiClient.get<ListResponse<EvaluationReport>>(
-      `/platform/v1/observability/evaluations?${new URLSearchParams({ dataset_id: submittedDataset, limit: '20' })}`,
-    ),
-    enabled: Boolean(submittedDataset),
     retry: false,
   })
   const effectivePolicy = useQuery({
@@ -321,7 +309,6 @@ export function CostQualityCenter() {
     (a, b) => Number(b[1].cost_usd) - Number(a[1].cost_usd),
   )
   const maxModelCost = Math.max(0, ...byModel.map(([, item]) => Number(item.cost_usd) || 0))
-  const reportItems = unwrapItems(reports.data ?? [])
 
   const submitPolicy = (event: FormEvent) => {
     event.preventDefault()
@@ -374,7 +361,6 @@ export function CostQualityCenter() {
           void usage.refetch()
           void health.refetch()
           if (tab === 'performance') void performanceMetrics.refetch()
-          if (submittedDataset) void reports.refetch()
           if (tab === 'quota') {
             void effectivePolicy.refetch()
             void adminSettings.refetch()
@@ -386,7 +372,7 @@ export function CostQualityCenter() {
         {([
           ['cost', '成本', summary.data?.request_count ?? summary.data?.events ?? events.length],
           ['performance', '性能', performanceMetrics.data?.count ?? 0],
-          ['quality', '质量', reportItems.length],
+          ['quality', '质量', undefined],
           ['quota', '配额策略', budgetRows.length],
         ] as const).map(([id, label, count]) => (
           <button
@@ -398,7 +384,7 @@ export function CostQualityCenter() {
             onClick={() => setTab(id)}
           >
             {label}
-            <span className="panel-tab-count">{count}</span>
+            {count !== undefined && <span className="panel-tab-count">{count}</span>}
           </button>
         ))}
       </nav>

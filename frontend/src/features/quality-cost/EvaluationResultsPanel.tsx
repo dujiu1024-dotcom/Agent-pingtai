@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 
 import { ApiError, apiClient } from '@/lib/api'
-import { EmptyState, ErrorState, LoadingState } from '@/components/States'
+import { EmptyState, LoadingState } from '@/components/States'
 
 type Envelope<T> = { items?: T[]; count?: number }
 type Dataset = { dataset_id: string; version?: number; latest_version?: number; case_count?: number; versions?: number[]; created_at?: string }
@@ -152,7 +152,6 @@ export function EvaluationResultsPanel() {
   useEffect(() => { if (datasetId) void loadVersions(datasetId) }, [datasetId, loadVersions])
   useEffect(() => { if (datasetId && version) void loadRuns(datasetId, version) }, [datasetId, version, loadRuns])
 
-  const runIds = useMemo(() => runs.map(idOf).filter(Boolean), [runs])
   const toggleRun = (id: string) => setSelectedRuns((current) =>
     current.includes(id) ? current.filter((item) => item !== id) : current.length < 32 ? [...current, id] : current,
   )

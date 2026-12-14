@@ -28,7 +28,6 @@ import {
 import { NotificationsPage } from '@/components/NotificationsPage'
 import { OrganizationAccessPage } from '@/components/OrganizationAccessPage'
 import { PromptRegistryPage } from '@/features/admin/PromptRegistryPage'
-import { Dashboard } from '@/features/dashboard/Dashboard'
 import { OperationsDashboard } from '@/components'
 import { HomeWorkspace } from '@/features/home/HomeWorkspace'
 import { OfficeWorkspace } from '@/components/OfficeWorkspace'
@@ -55,6 +54,7 @@ import { WorkflowDesignerPage } from '@/features/workflows/WorkflowDesignerPage'
 import { AgentCollaborationCenter } from '@/features/collaboration/AgentCollaborationCenter'
 import { loadBootstrapConfig } from '@/lib/bootstrap/bootstrap'
 import type { BootstrapConfig } from '@/lib/bootstrap/bootstrap'
+import { AuthProvider } from '@/providers/AuthProvider'
 import {
   authRoutes,
   detailRoutes,
@@ -115,7 +115,11 @@ function BootstrapGate() {
     )
   }
 
-  return <PlatformRouter config={config} />
+  return (
+    <AuthProvider enabled={config.auth.enabled}>
+      <PlatformRouter config={config} />
+    </AuthProvider>
+  )
 }
 
 function PlatformRouter({ config }: { config: BootstrapConfig }) {
@@ -208,6 +212,10 @@ function AppShell({ config }: { config: BootstrapConfig }) {
     view: section.id === 'home' || section.id === 'office' ? section.id : undefined,
   }))
 
+  // 子页面与全局路由可能指向同一目标（审计/运维/调度/事件订阅），以子页面为准只渲染一次。
+  const sectionPaths = new Set(
+    navigationSections.flatMap((section) => section.subpages.map((page) => page.path)),
+  )
   const navigationExtensions = navigationSections.flatMap((section) =>
     section.subpages
       .filter((page) => page.path !== section.path)
@@ -216,7 +224,7 @@ function AppShell({ config }: { config: BootstrapConfig }) {
       .map((page) => ({ path: page.path, title: page.label, icon: section.icon })),
   ).concat(
     globalRoutes
-      .filter((route) => route.path !== '/search')
+      .filter((route) => route.path !== '/search' && !sectionPaths.has(route.path))
       .map((route) => ({
         path: route.path,
         title: route.title,
@@ -376,9 +384,7 @@ function RouteGuard({
   if (route.path === '/workspace/overview') return <HomeWorkspace authEnabled={authEnabled} />
   if (route.path === '/workspace/office') return <OfficeWorkspace />
   if (route.path === '/search')
-    return (
-      <GlobalSearch authEnabled={authEnabled} capabilities={capabilities} />
-    )
+    return <GlobalSearch />
   if (route.path === '/notifications') return <NotificationsPage />
   if (route.path === '/workspace/tasks') return <TaskCommandCenter />
   if (route.path === '/operations/tasks/timeline') return <TaskRunTimeline />

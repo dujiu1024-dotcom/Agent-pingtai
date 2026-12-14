@@ -15,8 +15,14 @@ export interface RegistryNameRow {
   status: string
 }
 
-const ALL_KINDS = ['agent', 'tool', 'skill', 'workflow', 'model_template', 'model_provider', 'routing_policy'] as const
-export type RegistryKind = typeof ALL_KINDS[number]
+export type RegistryKind =
+  | 'agent'
+  | 'tool'
+  | 'skill'
+  | 'workflow'
+  | 'model_template'
+  | 'model_provider'
+  | 'routing_policy'
 
 function fetchKind(kind: RegistryKind) {
   return apiClient.get<{ items: RegistryNameRow[] }>(

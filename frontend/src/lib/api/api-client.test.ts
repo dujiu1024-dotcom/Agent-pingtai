@@ -164,6 +164,57 @@ describe('ApiClient', () => {
     ).toBeNull()
   })
 
+  it('unwraps the nested {error:{code,message,details}} envelope returned by the platform API', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 'QUOTA_EXCEEDED',
+            message: '租户 Token 配额已用尽',
+            details: { limit: 1000, used: 1000 },
+            request_id: 'req-nested',
+          },
+        }),
+        { status: 429, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    const client = new ApiClient({
+      baseUrl: 'https://example.test/api',
+      fetcher,
+    })
+
+    await expect(client.get('/quotas/usage', { retries: 0 })).rejects.toMatchObject({
+      status: 429,
+      code: 'QUOTA_EXCEEDED',
+      message: '租户 Token 配额已用尽',
+      requestId: 'req-nested',
+      details: { limit: 1000, used: 1000 },
+    })
+  })
+
+  it('keeps the top-level request id used by the public error envelope', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: { code: 'NOT_FOUND', message: 'Run 不存在' },
+          request_id: 'req-top',
+        }),
+        { status: 404, headers: { 'Content-Type': 'application/json' } },
+      ),
+    )
+    const client = new ApiClient({
+      baseUrl: 'https://example.test/api',
+      fetcher,
+    })
+
+    await expect(client.get('/runs/missing', { retries: 0 })).rejects.toMatchObject({
+      status: 404,
+      code: 'NOT_FOUND',
+      message: 'Run 不存在',
+      requestId: 'req-top',
+    })
+  })
+
   it('preserves non-envelope error payloads for health probes and diagnostics', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ status: 'degraded', checks: { redis: 'down' } }), { status: 503 }))
     const client = new ApiClient({ baseUrl: 'https://example.test', fetcher })

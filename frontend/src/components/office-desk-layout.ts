@@ -14,6 +14,9 @@ const DESK_X_STEP = 2.35
 const FIRST_DESK_Z = -4.6
 const DESK_Z_STEP = 4.5
 
+/** Grid steps are decimal values; keep accumulated float error out of scene coordinates. */
+const roundCoordinate = (value: number) => Math.round(value * 100) / 100
+
 /**
  * Resolve a stable desk ID (desk-01 through desk-21) to its scene position.
  * Invalid, missing, or out-of-range IDs return undefined rather than
@@ -34,7 +37,7 @@ export function getOfficeDeskPosition(
 
   const index = deskNumber - 1
   return {
-    x: FIRST_DESK_X + (index % COLUMN_COUNT) * DESK_X_STEP,
-    z: FIRST_DESK_Z + Math.floor(index / COLUMN_COUNT) * DESK_Z_STEP,
+    x: roundCoordinate(FIRST_DESK_X + (index % COLUMN_COUNT) * DESK_X_STEP),
+    z: roundCoordinate(FIRST_DESK_Z + Math.floor(index / COLUMN_COUNT) * DESK_Z_STEP),
   }
 }

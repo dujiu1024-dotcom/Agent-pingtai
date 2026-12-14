@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'

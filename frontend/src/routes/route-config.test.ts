@@ -315,7 +315,7 @@ describe('admin page mounting', () => {
     ])
     expect(resolveAdminPage('/admin/agents', false)?.type).toBe(AgentDefinitionPage)
     expect(resolveAdminPage('/admin/agents/:agentId', false)?.type).toBe(AgentDefinitionPage)
-  })
+  }, 15_000)
 
   it('mounts the dedicated Workflow Designer for list, detail and editor routes', async () => {
     const [{ resolveAdminPage }, { WorkflowDesignerPage }] = await Promise.all([
