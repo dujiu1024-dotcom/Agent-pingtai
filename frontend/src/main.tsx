@@ -8,6 +8,7 @@ import '@/components/design-system.css'
 import '@/theme.css'
 import '@/styles.css'
 import '@/styles-polish.css'
+import '@/responsive-layout.css'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
