@@ -15,6 +15,13 @@ from agent_platform.tools.gateway import (
     ToolExecutionDenied,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import jsonschema  # noqa: F401
+    _HAS_JSONSCHEMA = True
+except ModuleNotFoundError:
+    _HAS_JSONSCHEMA = False
+
 IMAGE = "registry.example/agent-sandbox@sha256:" + "a" * 64
 
 
@@ -41,6 +48,7 @@ class _Observer:
         yield type("Span", (), {"update": lambda self, **_kwargs: None})()
 
 
+@unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
 class SecurityNegativeRegressionTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.executed = []

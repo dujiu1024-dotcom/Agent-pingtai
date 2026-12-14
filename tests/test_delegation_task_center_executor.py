@@ -109,8 +109,10 @@ class TaskCenterChildRunExecutorTests(unittest.IsolatedAsyncioTestCase):
             correlation_id="parent-trace",
             metadata={
                 "parent_run_id": "parent-run",
+                "root_run_id": "parent-run",
                 "delegation_key": "research-1",
                 "delegation_depth": 1,
+                "ancestor_agent_ids": ["orchestrator"],
             },
         )
         self.request = HarnessRequest(
@@ -197,7 +199,7 @@ class TaskCenterChildRunExecutorTests(unittest.IsolatedAsyncioTestCase):
             context=self.child, instructions="Research", input_text="Do work",
             metadata={"delegation_key": "research-root-tamper"},
         )
-        with self.assertRaisesRegex(PermissionError, "cannot reset"):
+        with self.assertRaisesRegex(PermissionError, "root identity must be inherited"):
             await self.executor.execute_child(
                 request=request, parent_context=self.parent,
                 idempotency_key="tenant-a:parent-run:research-root-tamper",
@@ -217,6 +219,7 @@ class TaskCenterChildRunExecutorTests(unittest.IsolatedAsyncioTestCase):
             context=self.child,
             instructions="Inspect evidence",
             input_text="Summarize this image",
+            allowed_tools=("knowledge.search",),
             media_inputs=(media,),
         )
         executor = TaskCenterChildRunExecutor(

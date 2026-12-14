@@ -8,6 +8,13 @@ from agent_platform.control_plane.registry import RegistryError, RegistryVersion
 from agent_platform.tools.gateway import ToolDefinition
 from agent_platform.tools.registry_catalog import build_tool_definitions
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import jsonschema  # noqa: F401
+    _HAS_JSONSCHEMA = True
+except ModuleNotFoundError:
+    _HAS_JSONSCHEMA = False
+
 
 class ToolRegistryCatalogTests(unittest.TestCase):
     def setUp(self):
@@ -30,6 +37,7 @@ class ToolRegistryCatalogTests(unittest.TestCase):
             created_at=datetime.now(timezone.utc),
         )
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_risk_and_schema_are_loaded_from_registry_but_handler_is_trusted(self):
         tools = build_tool_definitions(
             published_tools=(self.registry_tool({
@@ -49,6 +57,7 @@ class ToolRegistryCatalogTests(unittest.TestCase):
         self.assertIs(tools[0].handler, self.handler)
         self.assertEqual(tools[0].allowed_roles, ("agent",))
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_missing_trusted_handler_or_invalid_schema_is_rejected(self):
         with self.assertRaises(RegistryError):
             build_tool_definitions(

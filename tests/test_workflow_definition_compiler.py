@@ -8,6 +8,13 @@ from agent_platform.workflows.definition_compiler import (
     WorkflowNodeType,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import jsonschema  # noqa: F401
+    _HAS_JSONSCHEMA = True
+except ModuleNotFoundError:
+    _HAS_JSONSCHEMA = False
+
 
 def node_factory(config):
     return lambda state: {**state, **config}
@@ -46,6 +53,7 @@ class WorkflowCompilerTests(unittest.TestCase):
             "branches": [],
         }
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_valid_definition_compiles_to_registered_factories(self):
         graph, metadata = self.compiler.compile(self.definition)
         self.assertEqual(graph["nodes"], ("first",))
@@ -90,6 +98,7 @@ class WorkflowCompilerTests(unittest.TestCase):
         self.definition["nodes"][0]["permissions"] = ["admin.*"]
         self.assertIn("node.permissions", {item.code for item in self.compiler.diagnose(self.definition)})
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_current_visual_designer_payload_normalizes_and_compiles(self):
         structural_retry = {"max_attempts": 1, "backoff": "none"}
         nodes = [
@@ -131,6 +140,7 @@ class WorkflowCompilerTests(unittest.TestCase):
         self.assertEqual(graph["nodes"], ("agent",))
         self.assertEqual(metadata["engine"], "langgraph")
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_visual_designer_payload_builds_real_langgraph(self):
         designer = {
             "nodes": [
@@ -168,6 +178,7 @@ class WorkflowCompilerTests(unittest.TestCase):
         self.definition["nodes"][0]["error_retry"] = {"max_attempts": 0}
         self.assertIn("node.retry", {item.code for item in self.compiler.diagnose(self.definition)})
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_real_langgraph_stategraph_compiles_without_starting_a_run(self):
         spec = WorkflowNodeType(
             node_type="agent", version=1, factory=lambda config: lambda state: {"done": True},
@@ -180,6 +191,7 @@ class WorkflowCompilerTests(unittest.TestCase):
         self.assertTrue(callable(getattr(graph, "invoke", None)))
         self.assertFalse(metadata["execution_started"])
 
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     def test_graph_compile_exception_is_returned_as_diagnostic(self):
         compiler = LangGraphWorkflowCompiler(
             node_registry=WorkflowNodeRegistry([self.spec]),

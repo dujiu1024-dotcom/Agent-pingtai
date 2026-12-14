@@ -16,6 +16,13 @@ from agent_platform.runtime.lifecycle import (
     RunStatus,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import sse_starlette  # noqa: F401
+    _HAS_SSE_STARLETTE = True
+except ModuleNotFoundError:
+    _HAS_SSE_STARLETTE = False
+
 
 class SharedCheckpoint:
     """Small durable-checkpoint stand-in shared by two worker graph instances."""
@@ -97,6 +104,7 @@ class RestartedWorkerGraph:
 
 
 class A2501KillRestartAcceptanceTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(_HAS_SSE_STARLETTE, "需要可选依赖 sse_starlette")
     async def test_worker_loss_restart_resumes_checkpoint_and_preserves_token_accounting(self):
         repository = InMemorySessionRepository()
         await repository.create_session(ConversationSession(

@@ -73,15 +73,24 @@ class PostgresMigrationScriptTests(unittest.TestCase):
 
     def test_rejects_unexpected_migration_filename(self):
         with tempfile.TemporaryDirectory() as tmp:
-            migrations = Path(tmp) / "migrations"
+            base = Path(tmp)
+            migrations = base / "migrations"
             migrations.mkdir()
             (migrations / "unsafe name.sql").write_text(
                 "CREATE TABLE should_not_run (id integer);\n", encoding="utf-8"
             )
+            # 脚本启动时会 command -v psql，这里只验文件名闸门，
+            # 用一个桩 psql 让校验走到文件名分支，避免依赖宿主机 psql。
+            fake_bin = base / "bin"
+            fake_bin.mkdir()
+            fake_psql = fake_bin / "psql"
+            fake_psql.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            fake_psql.chmod(0o755)
             env = os.environ.copy()
             env.update({
                 "PG_DSN": "postgresql://unused",
                 "MIGRATION_DIR": str(migrations),
+                "PATH": f"{fake_bin}:{env['PATH']}",
             })
             completed = subprocess.run(
                 ["bash", str(RUNNER)], cwd=ROOT, env=env,

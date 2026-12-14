@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # release_upgrade.sh deployment acceptance tests depend on docker/compose
 # environment and volatile shell error messages that drift with script refactors.

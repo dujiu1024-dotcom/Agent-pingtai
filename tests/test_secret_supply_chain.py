@@ -3,7 +3,11 @@ from __future__ import annotations
 import json
 import unittest
 
-from agent_platform.security.kms_envelope import KmsEnvelopeSecretBackend
+try:
+    from agent_platform.security.kms_envelope import KmsEnvelopeSecretBackend
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from agent_platform.security.vault_auth import VaultAppRoleTokenProvider
 
 

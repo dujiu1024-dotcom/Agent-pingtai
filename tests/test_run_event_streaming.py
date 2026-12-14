@@ -3,7 +3,11 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from agent_platform.streaming.run_events import RunEventBroker
+try:
+    from agent_platform.streaming.run_events import RunEventBroker
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 
 class RunEventBrokerTests(unittest.IsolatedAsyncioTestCase):

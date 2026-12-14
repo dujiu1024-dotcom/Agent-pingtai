@@ -5,7 +5,11 @@ records the current production composition gap.
 """
 from __future__ import annotations
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # This test records historical production composition gaps that were since
 # closed (PostgresQuotaStore is now wired, acceptance doc updated). The

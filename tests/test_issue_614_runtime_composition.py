@@ -11,6 +11,18 @@ from agent_platform.runtime.production_composition import (
     build_production_run_execution,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import fastapi  # noqa: F401
+    _HAS_FASTAPI = True
+except ModuleNotFoundError:
+    _HAS_FASTAPI = False
+try:
+    import redis  # noqa: F401
+    _HAS_REDIS = True
+except ModuleNotFoundError:
+    _HAS_REDIS = False
+
 
 class FakeRunStore:
     async def claim_workbench_tasks(self, *_args, **_kwargs):
@@ -24,7 +36,8 @@ class ClaimedTaskDisappearsStore(FakeRunStore):
 
     async def claim_workbench_tasks(self, worker_id, *, limit, lease_seconds):
         self.claim_args = (worker_id, limit, lease_seconds)
-        return [SimpleNamespace(tenant_id="tenant-a", run_id="run-1")]
+        # 认领快照必须带 fencing token（Postgres 侧由 lease_token=r.lease_token+1 产生）。
+        return [SimpleNamespace(tenant_id="tenant-a", run_id="run-1", lease_token=1)]
 
     async def get_run_record(self, tenant_id, run_id):
         return {"task_id": "task-1"}
@@ -32,7 +45,7 @@ class ClaimedTaskDisappearsStore(FakeRunStore):
     async def get_task_record(self, tenant_id, run_id):
         return None
 
-    async def release_lease(self, tenant_id, run_id, worker_id):
+    async def release_lease(self, tenant_id, run_id, worker_id, *, lease_token=0):
         self.released.append((tenant_id, run_id, worker_id))
 
 
@@ -171,6 +184,7 @@ class TrustedBuilderDiscoveryTests(unittest.TestCase):
                 load_trusted_run_execution_builder(required=True)
 
 
+@unittest.skipUnless(_HAS_FASTAPI and _HAS_REDIS, "需要可选依赖 fastapi, redis")
 class ProductionEntrypointWiringTests(unittest.TestCase):
     def test_api_role_can_disable_in_process_run_worker(self):
         import os

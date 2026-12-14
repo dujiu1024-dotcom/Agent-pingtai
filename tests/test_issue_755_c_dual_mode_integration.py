@@ -8,7 +8,11 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from fastapi.testclient import TestClient
+try:
+    from fastapi.testclient import TestClient
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 from agent_platform.api.app import create_platform_app
 from agent_platform.identity.models import AuthorizationContext, Principal

@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # Chunk preview workbench tests assert minified vite bundle literals
 # (data-view="chunks", API route existence). These are bundler-layout checks,

@@ -1,6 +1,10 @@
 """Static contract tests for the C-29-03 Workbench replay surface."""
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # vite production bundle minifies React attributes and renames ids; the
 # assertions below target bundler-layout tokens, not stable product

@@ -3,7 +3,15 @@ import unittest
 
 from tests.test_issue_21_c_21_02_security_negative import SecurityNegativeRegressionTests
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import jsonschema  # noqa: F401
+    _HAS_JSONSCHEMA = True
+except ModuleNotFoundError:
+    _HAS_JSONSCHEMA = False
 
+
+@unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
 class SecurityInjectionBoundaryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         await SecurityNegativeRegressionTests.asyncSetUp(self)

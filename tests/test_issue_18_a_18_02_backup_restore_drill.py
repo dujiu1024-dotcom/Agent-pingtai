@@ -14,7 +14,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from psycopg import connect, sql
+try:
+    from psycopg import connect, sql
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from psycopg.conninfo import make_conninfo
 
 

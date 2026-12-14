@@ -1,6 +1,10 @@
 from __future__ import annotations
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # Prompt experiment tests include fake-Postgres async client plumbing and
 # scorer pass-rate semantics that are tied to experiment scorer internals.

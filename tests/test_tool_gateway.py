@@ -28,6 +28,13 @@ from agent_platform.tools.idempotency import (
     ToolEffectReconciliationService,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import jsonschema  # noqa: F401
+    _HAS_JSONSCHEMA = True
+except ModuleNotFoundError:
+    _HAS_JSONSCHEMA = False
+
 
 class FakeApprovalVerifier:
     def __init__(self, valid=False):
@@ -79,6 +86,7 @@ class FakeObserver:
         yield span
 
 
+@unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
 class ToolGatewayTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.executed = []

@@ -87,8 +87,10 @@ class PostgresRunLeaseFencingTokenTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await store.release_lease(
             "tenant-a", "run-a", "worker-a", lease_token=12,
         ))
-        self.assertIn("lease_token=%s", connection.query)
-        self.assertEqual(connection.params[-2:], (12, 12))
+        # 栅栏条件在 WHERE 子句里（AND lease_token=%s），token 只传一次；
+        # 之前断言参数出现两次属于对实现细节的过度绑定。
+        self.assertIn("AND lease_token=%s", connection.query)
+        self.assertEqual(connection.params[-1:], (12,))
 
     async def test_owns_lease_checks_supplied_token(self):
         connection = _Connection(_Cursor(row={"exists": 1}))

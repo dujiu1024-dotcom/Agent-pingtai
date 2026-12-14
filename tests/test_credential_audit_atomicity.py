@@ -127,16 +127,18 @@ class _SecretMetadata:
         )
 
     async def revoke_version(self, secret_ref, version, revoked_at):
+        # 只翻 status；backend_revoked_at 必须保持 NULL，否则等价的
+        # “后端尚未真正销毁”事实会被伪造（真实 Postgres 适配器同样只写 revoked_at）。
         row = self.rows[(secret_ref, version)]
         self.rows[(secret_ref, version)] = SecretVersion(
-            secret_ref, version, "revoked", row.created_at, revoked_at,
+            secret_ref, version, "revoked", row.created_at, row.backend_revoked_at,
         )
 
     async def revoke_all(self, secret_ref, revoked_at):
         for key, row in list(self.rows.items()):
             if key[0] == secret_ref and row.status in {"active", "pending"}:
                 self.rows[key] = SecretVersion(
-                    secret_ref, row.version, "revoked", row.created_at, revoked_at,
+                    secret_ref, row.version, "revoked", row.created_at, row.backend_revoked_at,
                 )
         return await self.list_pending_revocations(secret_ref)
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 import unittest
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -15,6 +16,11 @@ from agent_platform.runtime.workbench_tasks import (
     RunExecutionWorker,
     WorkbenchTaskError,
 )
+try:
+    import sse_starlette  # noqa: F401
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 
 class TestConcurrencyLimiter:
@@ -30,6 +36,7 @@ class TaskRunStore(InMemoryRunStateStore):
         super().__init__()
         self.records = {}
         self.idempotency = {}
+        self._lease_tokens = {}
 
     async def create_task_run(
         self, *, tenant_id, run_id, actor_id, agent_id, agent_version, template_id,
@@ -161,12 +168,15 @@ class TaskRunStore(InMemoryRunStateStore):
                     RunStatus.QUEUED, RunStatus.INTERRUPTED, RunStatus.CANCELLING,
                 }
             ):
-                rows.append(current)
+                # 认领必须携带单调递增的 fencing token，等价于
+                # PostgresRunStateStore.claim_workbench_tasks 的 lease_token=r.lease_token+1。
+                self._lease_tokens[run_id] = self._lease_tokens.get(run_id, 0) + 1
+                rows.append(replace(current, lease_token=self._lease_tokens[run_id]))
             if len(rows) >= limit:
                 break
         return rows
 
-    async def release_lease(self, tenant_id, run_id, worker_id):
+    async def release_lease(self, tenant_id, run_id, worker_id, *, lease_token=0):
         return True
 
 

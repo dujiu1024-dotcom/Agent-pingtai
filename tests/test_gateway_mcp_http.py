@@ -8,6 +8,13 @@ from agent_platform.tools.gateway_mcp_http import (
     create_authenticated_mcp_asgi_app,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import mcp  # noqa: F401
+    _HAS_MCP = True
+except ModuleNotFoundError:
+    _HAS_MCP = False
+
 
 class EmptyGatewayBridge:
     def __init__(self):
@@ -21,6 +28,7 @@ class EmptyGatewayBridge:
 
 
 class GatewayMCPHttpTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(_HAS_MCP, "需要可选依赖 mcp")
     async def test_run_token_verifier_checks_token_expiry_and_revocation(self):
         verifier = RunBoundTokenVerifier(
             bearer_token="run-secret",

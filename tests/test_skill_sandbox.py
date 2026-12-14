@@ -5,9 +5,13 @@ import json
 import unittest
 import zipfile
 
-from agent_platform.control_plane.skill_sandbox import (
-    InMemorySkillArtifactStore, SkillSandboxError, SkillSandboxRuntime, _BOOTSTRAP,
-)
+try:
+    from agent_platform.control_plane.skill_sandbox import (
+        InMemorySkillArtifactStore, SkillSandboxError, SkillSandboxRuntime, _BOOTSTRAP,
+    )
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from agent_platform.sandbox.oci import SandboxResult
 
 

@@ -12,6 +12,13 @@ from agent_platform.tools.mcp_health import (
     PostgresMCPHealthStore,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import psycopg  # noqa: F401
+    _HAS_PSYCOPG = True
+except ModuleNotFoundError:
+    _HAS_PSYCOPG = False
+
 
 class Cursor:
     def __init__(self, row=None):
@@ -37,6 +44,7 @@ class Connection:
         return Cursor(self.row)
 
 
+@unittest.skipUnless(_HAS_PSYCOPG, "需要可选依赖 psycopg")
 class PostgresGovernanceStoreTests(unittest.IsolatedAsyncioTestCase):
     async def test_mcp_health_store_persists_and_reads_tenant_scoped_record(self):
         now = datetime.now(timezone.utc)

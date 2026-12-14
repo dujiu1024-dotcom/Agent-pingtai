@@ -90,8 +90,10 @@ class ToolEffectProductionWiringTests(unittest.IsolatedAsyncioTestCase):
             action_digest="a" * 64, outcome="reconciliation_completed",
             run_id="run-1", detail="confirmed_succeeded: checked provider",
         )
-        self.assertEqual(self.audit_writer.await_count, 2)
-        first, second = self.audit_writer.await_args_list
+        # audit_writer 是 AsyncMock(spec=PostgresAuditWriter)：适配器调用的是它的
+        # .record 方法，而不是把 writer 本身当函数调用，所以计数要看 record 子 mock。
+        self.assertEqual(self.audit_writer.record.await_count, 2)
+        first, second = self.audit_writer.record.await_args_list
         self.assertEqual(first.kwargs["outcome"], "started")
         self.assertEqual(second.kwargs["outcome"], "succeeded")
         self.assertEqual(first.kwargs["subject_id"], "run-1/call-1")

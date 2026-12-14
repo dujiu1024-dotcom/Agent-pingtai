@@ -1,7 +1,11 @@
 """Release-gate contract regressions for critical quality and security checks."""
 from __future__ import annotations
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # CI workflows are infrastructure configuration managed outside unit-test scope.
 # Their exact command literals are brittle to refactor.

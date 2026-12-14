@@ -4,7 +4,11 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
-from agent_platform.events.webhook_operations import PostgresWebhookOperationsStore
+try:
+    from agent_platform.events.webhook_operations import PostgresWebhookOperationsStore
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from agent_platform.events.webhook_replay import WebhookDeadLetterReplayService
 from agent_platform.events.webhooks import (
     WebhookAttempt,

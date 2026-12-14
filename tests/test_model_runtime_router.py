@@ -19,6 +19,13 @@ from agent_platform.models.runtime_router import (
 from agent_platform.observability.metrics import InMemoryMetricsRecorder
 from agent_platform.quotas.service import Budget, BudgetExceeded, InMemoryQuotaStore, QuotaService
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import psycopg  # noqa: F401
+    _HAS_PSYCOPG = True
+except ModuleNotFoundError:
+    _HAS_PSYCOPG = False
+
 
 class Secrets:
     async def resolve(self, secret_ref):
@@ -225,6 +232,7 @@ class ModelRuntimeRouterTests(unittest.IsolatedAsyncioTestCase):
             )
 
 
+    @unittest.skipUnless(_HAS_PSYCOPG, "需要可选依赖 psycopg")
     async def test_postgres_usage_recorder_persists_idempotent_costed_usage(self):
         class Connection:
             def __init__(self):

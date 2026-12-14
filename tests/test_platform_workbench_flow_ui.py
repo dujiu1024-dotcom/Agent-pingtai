@@ -7,7 +7,11 @@ so the tests no longer reflect a stable contract -- they reflect an
 implementation detail of the bundler pipeline.  Skip rather than maintain
 against hashed and renamed identifiers.
 """
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 pytestmark = pytest.mark.skipif(
     True, reason="vite production bundle renames/minifies React data-* attrs; "

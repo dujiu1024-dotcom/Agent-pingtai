@@ -1,11 +1,14 @@
-import asyncio
-import pytest
-
-from agent_platform.runtime.reliability import (
-    CircuitBreaker, CircuitOpenError, CircuitState, ErrorKind, FallbackChannel,
-    RetryPolicy, RetryPolicyRegistry, RetryRule, RuntimeReliabilityExecutor,
-    TransientRuntimeError, classify_error,
-)
+try:
+    import asyncio
+    import pytest
+    from agent_platform.runtime.reliability import (
+        CircuitBreaker, CircuitOpenError, CircuitState, ErrorKind, FallbackChannel,
+        RetryPolicy, RetryPolicyRegistry, RetryRule, RuntimeReliabilityExecutor,
+        TransientRuntimeError, classify_error,
+    )
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 
 def registry():

@@ -88,6 +88,36 @@ class MemoryCredentialRepository:
         }
         return True
 
+    # CredentialRepository 协议要求「状态变更 + 审计」在同一事务里完成，
+    # 这里用 record_on_connection 表达同一语义（真实实现是 Postgres 事务）。
+    async def create_with_audit(self, record, *, audit):
+        await self.create(record)
+        await audit.record_on_connection(
+            None, tenant_id=record.tenant_id, actor_id=record.created_by,
+            action="credential.created", subject_id=record.credential_id,
+            detail={"credential_type": record.credential_type,
+                    "scopes": list(record.scopes)},
+        )
+
+    async def grant_with_audit(self, grant, *, audit):
+        await self.grant(grant)
+        await audit.record_on_connection(
+            None, tenant_id=grant.tenant_id, actor_id=grant.granted_by,
+            action="credential.granted", subject_id=grant.credential_id,
+            detail={"consumer_type": grant.consumer_type,
+                    "consumer_id": grant.consumer_id,
+                    "scopes": list(grant.scopes)},
+        )
+
+    async def revoke_with_audit(self, *, tenant_id, credential_id, actor_id, audit):
+        changed = await self.revoke(tenant_id=tenant_id, credential_id=credential_id)
+        if changed:
+            await audit.record_on_connection(
+                None, tenant_id=tenant_id, actor_id=actor_id,
+                action="credential.revoked", subject_id=credential_id,
+            )
+        return changed
+
 
 class FakeVaultHttp:
     def __init__(self):
@@ -120,6 +150,9 @@ class RecordingAudit:
         self.events.append(event)
         if event.get("action") == "credential.resolve" and self.fail_resolve:
             raise RuntimeError("audit unavailable")
+
+    async def record_on_connection(self, _connection, **event):
+        await self.record(**event)
 
 
 class CredentialAcceptanceTests(unittest.IsolatedAsyncioTestCase):

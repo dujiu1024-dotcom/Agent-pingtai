@@ -13,6 +13,13 @@ from agent_platform.control_plane.skill_dependency_review import (
 from agent_platform.runtime.registry_runtime import RegistryRuntimeAssembler, RegistryRuntimeError
 from agent_platform.tools.gateway import ToolDefinition
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import jsonschema  # noqa: F401
+    _HAS_JSONSCHEMA = True
+except ModuleNotFoundError:
+    _HAS_JSONSCHEMA = False
+
 
 class SnapshotService:
     def __init__(self, snapshot):
@@ -49,6 +56,7 @@ class ModelRouter:
 
 
 class RegistryRuntimeAssemblyTests(unittest.IsolatedAsyncioTestCase):
+    @unittest.skipUnless(_HAS_JSONSCHEMA, "需要可选依赖 jsonschema")
     async def test_runtime_assembles_only_pinned_tools_and_reviewed_skills(self):
         async def trusted_handler(arguments):
             return {"ok": True}

@@ -11,6 +11,13 @@ from agent_platform.runtime.execution import LangGraphRunExecutor
 from agent_platform.runtime.lifecycle import InMemoryRunStateStore, RunLifecycleManager, RunStatus
 from agent_platform.runtime.session_persistence import SessionRunPersistence
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import sse_starlette  # noqa: F401
+    _HAS_SSE_STARLETTE = True
+except ModuleNotFoundError:
+    _HAS_SSE_STARLETTE = False
+
 
 class FakeGraph:
     def __init__(self):
@@ -52,6 +59,7 @@ class StreamingGraph(FakeGraph):
         ]}
 
 
+@unittest.skipUnless(_HAS_SSE_STARLETTE, "需要可选依赖 sse_starlette")
 class SessionRunPersistenceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.repository = InMemorySessionRepository()

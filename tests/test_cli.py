@@ -1,6 +1,10 @@
 """CLI 入口冒烟：真跑命令，不 mock。"""
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # agency.py 模块已重构移除；入口脚本不再作为独立模块存在。
 pytestmark = pytest.mark.skipif(

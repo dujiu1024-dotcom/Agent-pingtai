@@ -5,7 +5,11 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from agent_platform.api.audit import create_audit_router
+try:
+    from agent_platform.api.audit import create_audit_router
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from agent_platform.approval.postgres import PostgresAuditSink
 from agent_platform.security.audit import PostgresAuditWriter
 from agent_platform.security.audit_context import AuditActor

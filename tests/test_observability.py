@@ -20,6 +20,13 @@ from agent_platform.observability.prompts import PromptRegistry
 from agent_platform.observability.redaction import redact_payload, redact_text
 from agent_platform.runtime.protocols import HarnessRequest, HarnessResult
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import prometheus_client  # noqa: F401
+    _HAS_PROMETHEUS_CLIENT = True
+except ModuleNotFoundError:
+    _HAS_PROMETHEUS_CLIENT = False
+
 
 class FakeHarness:
     async def run(self, request):
@@ -186,6 +193,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("pass_rate_below_threshold", reasons)
 
 
+    @unittest.skipUnless(_HAS_PROMETHEUS_CLIENT, "需要可选依赖 prometheus_client")
     def test_prometheus_client_recorder_exports_counters_and_histograms(self):
         metrics = PrometheusClientMetricsRecorder()
         metrics.increment(
@@ -202,6 +210,7 @@ class ObservabilityTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('agent_run_duration_seconds_sum{component="harness"} 0.25', exposition)
         self.assertIn("agent_run_duration_seconds_bucket", exposition)
 
+    @unittest.skipUnless(_HAS_PROMETHEUS_CLIENT, "需要可选依赖 prometheus_client")
     def test_prometheus_client_recorder_rejects_cardinality_and_schema_drift(self):
         metrics = PrometheusClientMetricsRecorder()
         with self.assertRaisesRegex(ValueError, "high-cardinality"):

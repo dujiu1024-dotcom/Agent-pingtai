@@ -10,6 +10,13 @@ from agent_platform.production_config import (
     load_production_settings,
 )
 
+# 可选依赖探测：缺失时相关用例整类跳过，不计为失败。
+try:
+    import fastapi  # noqa: F401
+    _HAS_FASTAPI = True
+except ModuleNotFoundError:
+    _HAS_FASTAPI = False
+
 
 class DangerousProductionAuthConfigurationTests(unittest.TestCase):
     BASE = {
@@ -81,6 +88,7 @@ class DangerousProductionAuthConfigurationTests(unittest.TestCase):
             ):
                 load_production_settings({**self.BASE, "ALLOWED_ORIGINS": origin})
 
+    @unittest.skipUnless(_HAS_FASTAPI, "需要可选依赖 fastapi")
     def test_injected_settings_cannot_bypass_startup_security_validation(self):
         script = """
 import os

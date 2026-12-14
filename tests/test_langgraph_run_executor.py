@@ -1,9 +1,19 @@
-import asyncio
-import unittest
-from types import SimpleNamespace
+try:
+    import asyncio
+    import unittest
+    from types import SimpleNamespace
 
-from agent_platform.runtime.execution import LangGraphRunExecutor
-from agent_platform.runtime.lifecycle import InMemoryRunStateStore, RunLifecycleManager, RunStatus
+    import sse_starlette  # noqa: F401
+
+    from agent_platform.runtime.execution import LangGraphRunExecutor
+    from agent_platform.runtime.lifecycle import (
+        InMemoryRunStateStore,
+        RunLifecycleManager,
+        RunStatus,
+    )
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 
 class FakeGraph:

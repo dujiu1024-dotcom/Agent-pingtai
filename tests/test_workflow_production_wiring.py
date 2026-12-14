@@ -3,7 +3,11 @@ import asyncio
 import unittest
 from unittest.mock import Mock, patch
 
-from fastapi import HTTPException
+try:
+    from fastapi import HTTPException
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 from agent_platform.workflows.production_resolver import (
     load_trusted_workflow_compiler_resolver,

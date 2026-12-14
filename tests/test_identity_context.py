@@ -1,7 +1,11 @@
 """Identity context adapter tests."""
 import unittest
 
-from starlette.requests import Request
+try:
+    from starlette.requests import Request
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 from agent_platform.api.identity_context import IdentityContextResolver
 from agent_platform.identity.models import (

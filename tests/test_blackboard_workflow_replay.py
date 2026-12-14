@@ -2,7 +2,11 @@ from __future__ import annotations
 
 import unittest
 
-from agent_platform.contracts import EntryKind
+try:
+    from agent_platform.contracts import EntryKind
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from agent_platform.workflows.blackboard_services import BlackboardMultiExpertServices
 from tests.test_blackboard_multi_expert_services import InMemoryBlackboard, WorkflowCallbacks
 

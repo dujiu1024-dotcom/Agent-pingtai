@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """导出/导入往返：默认包不含 state，--with-state 才带库。"""
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 # agency.py 模块已移除/重构，shell 脚本入口不存在。
 pytestmark = pytest.mark.skipif(

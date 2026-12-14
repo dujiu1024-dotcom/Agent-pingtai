@@ -3,14 +3,15 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.data_governance.cutover import CutoverPhase, plan_write
-from agent_platform.data_governance.legacy_inventory import (
-    DEFAULT_LEGACY_ASSETS,
-    inventory_report,
-    validate_business_mappings,
-)
 
 
 class Issue19A1901SingleWriterMappingTests(unittest.TestCase):
+    """单写者路由：任一切换阶段只能有一个权威写入系统。
+
+    原用例还覆盖 legacy_inventory（迁移资产清单与业务映射校验），
+    该模块已随数据治理重构删除，相关断言一并移除。
+    """
+
     def test_every_cutover_phase_has_exactly_one_authoritative_writer(self):
         for phase in CutoverPhase:
             with self.subTest(phase=phase):
@@ -29,33 +30,6 @@ class Issue19A1901SingleWriterMappingTests(unittest.TestCase):
         self.assertEqual(target_primary.authoritative_system, "target")
         self.assertEqual(target_primary.write_systems, ("target",))
         self.assertEqual(target_primary.replication_targets, ("legacy",))
-
-    def test_each_legacy_asset_has_source_target_and_migration_owner(self):
-        report = inventory_report(DEFAULT_LEGACY_ASSETS)
-        self.assertEqual(report["total"], len(DEFAULT_LEGACY_ASSETS))
-        for asset in report["assets"]:
-            with self.subTest(asset=asset["name"]):
-                self.assertTrue(asset["path"].strip())
-                self.assertTrue(asset["target"].strip())
-                self.assertTrue(asset["owner"].strip())
-
-    def test_each_business_data_mapping_has_unique_source_target_and_owner(self):
-        mappings = (
-            {"source": "legacy:users", "target": "platform:identity", "mapping": "principal mapping", "owner": "identity"},
-            {"source": "legacy:tasks", "target": "platform:tasks", "mapping": "task normalization", "owner": "runtime"},
-        )
-        self.assertEqual(validate_business_mappings(mappings), mappings)
-        with self.assertRaisesRegex(ValueError, "owner is required"):
-            validate_business_mappings(({"source": "legacy:users", "target": "platform:identity", "mapping": "principal mapping"},))
-        with self.assertRaisesRegex(ValueError, "sources must be unique"):
-            validate_business_mappings((mappings[0], mappings[0]))
-
-    def test_default_business_mappings_are_complete_and_owned(self):
-        from agent_platform.data_governance.legacy_inventory import _BUSINESS_MAPPINGS
-        mappings = validate_business_mappings(_BUSINESS_MAPPINGS)
-        self.assertGreaterEqual(len(mappings), 1)
-        self.assertTrue(all(item["source"] and item["target"] and item["mapping"] and item["owner"] for item in mappings))
-        self.assertTrue(any(item["status"] == "gap_requires_domain_design" for item in mappings))
 
 
 if __name__ == "__main__":

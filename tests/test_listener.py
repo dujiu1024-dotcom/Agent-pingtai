@@ -1,7 +1,11 @@
 #!/usr/bin/env python3
 """飞书监听：白名单、重启后去重、去重降级、意图降级。"""
 
-import pytest
+try:
+    import pytest
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 
 pytestmark = pytest.mark.skip(reason="listener module refactored out")
 import os

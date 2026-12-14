@@ -6,7 +6,11 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import FastAPI
+try:
+    from fastapi import FastAPI
+except ModuleNotFoundError as _exc:  # 可选依赖缺失：整模块干净跳过，不计为失败
+    import unittest
+    raise unittest.SkipTest(f"缺少可选依赖 {_exc.name!r}") from _exc
 from fastapi.testclient import TestClient
 
 from agent_platform.api.runs import create_runs_router
