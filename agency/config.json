@@ -12,9 +12,10 @@
     "model": "gpt-4o-mini"
   },
   "feishu": {
-    "base_token": "Vp5TbmRndalIpfsctctcKx3yn8b",
+    "base_token": "",
+    "_base_token_note": "留空：运行时由 FEISHU_BASE_TOKEN 环境变量注入（见 tools/feishu_env.py 与 docs/security/secret-rotation-checklist.md），密钥不入库",
     "base_tokens": {
-      "prod": "Vp5TbmRndalIpfsctctcKx3yn8b",
+      "prod": "",
       "dev": ""
     },
     "table_items": "tblWFJIUbnb9V2UJ",

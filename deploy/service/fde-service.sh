@@ -39,13 +39,38 @@ ensure_dirs() {
     touch "$LOG_DIR/listener.stdout.log" "$LOG_DIR/listener.stderr.log"
 }
 
+render_plist() {
+    # 把 plist 里的 __PLACEHOLDER__ 换成当前环境变量值；缺变量直接失败，不写半成品。
+    local src="$1" dst="$2"
+    python3 - "$src" "$dst" <<'PY'
+import os
+import pathlib
+import re
+import sys
+
+src, dst = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+text = src.read_text(encoding="utf-8")
+missing = sorted(
+    {name for name in re.findall(r"__([A-Z0-9_]+)__", text) if not os.environ.get(name)}
+)
+if missing:
+    print("缺少必需的环境变量: " + ", ".join(missing), file=sys.stderr)
+    raise SystemExit(2)
+dst.write_text(
+    re.sub(r"__([A-Z0-9_]+)__", lambda match: os.environ[match.group(1)], text),
+    encoding="utf-8",
+)
+PY
+}
+
 copy_plists() {
     local failed=0
     for plist in "${ALL_PLISTS[@]}"; do
-        cp "$SCRIPT_DIR/$plist" "$AGENTS_DIR/" || { fail "复制 $plist 失败"; failed=1; continue; }
+        render_plist "$SCRIPT_DIR/$plist" "$AGENTS_DIR/$plist" \
+            || { fail "$plist 渲染失败（检查 FEISHU_APP_SECRET / OPENAI_API_KEY / SENSENOVA_API_KEY）"; failed=1; continue; }
         plutil -lint "$AGENTS_DIR/$plist" >/dev/null || { fail "$plist 格式错误"; failed=1; continue; }
     done
-    [ $failed -eq 0 ] && ok "所有 plist 已复制并通过校验" || return 1
+    [ $failed -eq 0 ] && ok "所有 plist 已渲染、复制并通过校验" || return 1
 }
 
 label_state() {
