@@ -59,7 +59,14 @@ jobs:
         run: node scripts/verify-parallel-artifact.mjs
       - name: Install Playwright browser
         if: always()
-        run: pnpm exec playwright install --with-deps chromium
+        run: |
+          # Hosted runner images occasionally carry a third-party apt source that
+          # fails apt-get update (e.g. packages.microsoft.com 403), which makes
+          # `--with-deps` exit before the browser is downloaded. Fall back to a
+          # browser-only install so a broken mirror cannot fail every UI test with
+          # "Executable doesn't exist".
+          pnpm exec playwright install --with-deps chromium \
+            || pnpm exec playwright install chromium
       - name: Resolve optional E2E environment
         if: always()
         env:
@@ -116,6 +123,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: |
+          pnpm exec playwright install --with-deps chromium \
+            || pnpm exec playwright install chromium
       - name: Auth and cutover E2E
         run: pnpm exec playwright test e2e/auth-cutover.spec.ts
