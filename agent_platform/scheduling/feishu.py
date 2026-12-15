@@ -12,48 +12,20 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
 
 import httpx
+
+from agent_platform.configuration.environment import resolve_env_value
 
 DEFAULT_BASE = "https://open.feishu.cn/open-apis"
 # 凭据失效类错误码：清空缓存换一次 token 后重试。
 TOKEN_INVALID = {99991661, 99991663, 99991668}
-ENV_FILES = (".env.prod", ".env.dev", ".env")
 
 
 def _repo_root() -> Path:
     # agent_platform/scheduling/feishu.py → 仓库根目录
     return Path(__file__).resolve().parents[2]
-
-
-def _read_env_file(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    try:
-        lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return values
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key, value = key.strip(), value.strip()
-        if value:
-            values[key] = value
-    return values
-
-
-def _resolve(key: str, *, files: Mapping[str, dict[str, str]]) -> tuple[str, str]:
-    """返回 (值, 来源)。环境变量优先，其次是按优先级排序的 env 文件。"""
-    direct = os.environ.get(key, "").strip()
-    if direct:
-        return direct, "environment"
-    for name in ENV_FILES:
-        value = files.get(name, {}).get(key, "").strip()
-        if value:
-            return value, name
-    return "", ""
 
 
 @dataclass(frozen=True)
@@ -127,11 +99,10 @@ def _read_feishu_apps_config(repo_root: Path) -> dict:
 
 def load_feishu_config(repo_root: Path | None = None) -> FeishuConfig:
     root = repo_root or _repo_root()
-    files = {name: _read_env_file(root / name) for name in ENV_FILES}
     values: dict[str, str] = {}
     sources: list[str] = []
     for key in ("FEISHU_APP_ID", "FEISHU_APP_SECRET", "FEISHU_USER_OPEN_ID", "FEISHU_CHAT_ID"):
-        value, source = _resolve(key, files=files)
+        value, source = resolve_env_value(key, root=root)
         values[key] = value
         if value:
             sources.append(source)
@@ -155,7 +126,7 @@ def load_feishu_config(repo_root: Path | None = None) -> FeishuConfig:
         # 忽略 env/.env 里的 FEISHU_USER_OPEN_ID，避免误用其他应用作用域的 open_id 拦截真实用户。
         values["FEISHU_USER_OPEN_ID"] = ""
 
-    base_url, _ = _resolve("FEISHU_BASE_URL", files=files)
+    base_url, _ = resolve_env_value("FEISHU_BASE_URL", root=root)
     # 来源只用于说明凭据从哪读到的，取第一个命中的来源即可。
     return FeishuConfig(
         app_id=values["FEISHU_APP_ID"],

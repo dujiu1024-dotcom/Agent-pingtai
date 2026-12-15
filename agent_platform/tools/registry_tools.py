@@ -19,8 +19,10 @@ from agent_platform.tools.gateway import ToolDefinition
 
 
 def _dsn() -> str:
-    import os
-    dsn = os.environ.get("FDE_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
+    # 与 API/worker 共用同一条 DSN 优先级链（AGENT_PLATFORM_DSN → DATABASE_URL
+    # → FDE_DATABASE_URL → POSTGRES_*），避免工具侧和进程侧连到不同库。
+    from agent_platform.configuration.environment import postgres_dsn
+    dsn = postgres_dsn()
     if not dsn:
         raise RuntimeError("DATABASE_URL not configured for registry tool handlers")
     return dsn

@@ -3,34 +3,17 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Mapping
-from urllib.parse import quote, urlsplit
+
+from agent_platform.configuration.environment import (
+    parse_allowed_origins,
+    postgres_dsn,
+    redis_url,
+)
 
 
 class ProductionConfigurationError(ValueError):
     """Raised when a production process cannot be safely configured."""
-
-
-def _secret(environ: Mapping[str, str], *, value_key: str, file_key: str) -> str:
-    direct = environ.get(value_key, "").strip()
-    secret_file = environ.get(file_key, "").strip()
-    if direct and secret_file:
-        raise ProductionConfigurationError(
-            f"configure only one of {value_key} or {file_key}"
-        )
-    if secret_file:
-        try:
-            direct = Path(secret_file).read_text(encoding="utf-8").strip()
-        except OSError as exc:
-            raise ProductionConfigurationError(
-                f"cannot read required secret file configured by {file_key}"
-            ) from exc
-    if not direct:
-        raise ProductionConfigurationError(
-            f"missing required configuration: {value_key} or {file_key}"
-        )
-    return direct
 
 
 @dataclass(frozen=True)
@@ -112,82 +95,45 @@ def load_production_settings(
     """Load settings and fail fast instead of serving a partially wired API."""
     env = os.environ if environ is None else environ
     validate_production_security_config(env)
-    postgres_dsn = env.get("AGENT_PLATFORM_DSN", "").strip() or env.get(
-        "DATABASE_URL", ""
-    ).strip()
-    if not postgres_dsn:
-        host = env.get("POSTGRES_HOST", "").strip()
-        database = env.get("POSTGRES_DB", "").strip()
-        username = env.get("POSTGRES_USER", "").strip()
-        if not all((host, database, username)):
-            raise ProductionConfigurationError(
-                "missing required configuration: AGENT_PLATFORM_DSN or "
-                "DATABASE_URL, or POSTGRES_HOST/POSTGRES_DB/POSTGRES_USER"
-            )
-        password = _secret(
-            env, value_key="POSTGRES_PASSWORD", file_key="POSTGRES_PASSWORD_FILE"
+    # DSN / Redis 解析统一走 configuration.environment 的单优先级链，
+    # 避免本文件与 registry_tools / bootstrap / scripts 各有一套顺序。
+    try:
+        resolved_dsn = postgres_dsn(env)
+    except ValueError as exc:
+        raise ProductionConfigurationError(str(exc)) from exc
+    if not resolved_dsn:
+        raise ProductionConfigurationError(
+            "missing required configuration: AGENT_PLATFORM_DSN, DATABASE_URL, "
+            "FDE_DATABASE_URL, or POSTGRES_HOST/POSTGRES_DB/POSTGRES_USER"
         )
-        port = env.get("POSTGRES_PORT", "5432").strip()
-        if not port.isdigit() or not 1 <= int(port) <= 65535:
-            raise ProductionConfigurationError("POSTGRES_PORT must be between 1 and 65535")
-        postgres_dsn = (
-            f"postgresql://{quote(username, safe='')}:{quote(password, safe='')}"
-            f"@{host}:{port}/{quote(database, safe='')}"
-        )
+    postgres_dsn_value = resolved_dsn
 
-    redis_url = env.get("REDIS_URL", "").strip()
-    if not redis_url:
-        host = env.get("REDIS_HOST", "").strip()
-        if not host:
-            raise ProductionConfigurationError(
-                "missing required configuration: REDIS_URL or REDIS_HOST"
-            )
-        password = _secret(
-            env, value_key="REDIS_PASSWORD", file_key="REDIS_PASSWORD_FILE"
+    try:
+        resolved_redis = redis_url(env)
+    except ValueError as exc:
+        raise ProductionConfigurationError(str(exc)) from exc
+    if not resolved_redis:
+        raise ProductionConfigurationError(
+            "missing required configuration: REDIS_URL or REDIS_HOST"
         )
-        port = env.get("REDIS_PORT", "6379").strip()
-        database = env.get("REDIS_DB", "0").strip()
-        if not port.isdigit() or not 1 <= int(port) <= 65535:
-            raise ProductionConfigurationError("REDIS_PORT must be between 1 and 65535")
-        if not database.isdigit():
-            raise ProductionConfigurationError("REDIS_DB must be a non-negative integer")
-        redis_url = (
-            f"redis://:{quote(password, safe='')}@{host}:{port}/{database}"
-        )
+    redis_url_value = resolved_redis
 
     origins_value = env.get("ALLOWED_ORIGINS", "").strip()
-    origins = tuple(item.strip() for item in origins_value.split(",") if item.strip())
+    if not origins_value:
+        raise ProductionConfigurationError(
+            "ALLOWED_ORIGINS is required; production must configure exact HTTPS origins"
+        )
+    try:
+        # 本地/回环 HTTP origin 仍允许（与既有行为一致），真实域名必须是精确 HTTPS。
+        origins = parse_allowed_origins(origins_value, allow_localhost_http=True)
+    except ValueError as exc:
+        raise ProductionConfigurationError(str(exc)) from exc
     if not origins:
         raise ProductionConfigurationError(
             "ALLOWED_ORIGINS is required; production must configure exact HTTPS origins"
         )
-    for origin in origins:
-        try:
-            parsed = urlsplit(origin)
-            host = parsed.hostname or ""
-            # Localhost origins (HTTP or HTTPS, any port) are always valid
-            # for laptop-local development.  Real production origins must
-            # still be exact HTTPS per the original rules.
-            is_local = host in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
-            valid = is_local or (
-                parsed.scheme == "https"
-                and bool(parsed.hostname)
-                and parsed.username is None
-                and parsed.password is None
-                and not parsed.path
-                and not parsed.query
-                and not parsed.fragment
-                and "*" not in parsed.netloc
-            )
-        except ValueError:
-            valid = False
-        if not valid:
-            raise ProductionConfigurationError(
-                "ALLOWED_ORIGINS must contain exact HTTPS origins "
-                "(localhost variants are automatically allowed)"
-            )
     return ProductionSettings(
-        postgres_dsn=postgres_dsn,
-        redis_url=redis_url,
+        postgres_dsn=postgres_dsn_value,
+        redis_url=redis_url_value,
         allowed_origins=origins,
     )

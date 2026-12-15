@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 from typing import Any, Awaitable, Callable
 from urllib.parse import quote
 
@@ -144,7 +143,8 @@ def create_sessions_router(
         if session_ids:
             try:
                 import psycopg
-                dsn = os.environ.get("DATABASE_URL", "")
+                from agent_platform.configuration.environment import postgres_dsn
+                dsn = postgres_dsn()
                 if dsn:
                     with psycopg.connect(dsn) as conn:
                         cur = conn.cursor()

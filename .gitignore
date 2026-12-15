@@ -49,3 +49,6 @@ frontend/playwright-report/
 # 服务运行时数据
 deploy/service/logs/
 deploy/service/run/
+
+# 本地入口对象存储目录（deploy/.env.example 默认值）
+.local-data/
