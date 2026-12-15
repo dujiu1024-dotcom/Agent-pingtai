@@ -1,18 +1,21 @@
 name: frontend-cutover-contract
 
+# 原 Issue #752 cutover 回滚判定脚本（scripts/frontend_cutover_policy.py）已随
+# legacy v1 清理移除，契约改由现行的前端双模式集成 + Web 路由契约用例承接。
+
 on:
   pull_request:
     paths:
-      - "scripts/frontend_cutover_policy.py"
-      - "tests/test_frontend_cutover_policy.py"
-      - "docs/frontend/issue-752-cutover-rollback-contract.md"
+      - "tests/test_issue_755_c_dual_mode_integration.py"
+      - "tests/test_platform_web.py"
+      - "docs/frontend/system-dual-mode-e2e-752.md"
       - ".github/workflows/frontend-cutover-contract.yml"
   push:
     branches: [main]
     paths:
-      - "scripts/frontend_cutover_policy.py"
-      - "tests/test_frontend_cutover_policy.py"
-      - "docs/frontend/issue-752-cutover-rollback-contract.md"
+      - "tests/test_issue_755_c_dual_mode_integration.py"
+      - "tests/test_platform_web.py"
+      - "docs/frontend/system-dual-mode-e2e-752.md"
       - ".github/workflows/frontend-cutover-contract.yml"
   workflow_dispatch:
 
@@ -23,13 +26,17 @@ jobs:
   policy-contract:
     name: Frontend cutover rollback contract
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install test runner
-        run: python -m pip install -r requirements-test.txt
-      - name: Validate rollback decision contract
-        run: python -m pytest tests/test_frontend_cutover_policy.py -v
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-platform.txt -r requirements-test.txt
+      - name: Validate dual-mode cutover and web route contracts
+        run: >-
+          python -m pytest
+          tests/test_issue_755_c_dual_mode_integration.py
+          tests/test_platform_web.py
+          -v
