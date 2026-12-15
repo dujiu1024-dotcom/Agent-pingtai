@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>产品完成度评估 · 一家 AI 公司方向</title>
+<style>
+  :root{
+    --ink:#14181f; --sub:#5b6673; --line:#e3e7ec; --bg:#f6f7f9; --card:#fff;
+    --ok:#1f7a4d; --okbg:#e8f5ee; --warn:#9a6100; --warnbg:#fdf3e2; --bad:#b02a2a; --badbg:#fbeaea;
+    --accent:#2b5bd7;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);
+    font:15px/1.7 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",Segoe UI,sans-serif;}
+  .wrap{max-width:1080px;margin:0 auto;padding:40px 28px 80px}
+  header.hero{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:30px 32px;margin-bottom:22px}
+  .kicker{font-size:12px;letter-spacing:.14em;color:var(--accent);font-weight:700;margin:0 0 10px}
+  h1{font-size:27px;line-height:1.3;margin:0 0 10px}
+  .meta{color:var(--sub);font-size:13px;margin:0}
+  h2{font-size:19px;margin:34px 0 12px;padding-left:11px;border-left:4px solid var(--accent)}
+  h3{font-size:15px;margin:22px 0 8px}
+  p{margin:8px 0}
+  .lead{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px 26px}
+  .verdict{display:flex;gap:14px;flex-wrap:wrap;margin:18px 0 4px}
+  .stat{flex:1 1 210px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .stat b{display:block;font-size:24px;line-height:1.2}
+  .stat span{color:var(--sub);font-size:12.5px}
+  .keyfind{font-size:16px;font-weight:600;line-height:1.65;margin:6px 0 0}
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);
+    border-radius:12px;overflow:hidden;font-size:13.5px}
+  th,td{text-align:left;vertical-align:top;padding:11px 13px;border-bottom:1px solid var(--line)}
+  th{background:#eef1f5;font-weight:700;font-size:12.5px;letter-spacing:.02em}
+  tr:last-child td{border-bottom:none}
+  td.ev{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;color:#39424e;line-height:1.6}
+  code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.3px;
+    background:#eef1f5;border-radius:4px;padding:1px 5px}
+  .tag{display:inline-block;font-size:11.5px;font-weight:700;border-radius:999px;padding:2px 9px;white-space:nowrap}
+  .t-ok{color:var(--ok);background:var(--okbg)}
+  .t-mid{color:var(--warn);background:var(--warnbg)}
+  .t-no{color:var(--bad);background:var(--badbg)}
+  .note{background:#f0f4ff;border:1px solid #cfdaf8;border-radius:10px;padding:12px 15px;font-size:13.5px;color:#25365e}
+  ul,ol{margin:8px 0 8px 22px;padding:0}
+  li{margin:5px 0}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+  .card h3{margin-top:0}
+  .card ul{margin-left:18px}
+  footer{margin-top:40px;color:var(--sub);font-size:12.5px;border-top:1px solid var(--line);padding-top:14px}
+  @media (max-width:760px){.grid2{grid-template-columns:1fr}.wrap{padding:22px 16px 60px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <p class="kicker">产品完成度评估 · 内部汇报</p>
+  <h1>「一家 AI 公司」方向对照：已具备 / 部分完成 / 缺失</h1>
+  <p class="meta">对象：仓库 <strong>Agent-pingtai</strong>（后端 <code>agent_platform/</code>、控制台 <code>frontend/</code>、部署 <code>deploy/</code>）　|　评估日期：2026-12-15　|　评估人：产品经理</p>
+  <p class="meta">对照口径：一句话把活安排下去 → 系统自己排期、派活、干活、记账、回报；平台只造缰绳不造手；钱、装、身份三类动作永久不开放；形态为一个输入框 + 一张事卡片 + 一本账，首页只留我的事、日程、账、成本。</p>
+</header>
+
+<section class="lead">
+  <h2 style="margin-top:0;border:none;padding:0;font-size:18px">结论先行</h2>
+  <p class="keyfind">底座（缰绳）已基本成形；「一家 AI 公司」作为一个用户能直接用的产品还没成形。今天最完整的一条闭环在飞书里，不在控制台里。</p>
+  <div class="verdict">
+    <div class="stat"><b>约 70%</b><span>治理底座：身份、运行、配额、审计、知识记忆</span></div>
+    <div class="stat"><b>约 40%</b><span>六步闭环：说→排→派→干→记→回</span></div>
+    <div class="stat"><b>约 20%</b><span>对外形态：输入框 / 事卡 / 一本账 / 首页四入口</span></div>
+  </div>
+  <p style="color:var(--sub);font-size:12.5px;margin-top:10px">说明：数字是按「默认部署下用户能否走通」给的工程估计，不是代码行数占比；每项的判定依据见下表。</p>
+</section>
+
+<h2>1. 六步闭环逐项对照</h2>
+<table>
+  <thead><tr><th style="width:12%">环节</th><th style="width:12%">判定</th><th>现状（业务语言）</th><th style="width:36%">代码证据</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>说</strong><br><span style="color:var(--sub);font-size:12px">一句话下达</span></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>飞书里能：私聊直接发一句话，机器人识别意图、交任务、回结果。控制台里不能：导航有「指令中心」，点进去是空白占位页；写好的输入页组件没有接到任何路由上；首页也没有输入框。</td>
+      <td class="ev">可用：<code>agent_platform/feishu/listener.py:1-24</code>（直接发消息→意图路由）、<code>:442-457</code>（提交任务）<br>缺失：<code>frontend/src/features/quickstart/QuickStartPage.tsx:77</code> 有组件但 <code>App.tsx</code> 未路由；<code>App.tsx:471-478</code> 占位兜底<br>首页无输入框：<code>OperationsDashboard.tsx</code> 全篇无 textarea；<code>App.tsx:434</code> 首页=运营驾驶舱</td>
+    </tr>
+    <tr>
+      <td><strong>排</strong><br><span style="color:var(--sub);font-size:12px">系统自己排期</span></td>
+      <td><span class="tag t-no">缺失</span></td>
+      <td>没有「排期」这件事。任务只进一个按优先级排序的队列（priority + available_at），没有计划日期、截止日、依赖、日历。前端也没有任何日程页。飞书里 <code>/plan</code> 直接回复「计划拆解尚未迁移」。</td>
+      <td class="ev">任务表字段：<code>agent_platform/storage/postgres/028_task_center_interventions.sql:3-30</code>（只有 priority / available_at / lease）<br>前端无日程：全仓检索 calendar/日程 0 命中<br><code>agent_platform/feishu/listener.py:421-425</code>（/plan 未迁移）</td>
+    </tr>
+    <tr>
+      <td><strong>派</strong><br><span style="color:var(--sub);font-size:12px">自己派活</span></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>飞书按「关键词 + 描述相似度」把活分给某个 Agent，命中不了走默认助理——这是目前唯一「不用人选」的派活。控制台要求人手选 Agent；Agent 之间可以互相转派，但要模型自己说出目标 Agent 的 id，没有「按能力择优」。</td>
+      <td class="ev">意图路由：<code>listener.py:234-319</code>（关键词表 <code>:53-60</code>）<br>人在选：<code>QuickStartPage.tsx:118-122,239-242</code>（原文「自动分配策略尚未接入」）<br>转派：<code>agent_platform/tools/registry_tools.py:214-252</code>，<code>:231</code> 要求显式 agent_id；防自派 <code>:240-252</code></td>
+    </tr>
+    <tr>
+      <td><strong>干</strong><br><span style="color:var(--sub);font-size:12px">干活</span></td>
+      <td><span class="tag t-ok">已具备</span></td>
+      <td>真跑：任务入库→Worker 取租约→组装注册表快照→调模型（OpenAI 兼容）→最多 5 轮工具调用→写回结果、用量、工具调用记录。这一层是整套系统最扎实的部分。</td>
+      <td class="ev"><code>deploy/local_runtime.py:675-690</code>（function-call 循环）、<code>:526-543</code>（工具执行包装）<br><code>agent_platform/runtime/workbench_tasks.py</code>（任务/Worker）、<code>agent_platform/runtime/lifecycle.py</code>（Run 状态机）<br>接口：<code>agent_platform/api/workbench.py:82</code> 起</td>
+    </tr>
+    <tr>
+      <td><strong>记</strong><br><span style="color:var(--sub);font-size:12px">记账</span></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>「花了多少」能算：每次模型调用有 token、成本、预算台账，前端有成本与质量中心。<br>「公司账」不能：账本工具写了，但它依赖的两张表在 135 个迁移里根本不存在，也没有任何账本 HTTP 接口和页面；旧版本留下的只有两个本地 JSON 示例文件。</td>
+      <td class="ev">成本账：<code>agent_platform/quotas/run_ledger.py:101</code>、<code>agent_platform/api/runs.py:232-264</code>、<code>frontend/src/features/quality-cost/CostQualityCenter.tsx:213-225</code><br>公司账断点：<code>registry_tools.py:579-720</code> 读 <code>platform_finance_ledger</code> / <code>platform_finance_entries</code>，迁移中无此表；<code>finance/fde/main.json</code> 为旧 JSON 账本残留</td>
+    </tr>
+    <tr>
+      <td><strong>回</strong><br><span style="color:var(--sub);font-size:12px">回报</span></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>飞书会把结果正文 + token 用量回给你，这是目前最像「回报」的体验。控制台里只有任务详情的一坨 JSON（input/output 原样打印）；没有通知中心（页面自述「尚待核实」）；每日简报只在飞书，需要配飞书才发。</td>
+      <td class="ev">飞书回话：<code>listener.py:459-486</code>（含 <code>_usage_line</code> <code>:369-388</code>）<br>站内：<code>frontend/src/features/tasks/TaskCommandCenter.tsx:847-851</code>（input/output 原样 JSON）<br>通知中心未实现：<code>frontend/src/routes/route-config.ts:527-533</code><br>日报：<code>agent_platform/scheduling/service.py:67</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>2. 「只造缰绳」四项治理</h2>
+<table>
+  <thead><tr><th style="width:14%">缰绳</th><th style="width:12%">判定</th><th>现状</th><th style="width:34%">代码证据</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>谁能用</strong></td>
+      <td><span class="tag t-ok">已具备</span></td>
+      <td>多租户 + 登录 + RBAC + 每请求主体注入；组织、成员、角色页面在权限模式下可用。本地单机模式自动以 owner 身份免登录，符合「第一个客户是我」。</td>
+      <td class="ev">中间件：<code>agent_platform/api/app.py:274-283</code>；鉴权接口 <code>agent_platform/api/identity.py:24</code><br>本地 owner：<code>agent_platform/production.py</code>（local_principal_resolver）、<code>deploy/local_app.py:19-20</code></td>
+    </tr>
+    <tr>
+      <td><strong>能碰什么</strong></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>设计上是「服务端可信注册表定风险等级 + 资源级授权 + 未注册即拒绝」，很对。但实际跑的本地执行路径直接调用工具 handler，<strong>没有经过网关策略</strong>；也就是说现在真正拦住越权的不是代码校验，而是「我们没给 Agent 那些工具」。</td>
+      <td class="ev">网关与策略：<code>agent_platform/tools/gateway.py:250-330</code>、<code>agent_platform/approval/policy.py:55-90</code><br>绕过点：<code>deploy/local_runtime.py:526-543</code>、<code>:853-864</code>（直接 <code>REGISTRY_TOOL_HANDLERS.get(...)</code> 调用）</td>
+    </tr>
+    <tr>
+      <td><strong>要不要点头</strong></td>
+      <td><span class="tag t-no">空转</span></td>
+      <td>审批的服务、接口、列表页、详情页、决定按钮都在。但没有任何运行时链路会「因为风险高而发起一条审批并卡住任务」——只有人手工 POST 或未挂载的供应链模块会创建审批。所以审批中心现在是个 CRUD，不是闸门。</td>
+      <td class="ev">服务与接口：<code>agent_platform/approval/service.py:47</code>、<code>agent_platform/api/approvals.py:31-121</code>、<code>App.tsx:451-452</code><br>唯一调用方：<code>api/approvals.py:48</code>、未挂载的 <code>supply_chain/governance.py:150</code></td>
+    </tr>
+    <tr>
+      <td><strong>花了多少</strong></td>
+      <td><span class="tag t-ok">已具备</span></td>
+      <td>模型调用前预留额度、调用后结算、超预算拒绝执行；单次 Run 可查预算台账。这是六项里做得最完整的一项。</td>
+      <td class="ev"><code>agent_platform/models/runtime_router.py:588</code>（reserve）、<code>:807</code>（settle）；<code>workbench_tasks.py:1092</code>（BudgetExceeded）</td>
+    </tr>
+    <tr>
+      <td><strong>留了什么痕</strong></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>工具调用、Run 事件、身份事件、预算事件都有落库和查询页；但 HTTP 请求级审计在生产装配里没开（缺 sink），所以「谁在什么时候调了哪个接口」这一层是空的。</td>
+      <td class="ev"><code>registry_tools.py:66-90</code>（tool_audit）、<code>028_...sql:40-54</code>（run events）<br>读取：<code>production.py:994-1004</code>；条件未满足：<code>api/app.py:224-234</code> 且 <code>production.py</code> 未传 <code>audit_request_sink</code></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>钱、装、身份三类动作「永久不开放」是否成立</h3>
+<p><span class="tag t-mid">半成立</span> 策略里 L3（财务/安全）明确拒绝自动执行，只能由授权人自己动手（<code>policy.py:74-78</code>）；工具注册表里也确实没有任何 L3 工具，没有装软件、没有改账号权限、没有付款。「装」只能通过 MCP / 连接器接外部服务（<code>tools/gateway_mcp.py</code>），不经过 Agent 自主安装。</p>
+<p>但要指出两个隐患：① 策略只在网关路径生效，而当前本地执行绕过网关，所以「不开放」靠的是「没这个工具」，不是「有这个闸门」；② 记账工具（<code>ledger_add_entry</code>）被标为 L1 可自动执行（<code>registry_tools.py:1174</code>），按方向它属于「钱」，至少应升到 L2 需点头。</p>
+
+<h2>3. 形态收口：输入框 / 事卡 / 一本账 / 首页四入口</h2>
+<table>
+  <thead><tr><th style="width:18%">目标形态</th><th style="width:12%">判定</th><th>实际是什么</th><th style="width:32%">代码证据</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>一个输入框</strong></td>
+      <td><span class="tag t-no">缺失</span></td>
+      <td>写好的「指令中心」页面（四步：选 Agent→写事→补信息→确认下达）没有接进路由，点导航是空白占位；首页是只读的运营驾驶舱，没有输入框。用户唯一能「说一句话」的入口是飞书。</td>
+      <td class="ev"><code>frontend/src/features/quickstart/QuickStartPage.tsx:159-483</code>（完整页面）<br><code>frontend/src/App.tsx:471-478</code>（兜底占位）<br><code>route-config.ts:31-37</code>（路由声明存在于导航）</td>
+    </tr>
+    <tr>
+      <td><strong>一张事卡片</strong></td>
+      <td><span class="tag t-mid">部分</span></td>
+      <td>任务详情具备：状态、优先级、负责 Agent、Trace ID、耗时、输入/输出、运行列表、交付物、取消/重试。缺：这一单花了多少钱、一句话回报摘要、关联账目。<code>HomeWorkspace</code> 里那套「任务+动态+热门 Agent」的卡片首页也没接路由。</td>
+      <td class="ev"><code>TaskCommandCenter.tsx:710-900</code>；成本不在卡上（全仓 frontend 无 budget-usage 调用）<br>未挂载首页：<code>frontend/src/features/home/HomeWorkspace.tsx:266</code>，<code>App.tsx:33</code> 仅 import 未使用</td>
+    </tr>
+    <tr>
+      <td><strong>一本账</strong></td>
+      <td><span class="tag t-no">缺失</span></td>
+      <td>只有「成本账」，没有「公司账」。「3D 数字办公室」里的财务区块是硬编码全 0，项目闸门写死「已确认」，属于门面数据，不能当账看。</td>
+      <td class="ev"><code>agent_platform/api/office.py:140</code>（gate confirmed=True）、<code>:170-183</code>（quotes/contracts/invoices 全 0）<br>无页面：<code>frontend/src</code> 检索 finance/ledger 无业务页</td>
+    </tr>
+    <tr>
+      <td><strong>首页四入口</strong></td>
+      <td><span class="tag t-no">缺失</span></td>
+      <td>现在是一级导航 7 个（工作台 / 3D 办公室 / 任务中心 / Agent 协作 / Workflow / 成本分摊 / 系统管理），首页是运营驾驶舱。没有「我的事 / 日程 / 账 / 成本」这个收敛。</td>
+      <td class="ev"><code>frontend/src/routes/route-config.ts:591-690</code>（7 个 NavigationSection）<br><code>App.tsx:434</code>（/workspace/overview → OperationsDashboard）</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>4. 三张清单</h2>
+<div class="grid2">
+  <div class="card">
+    <h3><span class="tag t-ok">已可用</span>（默认部署下能走通）</h3>
+    <ul>
+      <li>飞书一句话 → 意图路由 → 建任务 → 执行 → 回正文 + token 用量</li>
+      <li>任务中心：列表、详情、取消、重试、Run 时间线</li>
+      <li>Agent 注册与运行态、Prompt 注册表、Workflow 定义浏览</li>
+      <li>知识库上传/检索、记忆治理、会话与文件（检索依赖本地 Ollama bge-m3，<code>production.py:202</code>）</li>
+      <li>成本与质量中心（用量、成本、预算、评测）</li>
+      <li>身份/RBAC/多租户、配额预留与结算、工具审计、Run 事件</li>
+      <li>定时作业（运行态巡检、队列/租约逾期扫描、死信、日报）——通知渠道仅飞书（<code>scheduling/service.py:61-85</code>）</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3><span class="tag t-mid">半成品</span>（代码在，用不起来或只对了一半）</h3>
+    <ul>
+      <li>Web 指令中心：页面完整，未接路由</li>
+      <li>任务卡片首页 HomeWorkspace：组件完整，未接路由</li>
+      <li>审批中心：有服务/接口/页面，无运行时发起链路</li>
+      <li>公司账本：有 4 个工具，无建表迁移、无接口、无页面</li>
+      <li>工具安全网关：有策略与资源授权，本地执行绕过</li>
+      <li>数字办公室：任务/Agent 真实，财务区块硬编码</li>
+      <li>多专家编排（plan→派→汇总→人工审批）：只有库和测试，没进运行时</li>
+      <li>Workflow 编译/发布：默认 503，需部署侧安装可信编译器（<code>production.py:175-181</code>、<code>workflows/production_resolver.py:33-38</code>）</li>
+      <li>会话：能读消息，前端没有发送框，不能连续对话</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3><span class="tag t-no">文档有、代码未接</span> / 对外表述不一致</h3>
+    <ul>
+      <li><code>README.md:24</code>「主程序不需要 pip 安装任何第三方包」——<code>agent_platform</code> 依赖 FastAPI/asyncpg/redis，与事实不符</li>
+      <li><code>README.md:119,192</code> 声称保留 <code>console.py</code>、<code>legacy/</code> 兼容入口——仓库里均不存在</li>
+      <li>数字员工、AI 团队模板、市场、供应链、价值管理：API 完整但未挂载，只有测试引用（如 <code>tests/test_digital_employee_api.py</code>）</li>
+      <li><code>frontend/src/routes/route-config.ts:527-533</code> 通知中心自述「API 尚待核实」，页面却是可点的导航项</li>
+      <li><code>deploy/local_app.py:12-14</code> 默认对象存储目录硬编码 macOS 路径</li>
+      <li>根目录仍混放 <code>FDE-*.md</code>、宣传资料、演示 demo 等售前材料</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>验证边界（如实说明）</h3>
+    <ul>
+      <li>本机缺 <code>fastapi</code>、<code>jsonschema</code>，控制台未装 <code>node_modules</code>，<strong>没能启动整套服务做端到端点验</strong>。</li>
+      <li>纯标准库可跑的 <code>tests.test_run_budget_ledger</code>：6 条通过（实际运行结果）。</li>
+      <li>尝试 <code>tests.test_workbench_task_center</code> → ImportError: fastapi；尝试 <code>tests.test_tool_gateway</code> → 18 个用例因缺 jsonschema 报错。属于环境缺依赖，不代表用例本身失败。</li>
+      <li>其余结论均为代码走读（路径+行号已标注），未经过运行验证。</li>
+    </ul>
+  </div>
+</div>
+
+<h2>5. 关键缺口与建议顺序</h2>
+<table>
+  <thead><tr><th style="width:7%">优先级</th><th style="width:23%">缺口</th><th>为什么先做</th><th style="width:40%">验收标准（可判定）</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>P0-1</strong></td>
+      <td>控制台接上「一个输入框」</td>
+      <td>方向的第一句就是「一句话把活安排下去」，而现在产品里没有这个入口；页面已经写好，属于接线级工作量，投入产出比最高。</td>
+      <td>登录后首页可直接输入一句话并提交；不强制手选 Agent（走默认或路由）；提交后跳转到该任务卡片；全流程不需要进飞书。</td>
+    </tr>
+    <tr>
+      <td><strong>P0-2</strong></td>
+      <td>把「一本账」做出来（先公司收支，再并成本）</td>
+      <td>「记账」是方向的六步之一，现在断在建表这一步；不做出来，用户无法判断这家 AI 公司到底赚不赚钱。</td>
+      <td><code>platform_finance_ledger/entries</code> 建表迁移入仓；上传凭证→记一笔→余额变化；有只读账页；每笔可回指到产生它的任务/Run；账与成本页在同一导航下可互跳。</td>
+    </tr>
+    <tr>
+      <td><strong>P0-3</strong></td>
+      <td>「排期」最小版</td>
+      <td>用户要的是「系统自己排期」，不是又一个任务队列。可以做小：先能回答「今天/本周该做什么」。</td>
+      <td>任务支持截止日/计划日；首页或「我的事」按日期分组；一句话任务若含时间词能落到计划日；超期有标记。不做日历拖拽也能验收。</td>
+    </tr>
+    <tr>
+      <td><strong>P1-1</strong></td>
+      <td>自动派活（把飞书的能力搬进后端）</td>
+      <td>现在「不用人选 Agent」的能力被锁在飞书进程里，控制台反而退化成手动。同一套路由应作为平台能力复用。</td>
+      <td>控制台提交不带 Agent 的任务时，由平台路由并回显「派给了谁、为什么」；路由不准时用户可一键改派；每次派活写审计。</td>
+    </tr>
+    <tr>
+      <td><strong>P1-2</strong></td>
+      <td>让审批真的卡住动作</td>
+      <td>「要不要点头」是缰绳的核心。现在审批中心是空转，等于没有这道闸门。</td>
+      <td>把 L2 工具（含记账）接到运行时：高风险调用先建审批、任务进入等待、审批通过后按批准内容执行、内容不符则拒绝；未审批的调用在审计里可见。</td>
+    </tr>
+    <tr>
+      <td><strong>P1-3</strong></td>
+      <td>首页收成四入口</td>
+      <td>形态是方向的一部分；7 个一级导航会把「我的事」淹没。</td>
+      <td>首页只出现我的事、日程、账、成本四个入口；现有管理页降级到二级；不删除任何现有能力。</td>
+    </tr>
+    <tr>
+      <td><strong>P2</strong></td>
+      <td>清理与对齐</td>
+      <td>不影响主线，但持续损害可信度。</td>
+      <td>README 与实际依赖/入口一致；未挂载的 5 个 API 要么挂载要么标注；硬编码 macOS 路径改为环境变量；售前材料移出主仓。</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>6. 需要用户拍板的三件事</h2>
+<ol>
+  <li><strong>「日程」指什么？</strong>是任务计划日期（我建议先做这个），还是要接外部日历（飞书/Google）？后者是集成工作，量级完全不同。</li>
+  <li><strong>「一本账」记到哪一层？</strong>只记钱的进出（收支流水 + 凭证），还是要连成本、报价、合同、发票一起（现有 <code>office</code> 接口的字段暗示了后者）。</li>
+  <li><strong>入口是否只保留飞书？</strong>如果用户日常就在飞书，P0-1 可以降级为 P1，把资源先投到「排期 + 账」；如果要在控制台里用，P0-1 必须先做。</li>
+</ol>
+
+<footer>
+  证据索引：所有路径均为仓库相对路径，行号对应当前工作副本。未运行验证的结论已在「验证边界」标注；如需端到端复核，请在有 <code>fastapi / jsonschema / node_modules</code> 的环境按 <code>requirements-platform.txt</code> 与 <code>frontend/package.json</code> 安装后执行。
+</footer>
+
+</div>
+</body>
+</html>
