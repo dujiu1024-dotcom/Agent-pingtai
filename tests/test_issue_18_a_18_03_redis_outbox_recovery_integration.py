@@ -14,6 +14,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from tests.pg_migrations import reset_and_apply_migrations
+
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
 
@@ -42,8 +44,7 @@ class RedisOutboxLossRecoveryTests(unittest.IsolatedAsyncioTestCase):
 
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
             migration_dir = Path("agent_platform/storage/postgres")
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
 
         async def connect():
             return await AsyncConnection.connect(DSN, row_factory=dict_row)

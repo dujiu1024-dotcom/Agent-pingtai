@@ -7,8 +7,9 @@ PostgreSQL server process.
 
 import os
 import unittest
-from pathlib import Path
 from uuid import uuid4
+
+from tests.pg_migrations import reset_and_apply_migrations
 
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
@@ -36,10 +37,7 @@ class ReliabilityFaultInjectionIntegrationTests(unittest.IsolatedAsyncioTestCase
         self.database_available = True
 
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
-            for migration_path in sorted(
-                Path("agent_platform/storage/postgres").glob("*.sql")
-            ):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn)
 
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute(

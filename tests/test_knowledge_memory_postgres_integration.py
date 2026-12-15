@@ -5,8 +5,9 @@ import os
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
+
+from tests.pg_migrations import reset_and_apply_migrations
 
 DSN=os.environ.get("AGENT_PLATFORM_TEST_DSN")
 if DSN:
@@ -34,8 +35,7 @@ class KnowledgeMemoryPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tenant_id="km-"+uuid4().hex
         async with await AsyncConnection.connect(DSN,autocommit=True) as conn:
-            for path in sorted(Path("agent_platform/storage/postgres").glob("*.sql")):
-                await conn.execute(path.read_text(),prepare=False)
+            await reset_and_apply_migrations(conn)
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute("INSERT INTO platform_tenants(tenant_id,display_name) VALUES(%s,%s)",(self.tenant_id,"Knowledge Memory IT"))
             await conn.commit()

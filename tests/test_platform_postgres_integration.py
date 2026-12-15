@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
+from tests.pg_migrations import reset_and_apply_migrations
+
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 if DSN:
     from psycopg import AsyncConnection
@@ -72,8 +74,7 @@ class PostgresPlatformIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.tenant_id = f"it-{uuid4().hex}"
         migration_dir = Path("agent_platform/storage/postgres")
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute(
                 "INSERT INTO platform_tenants (tenant_id, display_name) VALUES (%s, %s)",
@@ -686,8 +687,7 @@ class PostgresIdentityIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.email = f"identity-{uuid4().hex}@example.com"
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
             migration_dir = Path("agent_platform/storage/postgres")
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute(
                 "INSERT INTO platform_tenants (tenant_id, display_name) VALUES (%s, %s)",
@@ -1312,8 +1312,7 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.owner_email = f"owner-{uuid4().hex}@example.com"
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
             migration_dir = Path("agent_platform/storage/postgres")
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
         self.connection = await AsyncConnection.connect(DSN, row_factory=dict_row)
         async def connect():
             return await AsyncConnection.connect(DSN, row_factory=dict_row)

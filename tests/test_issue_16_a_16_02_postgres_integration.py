@@ -26,6 +26,7 @@ from agent_platform.observability.prompt_rollouts import (
 )
 from agent_platform.observability.prompt_store import PostgresPromptRegistry
 from agent_platform.observability.prompts import tenant_prompt_key
+from tests.pg_migrations import reset_and_apply_migrations
 
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 
@@ -39,8 +40,7 @@ class Issue16ObservabilityPostgresReliabilityTests(unittest.IsolatedAsyncioTestC
     async def asyncSetUp(self):
         migration_dir = Path("agent_platform/storage/postgres")
         async with await AsyncConnection.connect(DSN, autocommit=True) as connection:
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await connection.execute(migration_path.read_text(encoding="utf-8"), prepare=False)
+            await reset_and_apply_migrations(connection, migration_dir)
 
         async def connect():
             return await AsyncConnection.connect(DSN, row_factory=dict_row)

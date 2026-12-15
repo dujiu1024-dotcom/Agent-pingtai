@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 from uuid import uuid4
 
+from tests.pg_migrations import reset_and_apply_migrations
+
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
 if REDIS_URL:
@@ -282,8 +284,7 @@ class RedisStreamsIntegrationTests(unittest.IsolatedAsyncioTestCase):
         try:
             async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
                 migration_dir = Path("agent_platform/storage/postgres")
-                for migration_path in sorted(migration_dir.glob("*.sql")):
-                    await conn.execute(migration_path.read_text(), prepare=False)
+                await reset_and_apply_migrations(conn, migration_dir)
                 await conn.execute(
                     "INSERT INTO platform_tenants (tenant_id, display_name) VALUES (%s, %s)",
                     (tenant_id, "Outbox Redis Loss Recovery"),
