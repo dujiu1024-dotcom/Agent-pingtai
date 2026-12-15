@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from agent_platform.data_governance.lifecycle_governance import (
-    DataLifecycleService, ExportRequest, LifecyclePropagationWorker,
-    RetentionPolicy, Tombstone,
+    DataLifecycleService,
+    LifecyclePropagationWorker,
+    RetentionPolicy,
 )
 
 

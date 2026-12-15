@@ -21,8 +21,11 @@ from agent_platform.control_plane.registry import RegistryService
 from agent_platform.quotas.service import BudgetExceeded
 from agent_platform.runtime.execution import LangGraphRunExecutor
 from agent_platform.runtime.lifecycle import (
-    RunLifecycleManager, RunStatus, WorkerLeaseLost,
-    set_worker_lease_token, reset_worker_lease_token,
+    RunLifecycleManager,
+    RunStatus,
+    WorkerLeaseLost,
+    reset_worker_lease_token,
+    set_worker_lease_token,
 )
 
 
@@ -1106,6 +1109,11 @@ class RunExecutionWorker:
                         await lifecycle.finish(tenant_id, run_id, RunStatus.CANCELLED)
                     finally:
                         reset_worker_lease_token(token_context)
+                elif current and current.status == RunStatus.PAUSED:
+                    # A deliberate pause (for example waiting for a human tool
+                    # approval) must survive the exception that stopped the
+                    # current graph step. It is resumed by an explicit API call.
+                    return "skipped"
                 elif current and current.status not in {
                     RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.TIMED_OUT,
                 }:

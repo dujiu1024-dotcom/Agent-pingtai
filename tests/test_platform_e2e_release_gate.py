@@ -8,17 +8,16 @@ from fastapi.testclient import TestClient
 
 from agent_platform.api.identity import create_identity_router
 from agent_platform.api.knowledge_memory import create_knowledge_memory_router
+from agent_platform.approval.policy import ActionRequest, RiskLevel, SupervisedPolicy
 from agent_platform.identity.http import IdentityASGIMiddleware
 from agent_platform.identity.models import AuthorizationContext, IssuedSession, Principal
 from agent_platform.identity.service import AuthenticationError
-from agent_platform.approval.policy import ActionRequest, RiskLevel, SupervisedPolicy
-from agent_platform.observability.redaction import redact_payload
-from agent_platform.sandbox.oci import OciSandboxConfig, OciSandboxRunner
-from agent_platform.knowledge.contracts import KnowledgePrincipal
 from agent_platform.knowledge.rag import RAGService
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository
 from agent_platform.knowledge.service import KnowledgeService
 from agent_platform.memory.service import InMemoryMemoryRepository, MemoryService
+from agent_platform.observability.redaction import redact_payload
+from agent_platform.sandbox.oci import OciSandboxConfig, OciSandboxRunner
 
 
 class E2EFakeIdentity:

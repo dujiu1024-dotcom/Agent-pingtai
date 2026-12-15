@@ -1,10 +1,19 @@
 import asyncio
+
 import pytest
 
 from agent_platform.runtime.reliability import (
-    CircuitBreaker, CircuitOpenError, CircuitState, ErrorKind, FallbackChannel,
-    RetryPolicy, RetryPolicyRegistry, RetryRule, RuntimeReliabilityExecutor,
-    TransientRuntimeError, classify_error,
+    CircuitBreaker,
+    CircuitOpenError,
+    CircuitState,
+    ErrorKind,
+    FallbackChannel,
+    RetryPolicy,
+    RetryPolicyRegistry,
+    RetryRule,
+    RuntimeReliabilityExecutor,
+    TransientRuntimeError,
+    classify_error,
 )
 
 

@@ -8,11 +8,17 @@ from fastapi.testclient import TestClient
 
 from agent_platform.api.sessions import create_sessions_router
 from agent_platform.control_plane.sessions_assets import (
-    InMemoryObjectStorage, InMemorySessionRepository, MessageRole, SessionAssetService,
+    InMemoryObjectStorage,
+    InMemorySessionRepository,
+    MessageRole,
+    SessionAssetService,
 )
 from agent_platform.memory.extraction import MemoryDraft, MemoryExtractionService
 from agent_platform.memory.service import (
-    InMemoryMemoryRepository, MemoryPrincipal, MemoryScope, MemoryService,
+    InMemoryMemoryRepository,
+    MemoryPrincipal,
+    MemoryScope,
+    MemoryService,
 )
 
 

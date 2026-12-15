@@ -5,7 +5,6 @@ from pathlib import Path
 
 from scripts.release_gate import REQUIRED_CHECKS
 
-
 ROOT = Path(__file__).resolve().parents[1]
 REGISTER = ROOT / "docs" / "release" / "PRODUCTION_ACCEPTANCE_REGISTER.md"
 CHECK_LABELS = (

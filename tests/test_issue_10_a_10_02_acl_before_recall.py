@@ -1,11 +1,8 @@
 from __future__ import annotations
 
+import unittest
 
 import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="ACL role-allowed missing")
-
-import unittest
 
 from agent_platform.knowledge.contracts import Document, KnowledgePrincipal
 from agent_platform.knowledge.postgres_repository import PostgresKnowledgeRepository
@@ -13,6 +10,7 @@ from agent_platform.knowledge.rag import RAGService
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository
 from agent_platform.knowledge.service import KnowledgeService
 
+pytestmark = pytest.mark.skipif(True, reason="ACL role-allowed missing")
 
 class FakeCursor:
     async def fetchall(self):

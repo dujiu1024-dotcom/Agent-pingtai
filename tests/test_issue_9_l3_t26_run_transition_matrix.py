@@ -11,7 +11,6 @@ from agent_platform.runtime.lifecycle import (
     RunStatus,
 )
 
-
 # Keep the contract explicit: every source/target pair is classified. This
 # makes adding a RunStatus fail the test until its transition semantics are
 # deliberately reviewed.
@@ -31,6 +30,7 @@ _ALLOWED_TRANSITIONS = {
     },
     RunStatus.PAUSED: {
         RunStatus.RUNNING,
+        RunStatus.FAILED,
         RunStatus.CANCELLED,
         RunStatus.INTERRUPTED,
     },
@@ -106,7 +106,7 @@ class RunTransitionMatrixTests(unittest.IsolatedAsyncioTestCase):
                     checked_pairs += 1
 
         self.assertEqual(checked_pairs, len(statuses) ** 2)
-        self.assertEqual(rejected_pairs, 63)
+        self.assertEqual(rejected_pairs, 62)
 
 
 if __name__ == "__main__":

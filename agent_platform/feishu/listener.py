@@ -36,8 +36,8 @@ import httpx
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import P2ImMessageReceiveV1
 
-from agent_platform.scheduling.feishu import FeishuNotifier, load_feishu_config
 from agent_platform.feishu import keeper_commands as _keeper
+from agent_platform.scheduling.feishu import FeishuNotifier, load_feishu_config
 
 logger = logging.getLogger("agent_platform.feishu.listener")
 

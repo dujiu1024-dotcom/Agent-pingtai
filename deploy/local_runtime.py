@@ -10,14 +10,23 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any, Mapping, Sequence, TypedDict
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+from agent_platform.approval.executor import (
+    ApprovalExecutionFailed,
+    RunPausedForApproval,
+    ToolApprovalCoordinator,
+)
+from agent_platform.approval.postgres import PostgresApprovalVerifier, PostgresAuditSink
+from agent_platform.approval.service import ApprovalService, PostgresApprovalRepository
 from agent_platform.control_plane.postgres import (
     PostgresRegistryRepository,
     PostgresSessionRepository,
@@ -25,21 +34,20 @@ from agent_platform.control_plane.postgres import (
 from agent_platform.control_plane.registry import RegistryService
 from agent_platform.identity.models import ResourceRef
 from agent_platform.identity.service import AuthorizationDenied
-from agent_platform.quotas.pricing import (
-    CatalogModelCostEstimator,
-    ModelPricingCatalog,
-    PricingCard,
-)
 from agent_platform.models.registry_resolver import RegistryModelResolver
 from agent_platform.models.runtime_router import (
     OpenAICompatibleHTTPTransport,
     OpenAICompatibleModelRouter,
     PostgresModelUsageRecorder,
 )
-from agent_platform.models.circuit_breaker import AsyncCircuitBreaker
-from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
-from agent_platform.quotas.token_estimator import TokenEstimate, TokenEstimationError
 from agent_platform.observability.run_trace import PostgresRunTraceRepository, RunTraceService
+from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
+from agent_platform.quotas.pricing import (
+    CatalogModelCostEstimator,
+    ModelPricingCatalog,
+    PricingCard,
+)
+from agent_platform.quotas.token_estimator import TokenEstimate, TokenEstimationError
 from agent_platform.runtime.langgraph_adapter import build_state_graph, postgres_checkpointer
 from agent_platform.runtime.postgres_registry_snapshot import PostgresRunSnapshotStore
 from agent_platform.runtime.production_composition import (
@@ -50,11 +58,20 @@ from agent_platform.runtime.registry_runtime import (
     RegistryRuntimeAssembler,
     RegistryRuntimeProvider,
 )
-from agent_platform.tools.registry_tools import (
-    REGISTRY_TOOL_HANDLERS, tool_schemas_for_llm,
-)
 from agent_platform.runtime.registry_snapshot import RunRegistrySnapshotService
 from agent_platform.runtime.workbench_tasks import RegistryLangGraphExecutorResolver
+from agent_platform.tools.gateway import (
+    SupervisedToolGateway,
+    ToolApprovalRequired,
+    ToolDefinition,
+    ToolExecutionContext,
+    ToolExecutionDenied,
+)
+from agent_platform.tools.idempotency import PostgresToolEffectStore
+from agent_platform.tools.registry_tools import (
+    REGISTRY_TOOL_HANDLERS,
+    tool_schemas_for_llm,
+)
 
 SECRET_REF = "secret://fde/models/sensenova"
 
@@ -141,8 +158,8 @@ class _LocalSkillReviewer:
             return {"skill_id": item.item_id, "mode": "lightweight",
                     "tool_ids": definition.get("tool_ids", [])}
         raise RuntimeError(
-            f"本地部署不支持重型 Skill（需要 artifact registry）；"
-            f"用 mode=lightweight + tool_ids 即可"
+            "本地部署不支持重型 Skill（需要 artifact registry）；"
+            "用 mode=lightweight + tool_ids 即可"
         )
 
 
@@ -210,9 +227,7 @@ def _truncate_json_for_preview(obj: Any, max_chars: int = 600) -> str:
     cut = max_chars
     truncated = text[:cut]
     # 从尾往头扫，统计未闭合的引号和括号
-    in_string = False
     escape = False
-    single_quotes = 0  # 实际上 JSON 只用双引号
     depth_brace = 0
     depth_bracket = 0
     quote_open = False
@@ -523,24 +538,204 @@ def _registry_tool_handlers() -> dict[str, Any]:
     return dict(REGISTRY_TOOL_HANDLERS)
 
 
-async def _run_tool_handler(
-    *, handler: Any, arguments: dict[str, Any],
-    tenant_id: str, run_id: str, agent_id: str,
-    session_id: str | None = None,
-) -> Any:
-    """Invoke a trusted tool handler with execution context fields injected."""
-    augmented = dict(arguments)
-    augmented["_tenant_id"] = tenant_id
-    augmented["_run_id"] = run_id
-    augmented["_agent_id"] = agent_id
-    if session_id:
-        augmented["_session_id"] = session_id
+# ──────────────────────────────────────────────────────────────
+# 工具执行边界：所有模型工具调用只经过 SupervisedToolGateway
+# ──────────────────────────────────────────────────────────────
+
+async def _resolve_actor_roles(
+    identity_repository: Any | None, *, tenant_id: str, actor_id: str,
+) -> tuple[str, ...]:
+    """Resolve the actor's real tenant roles from the identity repository.
+
+    The Run executes on behalf of a server-side actor; roles are never supplied
+    by the model or task input. A missing actor/membership yields no roles,
+    which fails closed for role-restricted tools.
+    """
+    if identity_repository is None or not tenant_id or not actor_id:
+        return ()
     try:
-        result = await handler(augmented)
-        return result
+        UUID(actor_id)
+    except (TypeError, ValueError):
+        # System actors such as "platform-system" have no human role binding.
+        return ()
+    context = await identity_repository.get_authorization_context(
+        tenant_id=tenant_id, user_id=actor_id,
+    )
+    if context is None:
+        return ()
+    return tuple(sorted(context.tenant_roles | context.effective_role_ids))
+
+
+def _stable_call_id(
+    *, run_id: str, round_idx: int, index: int, tool_name: str,
+    arguments: Mapping[str, Any],
+) -> str:
+    """Stable per-Run tool-call identity used by approval and idempotency keys.
+
+    Provider call ids are not stable across a LangGraph checkpoint replay after
+    an approval pause, so the id is derived from the trusted execution position
+    and the exact arguments instead.
+    """
+    canonical = json.dumps(
+        dict(arguments), ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"), default=str,
+    )
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:16]
+    return f"{run_id}:r{round_idx}:t{index}:{tool_name}:{digest}"
+
+
+def _with_run_context(
+    tool: ToolDefinition, *, session_id: str | None,
+) -> ToolDefinition:
+    """把服务端 Run 身份注入 handler，模型参数不参与身份构造。"""
+    async def _invoke(
+        arguments: Mapping[str, Any], context: ToolExecutionContext,
+    ) -> Any:
+        augmented = dict(arguments)
+        augmented["_tenant_id"] = context.tenant_id
+        augmented["_run_id"] = context.run_id
+        augmented["_agent_id"] = context.agent_id
+        if session_id:
+            augmented["_session_id"] = session_id
+        return await tool.handler(augmented)
+
+    return replace(tool, contextual_handler=_invoke)
+
+
+def _tool_gateway(
+    *, connection_factory: Any, allowed_tool_names: Sequence[str],
+    session_id: str | None = None,
+    tool_definitions: Mapping[str, ToolDefinition] | None = None,
+    approval_verifier: Any | None = None,
+    audit_sink: Any | None = None,
+    idempotency_store: Any | None = None,
+) -> SupervisedToolGateway | None:
+    """Build the per-Run supervised Gateway from trusted host tool definitions.
+
+    Only tools listed in the Run's pinned Agent definition are registered, so a
+    hallucinated tool name cannot reach any handler. Role, risk, resource ACL,
+    schema validation, approval consumption, idempotency and audit are enforced
+    by the Gateway itself.
+    """
+    catalog = dict(
+        REGISTRY_TOOL_HANDLERS if tool_definitions is None else tool_definitions
+    )
+    selected: list[ToolDefinition] = []
+    for name in dict.fromkeys(str(item) for item in allowed_tool_names):
+        definition = catalog.get(name)
+        if definition is None:
+            continue  # 未注册的 tool_id 不进入 Gateway，调用时自然被拒绝
+        selected.append(_with_run_context(definition, session_id=session_id))
+    if not selected:
+        return None
+    return SupervisedToolGateway(
+        tools=tuple(selected),
+        approval_verifier=(
+            approval_verifier
+            if approval_verifier is not None
+            else PostgresApprovalVerifier(connection_factory)
+        ),
+        audit_sink=(
+            audit_sink
+            if audit_sink is not None
+            else PostgresAuditSink(connection_factory)
+        ),
+        idempotency_store=(
+            idempotency_store
+            if idempotency_store is not None
+            else PostgresToolEffectStore(connection_factory)
+        ),
+    )
+
+
+async def _call_tool(
+    gateway: SupervisedToolGateway | None, *,
+    tool_name: str, arguments: Mapping[str, Any],
+    tenant_id: str, actor_id: str, actor_roles: tuple[str, ...],
+    run_id: str, agent_id: str, call_id: str,
+    approval_coordinator: ToolApprovalCoordinator | None = None,
+    task_id: str | None = None,
+) -> Any:
+    """Execute one model-requested tool through the supervised Gateway.
+
+    An L2 tool without a valid approval makes the Gateway raise
+    ``ToolApprovalRequired``. The trusted executor then creates the approval and
+    pauses the task/Run; a resumed Run retries the call with the approval token,
+    while a rejected or expired approval fails the Run.
+    """
+    if gateway is None:
+        return {"error": f"tool {tool_name} not available"}
+
+    call_kwargs = dict(
+        tenant_id=tenant_id, actor_id=actor_id, actor_roles=actor_roles,
+        tool_name=tool_name, arguments=dict(arguments),
+        run_id=run_id, agent_id=agent_id, call_id=call_id,
+    )
+    try:
+        return await gateway.call_resolved(**call_kwargs)
+    except ToolApprovalRequired as required:
+        if approval_coordinator is None:
+            logger.warning("tool %s requires human approval: %s", tool_name, required)
+            return {"error": f"tool {tool_name} rejected: {required}"}
+        resolution = await approval_coordinator.resolve(
+            tenant_id=tenant_id, run_id=run_id, task_id=task_id,
+            call_id=call_id, actor_id=actor_id, parameters=dict(arguments),
+            required=required,
+        )
+        if resolution.retry_approval_id:
+            logger.info(
+                "tool %s retrying with approved token %s (run=%s call=%s)",
+                tool_name, resolution.retry_approval_id, run_id, call_id,
+            )
+            return await gateway.call_resolved(
+                **{**call_kwargs, "approval_id": resolution.retry_approval_id},
+            )
+        if resolution.paused:
+            raise RunPausedForApproval(
+                approval_id=resolution.approval_id, run_id=run_id,
+            )
+        raise ApprovalExecutionFailed(
+            approval_id=resolution.approval_id, status=resolution.status,
+        )
+    except ToolExecutionDenied as exc:
+        logger.warning("tool %s rejected by gateway: %s", tool_name, exc)
+        return {"error": f"tool {tool_name} rejected: {exc}"}
     except Exception as exc:
-        logger.warning("tool %s failed: %s", getattr(handler, "__name__", "?"), exc)
+        logger.warning("tool %s failed: %s", tool_name, exc)
         return {"error": str(exc)}
+
+
+async def _pause_task_for_approval(
+    connection_factory: Any, *, tenant_id: str, task_id: str,
+) -> bool:
+    """Reflect an approval wait on the task card (running/queued -> paused)."""
+    connection = await connection_factory()
+    async with connection:
+        cursor = await connection.execute(
+            """UPDATE platform_tasks
+               SET status='paused', lease_owner=NULL, lease_expires_at=NULL,
+                   updated_at=now()
+               WHERE tenant_id=%s AND task_id=%s AND status IN ('queued','running')
+               RETURNING task_id""",
+            (tenant_id, UUID(task_id)),
+        )
+        return await cursor.fetchone() is not None
+
+
+async def _resume_task_after_approval(
+    connection_factory: Any, *, tenant_id: str, task_id: str,
+) -> bool:
+    """Mark the task as running again once the resumed Run retries the call."""
+    connection = await connection_factory()
+    async with connection:
+        cursor = await connection.execute(
+            """UPDATE platform_tasks
+               SET status='running', updated_at=now()
+               WHERE tenant_id=%s AND task_id=%s AND status='paused'
+               RETURNING task_id""",
+            (tenant_id, UUID(task_id)),
+        )
+        return await cursor.fetchone() is not None
 
 
 async def _agent_roster(dsn: str, tenant_id: str) -> str:
@@ -575,7 +770,13 @@ async def _agent_roster(dsn: str, tenant_id: str) -> str:
     return "\n".join(lines)
 
 
-def _graph_factory(*, dsn: str):
+def _graph_factory(
+    *, dsn: str, connection_factory: Any,
+    approval_service: ApprovalService | None = None,
+    approval_repository: PostgresApprovalRepository | None = None,
+    identity_repository: Any | None = None,
+    lifecycle: Any | None = None,
+):
     def factory(*, agent_definition: Mapping[str, Any], snapshot: Any,
                 task_record: Mapping[str, Any], runtime_provider: Any) -> Any:
         instructions = str(
@@ -586,7 +787,66 @@ def _graph_factory(*, dsn: str):
         tenant_id = str(task_record.get("tenant_id") or "")
         run_id = str(task_record.get("run_id") or "")
         agent_id = str(task_record.get("agent_id") or "")
+        task_id = str(task_record["task_id"]) if task_record.get("task_id") else None
         session_id = task_record.get("session_id")  # 用于 assistant 内部查 DB 历史
+        actor_id = str(
+            task_record.get("created_by") or task_record.get("actor_id") or agent_id
+        )
+        agent_tool_ids = [str(item) for item in (agent_definition.get("tool_ids") or [])]
+        # 每个 Run 一个 Gateway：只注册该 Agent 声明并已可信映射的工具。
+        tool_gateway = _tool_gateway(
+            connection_factory=connection_factory,
+            allowed_tool_names=agent_tool_ids,
+            session_id=session_id,
+        )
+        # 审批暂停需要当前 LangGraph checkpoint 引用；图在 build() 内创建后回填。
+        graph_holder: dict[str, Any] = {}
+
+        async def _pause_run_for_approval(
+            *, tenant_id: str, run_id: str, approval_id: str, reason: str,
+        ) -> Any:
+            graph = graph_holder.get("graph")
+            checkpoint_ref = None
+            if graph is not None:
+                state = await graph.aget_state(
+                    {"configurable": {"thread_id": f"{tenant_id}:{run_id}"}}
+                )
+                configurable = (getattr(state, "config", None) or {}).get(
+                    "configurable", {}
+                )
+                checkpoint_ref = configurable.get("checkpoint_id")
+            if not checkpoint_ref:
+                raise RuntimeError(
+                    "human approval pause requires a durable LangGraph checkpoint"
+                )
+            if lifecycle is None:
+                raise RuntimeError("Run lifecycle is not configured for approval pauses")
+            current = await lifecycle.store.get(tenant_id, run_id)
+            if current is not None and current.status.value == "paused":
+                return current
+            return await lifecycle.pause(
+                tenant_id, run_id, checkpoint_ref=str(checkpoint_ref),
+                reason=reason, cancel_tasks=False,
+            )
+
+        # 每个 Run 的暂停钩子绑定到该 Run 自己的图与 checkpoint。
+        approval_coordinator = None
+        if approval_service is not None and approval_repository is not None:
+            approval_coordinator = ToolApprovalCoordinator(
+                service=approval_service,
+                find_for_call=approval_repository.find_by_call,
+                pause_task=(
+                    lambda *, tenant_id, task_id: _pause_task_for_approval(
+                        connection_factory, tenant_id=tenant_id, task_id=task_id,
+                    )
+                ),
+                resume_task=(
+                    lambda *, tenant_id, task_id: _resume_task_after_approval(
+                        connection_factory, tenant_id=tenant_id, task_id=task_id,
+                    )
+                ),
+                pause_run=_pause_run_for_approval,
+            )
 
         @asynccontextmanager
         async def build():
@@ -645,6 +905,11 @@ def _graph_factory(*, dsn: str):
                     prompt = _prompt_from(dict(state)) or _prompt_from(task_input)
                     if not prompt:
                         raise RuntimeError("任务输入为空，无法生成回复")
+
+                    # 角色来自身份仓储的真实授权上下文，模型和任务参数不能自证。
+                    actor_roles = await _resolve_actor_roles(
+                        identity_repository, tenant_id=tenant_id, actor_id=actor_id,
+                    )
 
                     # 直接查 DB 拿 session history（绕过 LangGraph config 传递问题）
                     history: list[dict[str, Any]] = []
@@ -780,24 +1045,23 @@ def _graph_factory(*, dsn: str):
                                         "injecting registry_list_agents fallback (run=%s)",
                                         agent_id, run_id,
                                     )
-                                    # 框架层自动调一次 registry_list_agents
-                                    handler = REGISTRY_TOOL_HANDLERS.get(
-                                        "registry_list_agents"
+                                    # 框架层自动调一次 registry_list_agents（同样经过 Gateway）
+                                    fallback_result: Any = await _call_tool(
+                                        tool_gateway,
+                                        tool_name="registry_list_agents",
+                                        arguments={},
+                                        tenant_id=tenant_id,
+                                        actor_id=actor_id,
+                                        actor_roles=actor_roles,
+                                        run_id=run_id,
+                                        agent_id=agent_id,
+                                        call_id=(
+                                            "framework-fallback-registry-list:"
+                                            f"{run_id}:r{round_idx}"
+                                        ),
+                                        approval_coordinator=approval_coordinator,
+                                        task_id=task_id,
                                     )
-                                    fallback_result: Any
-                                    if handler is None:
-                                        fallback_result = {
-                                            "error": "registry_list_agents handler missing"
-                                        }
-                                    else:
-                                        fallback_result = await _run_tool_handler(
-                                            handler=handler.handler,
-                                            arguments={},
-                                            tenant_id=tenant_id,
-                                            run_id=run_id,
-                                            agent_id=str(task_record.get("agent_id") or ""),
-                                            session_id=session_id,
-                                        )
                                     tool_calls_history.append({
                                         "tool_name": "registry_list_agents",
                                         "agentic": False,
@@ -833,7 +1097,7 @@ def _graph_factory(*, dsn: str):
                             "content": response.content or "",
                             "tool_calls": [dict(tc) for tc in tool_calls],
                         })
-                        for tc in tool_calls:
+                        for tool_index, tc in enumerate(tool_calls):
                             tool_name = (
                                 tc.get("function", {}).get("name")
                                 if isinstance(tc, dict) else None
@@ -850,18 +1114,26 @@ def _graph_factory(*, dsn: str):
                                 tool_args = json.loads(tool_args_str)
                             except json.JSONDecodeError:
                                 tool_args = {}
-                            handler = REGISTRY_TOOL_HANDLERS.get(tool_name)
-                            if handler is None:
-                                tool_result = {"error": f"tool {tool_name} not available"}
-                            else:
-                                tool_result = await _run_tool_handler(
-                                    handler=handler.handler,
+                            # 模型只提供工具名与参数；身份、角色、Run 与审批
+                            # 全部由 Gateway 从服务端上下文解析。
+                            tool_result = await _call_tool(
+                                tool_gateway,
+                                tool_name=str(tool_name or ""),
+                                arguments=tool_args,
+                                tenant_id=tenant_id,
+                                actor_id=actor_id,
+                                actor_roles=actor_roles,
+                                run_id=run_id,
+                                agent_id=agent_id,
+                                # 稳定 call_id：审批暂停后重放同一位置仍是同一个键。
+                                call_id=_stable_call_id(
+                                    run_id=run_id, round_idx=round_idx,
+                                    index=tool_index, tool_name=str(tool_name or ""),
                                     arguments=tool_args,
-                                    tenant_id=tenant_id,
-                                    run_id=run_id,
-                                    agent_id=str(task_record.get("agent_id") or ""),
-                                    session_id=session_id,
-                                )
+                                ),
+                                approval_coordinator=approval_coordinator,
+                                task_id=task_id,
+                            )
                             tool_calls_history.append({
                                 "tool_name": tool_name,
                                 "agentic": True,
@@ -902,7 +1174,7 @@ def _graph_factory(*, dsn: str):
                         "any_tool_called": ANY_TOOL_CALL_TRIGGERED,
                     }
 
-                yield build_state_graph(
+                graph = build_state_graph(
                     state_schema=_ChatState,
                     nodes={"assistant": assistant},
                     edges=[("assistant", "__end__")],
@@ -910,6 +1182,8 @@ def _graph_factory(*, dsn: str):
                     checkpointer=checkpointer,
                     tool_using_nodes=(),
                 )
+                graph_holder["graph"] = graph
+                yield graph
 
         return build()
 
@@ -996,11 +1270,22 @@ def build_run_execution(
             return False
         return await allowed(principal, "agent", str(record["agent_id"]), "agent.run")
 
+    # 审批由可信执行层创建：模型只给工具名与参数，审批记录、状态与暂停
+    # 全部落在这里的服务端仓储上。
+    approval_repository = PostgresApprovalRepository(connection_factory)
+    approval_service = ApprovalService(approval_repository)
+
     executor_resolver = RegistryLangGraphExecutorResolver(
         snapshots=snapshot_router,
         lifecycle_resolver=lambda _tenant_id: lifecycle,
         runtime_provider_resolver=lambda _tenant_id: runtime_provider,
-        graph_factory=_graph_factory(dsn=settings.postgres_dsn),
+        graph_factory=_graph_factory(
+            dsn=settings.postgres_dsn, connection_factory=connection_factory,
+            approval_service=approval_service,
+            approval_repository=approval_repository,
+            identity_repository=identity_repository,
+            lifecycle=lifecycle,
+        ),
         run_context_resolver=run_context_resolver,
         trace_service_resolver=lambda _tenant_id: trace_service,
         session_repository_resolver=lambda tenant_id: PostgresSessionRepository(

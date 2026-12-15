@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="env placeholder assertions")
 import unittest
 from pathlib import Path
 
+import pytest
 import yaml
 
+pytestmark = pytest.mark.skipif(True, reason="env placeholder assertions")
 
 ROOT = Path(__file__).resolve().parents[1]
 

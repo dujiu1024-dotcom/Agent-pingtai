@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="vectors.py legacy removed")
 import ast
 import unittest
 from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(True, reason="vectors.py legacy removed")
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "docs" / "knowledge" / "legacy-vectors-migration.md"

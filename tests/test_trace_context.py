@@ -3,8 +3,11 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.observability.trace_context import (
-    TraceContext, TraceContextScope, current_trace_context,
-    extract_trace_context, new_trace_context,
+    TraceContext,
+    TraceContextScope,
+    current_trace_context,
+    extract_trace_context,
+    new_trace_context,
 )
 
 

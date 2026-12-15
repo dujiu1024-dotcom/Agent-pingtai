@@ -6,11 +6,15 @@ from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from agent_platform.quotas.admission import (
-    AdmissionRequest, TenantFairQuotaAdmissionController,
+    AdmissionRequest,
+    TenantFairQuotaAdmissionController,
 )
 from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
 from agent_platform.quotas.service import (
-    Budget, BudgetExceeded, InMemoryQuotaStore, QuotaService,
+    Budget,
+    BudgetExceeded,
+    InMemoryQuotaStore,
+    QuotaService,
 )
 
 

@@ -4,9 +4,17 @@ import hashlib
 import unittest
 
 from agent_platform.supply_chain.admission import (
-    AdmissionDecision, ArtifactAttestation, ArtifactKind, BuildProvenance,
-    PublisherEvidence, SBOMComponent, SecurityFinding, Severity,
-    SignatureEvidence, SupplyChainAdmissionService, SupplyChainPolicy,
+    AdmissionDecision,
+    ArtifactAttestation,
+    ArtifactKind,
+    BuildProvenance,
+    PublisherEvidence,
+    SBOMComponent,
+    SecurityFinding,
+    Severity,
+    SignatureEvidence,
+    SupplyChainAdmissionService,
+    SupplyChainPolicy,
     VerificationResult,
 )
 

@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="_Connection async plumbing")
 import unittest
+
+import pytest
 
 from agent_platform.graph.extraction import (
     GraphEntityDraft,
@@ -28,6 +27,7 @@ from agent_platform.knowledge.contracts import Document
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository
 from agent_platform.knowledge.service import KnowledgeService
 
+pytestmark = pytest.mark.skipif(True, reason="_Connection async plumbing")
 
 class _Extractor:
     def __init__(self, draft):

@@ -6,7 +6,10 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from agent_platform.quotas import (
-    Budget, BudgetExceeded, InMemoryQuotaStore, QuotaReservationGroupService,
+    Budget,
+    BudgetExceeded,
+    InMemoryQuotaStore,
+    QuotaReservationGroupService,
     QuotaScope,
 )
 

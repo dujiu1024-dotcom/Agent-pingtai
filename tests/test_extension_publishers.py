@@ -6,15 +6,16 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.api.extension_publishers import create_extension_publisher_router
-from agent_platform.extensions.oci_runtime import TrustedPublisherKey
-from agent_platform.extensions.publishers import TrustedPublisherKeyRegistry
-from agent_platform.extensions.postgres import (
-    PostgresExtensionStateStore, PostgresTrustedPublisherKeyRepository,
-    _manifest_dict, _manifest_from,
-)
 from agent_platform.extensions.manifest import ExtensionManifest
+from agent_platform.extensions.oci_runtime import TrustedPublisherKey
+from agent_platform.extensions.postgres import (
+    PostgresExtensionStateStore,
+    PostgresTrustedPublisherKeyRepository,
+    _manifest_dict,
+    _manifest_from,
+)
+from agent_platform.extensions.publishers import TrustedPublisherKeyRegistry
 from agent_platform.identity.models import Principal
-
 
 _PEM = b"-----BEGIN PUBLIC KEY-----\\nMCowBQYDK2VwAyEA\\n-----END PUBLIC KEY-----"
 

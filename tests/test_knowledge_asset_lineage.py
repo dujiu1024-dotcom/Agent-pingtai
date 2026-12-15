@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import unittest
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.api.knowledge_assets import create_knowledge_asset_router
 from agent_platform.knowledge.asset_lineage import (
-    AssetKind, InMemoryKnowledgeAssetRepository, KnowledgeAsset,
-    KnowledgeLineageEdge, LineageRelation,
+    AssetKind,
+    InMemoryKnowledgeAssetRepository,
+    KnowledgeAsset,
+    KnowledgeLineageEdge,
+    LineageRelation,
 )
 from agent_platform.knowledge.contracts import KnowledgePrincipal
 

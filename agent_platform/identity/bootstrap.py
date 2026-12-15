@@ -127,14 +127,18 @@ async def bootstrap_tenant_owner(
 
 
 async def _main() -> None:
-    dsn = os.environ.get("AGENT_PLATFORM_DSN", "").strip()
+    from agent_platform.configuration.environment import load_env_files, postgres_dsn
+    # CLI 与 ASGI/worker 使用同一套 .env 发现顺序和 DSN 优先级链。
+    load_env_files()
+    dsn = postgres_dsn()
     tenant_id = os.environ.get("AGENT_PLATFORM_TENANT_ID", "").strip()
     email = os.environ.get("AGENT_PLATFORM_OWNER_EMAIL", "").strip()
     display_name = os.environ.get("AGENT_PLATFORM_OWNER_NAME", "").strip() or email
     if not dsn or not tenant_id or not email:
         raise SystemExit(
-            "Set AGENT_PLATFORM_DSN, AGENT_PLATFORM_TENANT_ID and "
-            "AGENT_PLATFORM_OWNER_EMAIL before running bootstrap."
+            "Set AGENT_PLATFORM_DSN (or DATABASE_URL/POSTGRES_*), "
+            "AGENT_PLATFORM_TENANT_ID and AGENT_PLATFORM_OWNER_EMAIL "
+            "before running bootstrap."
         )
     password = getpass.getpass("New tenant owner password (min 12 chars): ")
     confirmation = getpass.getpass("Confirm password: ")

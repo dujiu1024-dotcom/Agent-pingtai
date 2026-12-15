@@ -2,8 +2,12 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from agent_platform.security.emergency_isolation import (
-    EmergencyIsolationError, IsolationRecord, IsolationScope,
-    IsolationSnapshot, RuntimeSafetyShell, matching_isolation,
+    EmergencyIsolationError,
+    IsolationRecord,
+    IsolationScope,
+    IsolationSnapshot,
+    RuntimeSafetyShell,
+    matching_isolation,
 )
 from agent_platform.tools.gateway import ToolExecutionContext
 

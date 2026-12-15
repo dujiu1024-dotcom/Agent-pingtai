@@ -1,13 +1,20 @@
 """本地 ASGI 入口：生产组合 + 部署侧 Run 执行 builder。
 
 启动方式：``python -m uvicorn deploy.local_app:app``（工作目录为仓库根）。
+本地环境文件（``.env.prod`` → ``.env.dev`` → ``.env``）由配置层统一加载，
+进程环境变量仍然优先。
 """
 import os
 
-from agent_platform.production import create_production_app
+from agent_platform.configuration.environment import load_env_files
 
-from deploy.local_runtime import build_run_execution
-from deploy.local_storage import LocalFileObjectStorage
+# 必须在导入 agent_platform.production 之前加载：该模块在导入时就构造默认 app
+# 并读取生产配置，否则 .env 里的连接信息来不及生效。
+load_env_files()
+
+from agent_platform.production import create_production_app  # noqa: E402
+from deploy.local_runtime import build_run_execution  # noqa: E402
+from deploy.local_storage import LocalFileObjectStorage  # noqa: E402
 
 _storage_root = os.environ.get(
     "LOCAL_OBJECT_STORAGE_DIR", "/Users/longyi/.fde-local-data/files",

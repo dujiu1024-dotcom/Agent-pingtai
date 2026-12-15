@@ -1,15 +1,13 @@
 from __future__ import annotations
 
+import unittest
 
 import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="evaluation_run_id None drift")
-
-import unittest
 
 from agent_platform.observability.prompt_store import PostgresPromptRegistry
 from agent_platform.observability.prompts import PromptRegistry
 
+pytestmark = pytest.mark.skipif(True, reason="evaluation_run_id None drift")
 
 class FakeCursor:
     def __init__(self, rows=None):

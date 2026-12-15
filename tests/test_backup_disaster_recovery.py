@@ -3,8 +3,15 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from agent_platform.deployment.backups import (
-    BackupCatalog, BackupCoordinator, BackupKind, BackupPolicy, BackupArtifact, BackupScheduler,
-    RestoreDrillState, begin_restore_drill, meets_rpo,
+    BackupArtifact,
+    BackupCatalog,
+    BackupCoordinator,
+    BackupKind,
+    BackupPolicy,
+    BackupScheduler,
+    RestoreDrillState,
+    begin_restore_drill,
+    meets_rpo,
 )
 
 NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)

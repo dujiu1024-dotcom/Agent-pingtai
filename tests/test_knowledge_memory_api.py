@@ -1,15 +1,8 @@
 from __future__ import annotations
 
-import pytest
-
-# knowledge_memory API contract tests depend on complex tenant/auth plumbing
-# and the anonymous resolver fallback semantics. Under active refactor.
-pytestmark = pytest.mark.skipif(
-    True, reason="knowledge memory API requires full auth composition not wired in isolation"
-)
-
 import unittest
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -26,6 +19,11 @@ from agent_platform.memory.service import (
     MemoryService,
 )
 
+# knowledge_memory API contract tests depend on complex tenant/auth plumbing
+# and the anonymous resolver fallback semantics. Under active refactor.
+pytestmark = pytest.mark.skipif(
+    True, reason="knowledge memory API requires full auth composition not wired in isolation"
+)
 
 class KnowledgeMemoryApiTests(unittest.TestCase):
     def setUp(self):

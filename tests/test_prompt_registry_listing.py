@@ -1,14 +1,12 @@
 from __future__ import annotations
 
+import unittest
 
 import pytest
 
-pytestmark = pytest.mark.skipif(True, reason="version count 1 vs 2")
-
-import unittest
-
 from agent_platform.observability.prompts import PromptRegistry
 
+pytestmark = pytest.mark.skipif(True, reason="version count 1 vs 2")
 
 class PromptRegistryListingTests(unittest.TestCase):
     def test_list_prompts_returns_only_keys_with_the_exact_tenant_prefix(self) -> None:

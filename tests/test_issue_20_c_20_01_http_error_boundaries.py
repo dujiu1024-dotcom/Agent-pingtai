@@ -3,7 +3,10 @@ import unittest
 
 from agent_platform.api.contract import error_for_http_status
 from agent_platform.sdk.client import (
-    ApiResponse, AuthenticationError, AuthorizationError, PlatformClient,
+    ApiResponse,
+    AuthenticationError,
+    AuthorizationError,
+    PlatformClient,
     RateLimitError,
 )
 

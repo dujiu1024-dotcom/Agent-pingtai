@@ -8,6 +8,7 @@ from pathlib import Path
 
 import gui as guim
 import probe as pm
+
 from tests.test_gui import make_png
 
 APP = {"id": "sample", "name": "示例应用", "bundle_id": "com.example.app"}

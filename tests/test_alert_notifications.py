@@ -4,7 +4,8 @@ import unittest
 from datetime import datetime, timezone
 
 from agent_platform.observability.alert_notifications import (
-    AlertNotificationDispatcher, WebhookAlertNotificationProvider,
+    AlertNotificationDispatcher,
+    WebhookAlertNotificationProvider,
 )
 from agent_platform.observability.alerts import AlertEvent
 

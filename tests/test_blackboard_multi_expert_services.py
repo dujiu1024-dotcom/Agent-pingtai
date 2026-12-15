@@ -1,17 +1,15 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="KeyError task_id")
-
 import unittest
 from dataclasses import replace
+
+import pytest
 
 from agent_platform.contracts import BlackboardEntry, EntryKind, EntryStatus, Scope
 from agent_platform.workflows.blackboard_services import BlackboardMultiExpertServices
 from agent_platform.workflows.expert_registry import ExpertProfile, InMemoryExpertRegistry
 
+pytestmark = pytest.mark.skipif(True, reason="KeyError task_id")
 
 class InMemoryBlackboard:
     def __init__(self):

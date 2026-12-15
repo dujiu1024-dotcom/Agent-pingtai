@@ -119,7 +119,7 @@ def _upsert_ledger_row(section_header, new_row, item_name):
         return False, f"台账不存在：{LEDGER}"
     lines = LEDGER.read_text(encoding="utf-8").splitlines()
     # 定位分节
-    sec_idx = next((i for i, l in enumerate(lines) if l.strip() == section_header), None)
+    sec_idx = next((i for i, line in enumerate(lines) if line.strip() == section_header), None)
     if sec_idx is None:
         lines += ["", section_header, new_row]
         LEDGER.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -260,7 +260,6 @@ def _name_from_ledger(text):
 def handle(text, chat_id, sender_name="奕"):
     """资料管理员命令入口。返回要回复的文本（已脱敏）。"""
     t = (text or "").strip()
-    tl = t.lower()
 
     # —— 存凭证：存/记录/录入 + 有 key:value 字段 ——
     if re.search(r"(存|记录|录入|保存|登记|记一下|记个)", t):
@@ -369,15 +368,15 @@ def _cmd_list():
         return "台账还没建。"
     txt = LEDGER.read_text(encoding="utf-8")
     rows = []
-    for l in txt.splitlines():
-        l = l.strip()
-        if not l.startswith("|") or "---" in l:
+    for raw_line in txt.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("|") or "---" in line:
             continue
-        if re.match(r"^\|\s*(条目名|项)", l):
+        if re.match(r"^\|\s*(条目名|项)", line):
             continue
-        if re.match(r"^\|\s*(主机|平台|类型|关联客户|密钥文件|认证方式)\b", l):
+        if re.match(r"^\|\s*(主机|平台|类型|关联客户|密钥文件|认证方式)\b", line):
             continue
-        cells = [c.strip() for c in l.strip("|").split("|")]
+        cells = [c.strip() for c in line.strip("|").split("|")]
         if all(c in {"", "—", "-", "暂无"} for c in cells):
             continue
         rows.append(cells)

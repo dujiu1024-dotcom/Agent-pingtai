@@ -9,6 +9,7 @@ class BatchWorkbenchApiAcceptanceTests(unittest.TestCase):
         try:
             from fastapi import FastAPI
             from fastapi.testclient import TestClient
+
             from agent_platform.api.batch import create_batch_router
         except ImportError:
             self.skipTest("FastAPI is required for the platform API test suite")
@@ -136,6 +137,7 @@ class BatchWorkbenchApiAcceptanceTests(unittest.TestCase):
             return ForeignTenantService()
 
         from fastapi import FastAPI
+
         from agent_platform.api.batch import create_batch_router
 
         async def principal(_request):

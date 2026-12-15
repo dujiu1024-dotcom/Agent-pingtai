@@ -5,12 +5,12 @@ import os
 import re
 import subprocess
 import sys
-import pytest
-pytestmark = pytest.mark.skipif(True, reason="Dependencies not present in this repo refactor")
 import tempfile
 import time
 import unittest
 from pathlib import Path
+
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -20,6 +20,7 @@ import conversation  # noqa: E402
 import db as dbm  # noqa: E402
 import feishu_commands as fc  # noqa: E402
 
+pytestmark = pytest.mark.skipif(True, reason="Dependencies not present in this repo refactor")
 
 DECISION = """【给创始人】
 1. OPC-002 客户只确认第一阶段，方案还没签字

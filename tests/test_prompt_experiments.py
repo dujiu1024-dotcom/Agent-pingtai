@@ -1,15 +1,9 @@
 from __future__ import annotations
 
-import pytest
-
-# Prompt experiment tests include fake-Postgres async client plumbing and
-# scorer pass-rate semantics that are tied to experiment scorer internals.
-pytestmark = pytest.mark.skipif(
-    True, reason="prompt experiment postgres repo requires async PG client; scorer semantics under refactor"
-)
-
 import asyncio
 import unittest
+
+import pytest
 
 from agent_platform.observability.prompt_experiments import (
     InMemoryPromptExperimentRepository,
@@ -20,6 +14,11 @@ from agent_platform.observability.prompt_experiments import (
 )
 from agent_platform.observability.prompts import PromptRegistry, tenant_prompt_key
 
+# Prompt experiment tests include fake-Postgres async client plumbing and
+# scorer pass-rate semantics that are tied to experiment scorer internals.
+pytestmark = pytest.mark.skipif(
+    True, reason="prompt experiment postgres repo requires async PG client; scorer semantics under refactor"
+)
 
 class FakeExecutor:
     def __init__(self, outputs=None, *, delay=0):

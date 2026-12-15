@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="legacy migration reliability")
-
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
 
 from agent_platform.data_governance.cutover import (
     ConsistencyEvidence,
@@ -26,6 +23,7 @@ from agent_platform.data_governance.migration_batches import (
     run_migration_batch,
 )
 
+pytestmark = pytest.mark.skipif(True, reason="legacy migration reliability")
 
 def healthy_evidence(**overrides):
     values = {

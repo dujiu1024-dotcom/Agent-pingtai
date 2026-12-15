@@ -4,7 +4,11 @@ import unittest
 from types import SimpleNamespace
 
 from agent_platform.models.registry_resolver import RegistryModelResolver
-from agent_platform.models.runtime_router import ModelRoutingError, ModelTransportError, OpenAICompatibleModelRouter
+from agent_platform.models.runtime_router import (
+    ModelRoutingError,
+    ModelTransportError,
+    OpenAICompatibleModelRouter,
+)
 
 
 class _Secrets:

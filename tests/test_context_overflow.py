@@ -1,6 +1,14 @@
 from __future__ import annotations
+
 import unittest
-from agent_platform.quotas.context_overflow import ContextBundle, ContextOverflowError, ContextSection, OverflowStrategy, prepare_context
+
+from agent_platform.quotas.context_overflow import (
+    ContextBundle,
+    ContextOverflowError,
+    ContextSection,
+    OverflowStrategy,
+    prepare_context,
+)
 
 
 def word_counter(sections):

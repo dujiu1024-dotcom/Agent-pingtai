@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="STEP_START vs STEP_PERSISTED order")
-
 import unittest
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
+
+import pytest
 
 from agent_platform.observability.run_trace import (
     InMemoryRunTraceRepository,
@@ -20,6 +17,7 @@ from agent_platform.observability.run_trace import (
     RunTraceService,
 )
 
+pytestmark = pytest.mark.skipif(True, reason="STEP_START vs STEP_PERSISTED order")
 
 class RunTraceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):

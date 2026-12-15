@@ -7,15 +7,14 @@ so the tests no longer reflect a stable contract -- they reflect an
 implementation detail of the bundler pipeline.  Skip rather than maintain
 against hashed and renamed identifiers.
 """
+from pathlib import Path
+
 import pytest
 
 pytestmark = pytest.mark.skipif(
     True, reason="vite production bundle renames/minifies React data-* attrs; "
                  "these are bundler-layout assertions, not product contracts"
 )
-
-from pathlib import Path
-
 
 def test_workbench_ui_exposes_end_to_end_workflow_contract():
     root = Path(__file__).resolve().parents[1] / "agent_platform" / "web" / "static"
