@@ -60,7 +60,7 @@ describe('design system component rendering', () => {
 
   it('renders Table headers, rows, caption, and custom cell renderers', () => {
     const markup = renderToStaticMarkup(
-      <Table
+      <Table<{ id: string; name: string; status: string }>
         caption="Recent runs"
         density="compact"
         columns={[
@@ -68,15 +68,17 @@ describe('design system component rendering', () => {
           {
             key: 'status',
             title: 'Status',
-            render: (row: { status: string }) => <strong>{row.status}</strong>,
+            render: (row) => <strong>{row.status}</strong>,
           },
         ]}
         data={[{ id: 'run-1', name: 'Daily report', status: 'Succeeded' }]}
-        rowKey={(row: { id: string }) => row.id}
+        rowKey={(row) => row.id}
       />,
     )
 
-    expect(markup).toContain('<caption class="ui-table__caption">Recent runs</caption>')
+    expect(markup).toContain(
+      '<caption class="ui-table__caption">Recent runs</caption>',
+    )
     expect(markup).toContain('ui-table-wrap--compact')
     expect(markup).toContain('<th scope="col"')
     expect(markup).toContain('Run name')

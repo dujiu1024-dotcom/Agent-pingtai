@@ -11,10 +11,7 @@ export interface WebSocketEventBusOptions {
   reconnectBaseMs?: number
   reconnectMaxMs?: number
   maxRememberedEvents?: number
-  socketFactory?: (
-    url: string,
-    protocols?: string | string[],
-  ) => WebSocket
+  socketFactory?: (url: string, protocols?: string | string[]) => WebSocket
 }
 
 /** WebSocket transport with the same event contract and lifecycle as SSE. */

@@ -86,7 +86,6 @@ export function ModeRestrictedState({
   )
 }
 
-
 export function ForbiddenState() {
   return (
     <section className="state-panel state-panel--error" role="alert">

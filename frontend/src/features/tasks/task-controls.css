@@ -194,7 +194,7 @@
   border: 1px solid var(--border);
   border-radius: 9px;
   background: #fff;
-  box-shadow: 0 10px 28px rgba(20, 35, 60, .12);
+  box-shadow: 0 10px 28px rgba(20, 35, 60, 0.12);
 }
 .task-column-config label {
   display: flex;
@@ -243,7 +243,6 @@
   font-size: 12px;
 }
 
-
 /* Task list selection and safe bulk actions */
 .task-bulk-toolbar {
   display: flex;
@@ -263,7 +262,7 @@
 }
 .task-bulk-toolbar .task-page-btn:disabled {
   cursor: not-allowed;
-  opacity: .45;
+  opacity: 0.45;
 }
 .task-select-cell {
   width: 38px;

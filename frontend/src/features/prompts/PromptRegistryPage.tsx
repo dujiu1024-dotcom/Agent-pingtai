@@ -65,9 +65,8 @@ export function PromptRegistryPage() {
     (versions.length ? versions[versions.length - 1].version : null)
   const comparisonVersion =
     baseVersion ??
-    [...versions]
-      .reverse()
-      .find((item) => item.version !== currentVersion)?.version ??
+    [...versions].reverse().find((item) => item.version !== currentVersion)
+      ?.version ??
     null
 
   const detailQuery = useQuery({
@@ -112,18 +111,15 @@ export function PromptRegistryPage() {
         status: 'passed' | 'not_recorded'
         eval_run_id: string | null
         action: string | null
-      }>(
-        promptPath(promptId!) + '/evaluation-gate?version=' + gateVersion,
-      ),
+      }>(promptPath(promptId!) + '/evaluation-gate?version=' + gateVersion),
     enabled: Boolean(promptId && gateVersion),
   })
 
   const createDraft = useMutation({
     mutationFn: () =>
-      apiClient.post<PromptVersion>(
-        promptPath(promptId!) + '/versions',
-        { template: draftTemplate },
-      ),
+      apiClient.post<PromptVersion>(promptPath(promptId!) + '/versions', {
+        template: draftTemplate,
+      }),
     onSuccess: async (created) => {
       setDraftTemplate('')
       setDraftError(null)
@@ -170,7 +166,8 @@ export function PromptRegistryPage() {
             <p className="eyebrow">ADM-PROMPTS · #807</p>
             <h1>Prompt 与模板管理</h1>
             <p>
-              按租户隔离的 Prompt 版本目录。选择条目查看版本、差异和评测发布约束。
+              按租户隔离的 Prompt
+              版本目录。选择条目查看版本、差异和评测发布约束。
             </p>
           </div>
           <span className="prompt-count">
@@ -211,7 +208,8 @@ export function PromptRegistryPage() {
                 </div>
                 <div className="prompt-card-meta">
                   <span>
-                    变量：{item.variables.length ? item.variables.join(', ') : '无'}
+                    变量：
+                    {item.variables.length ? item.variables.join(', ') : '无'}
                   </span>
                   <span>Hash {shortHash(item.content_hash)}</span>
                 </div>
@@ -304,9 +302,7 @@ export function PromptRegistryPage() {
                   : ''}
               </span>
             </div>
-            {detailQuery.isPending && (
-              <LoadingState label="正在读取版本内容" />
-            )}
+            {detailQuery.isPending && <LoadingState label="正在读取版本内容" />}
             {detailQuery.isError && (
               <ErrorState
                 title="版本内容读取失败"
@@ -440,8 +436,8 @@ export function PromptRegistryPage() {
             )}
             {gateQuery.data?.status === 'passed' && (
               <p>
-                版本 v{gateVersion} 已有服务端通过记录（{gateQuery.data.action}），
-                评测运行：{gateQuery.data.eval_run_id}。
+                版本 v{gateVersion} 已有服务端通过记录（{gateQuery.data.action}
+                ）， 评测运行：{gateQuery.data.eval_run_id}。
               </p>
             )}
             {gateQuery.data?.status === 'not_recorded' && (
@@ -452,7 +448,8 @@ export function PromptRegistryPage() {
             )}
             {!gateVersion && <p>暂无版本可查询评测记录。</p>}
             <p>
-              本页不提供绕过 Gate 的发布操作。评测失败明细仅在 Gate 拒绝发布时由服务端返回。
+              本页不提供绕过 Gate 的发布操作。评测失败明细仅在 Gate
+              拒绝发布时由服务端返回。
             </p>
           </section>
         </div>

@@ -11,36 +11,60 @@ import {
   pageRoutes,
 } from '@/routes/route-config'
 
-const allCanonicalRoutes = [...pageRoutes, ...detailRoutes, ...globalRoutes, ...authRoutes]
+const allCanonicalRoutes = [
+  ...pageRoutes,
+  ...detailRoutes,
+  ...globalRoutes,
+  ...authRoutes,
+]
 const routeObjects = allCanonicalRoutes.map((route) => ({ path: route.path }))
 
 describe('Issue #752 system integration gate: route contract', () => {
   it('keeps page ids and canonical paths unique across all route classes', () => {
-    expect(isCanonicalRouteSetValid([...pageRoutes, ...globalRoutes, ...authRoutes])).toBe(true)
+    expect(
+      isCanonicalRouteSetValid([...pageRoutes, ...globalRoutes, ...authRoutes]),
+    ).toBe(true)
   })
 
   it('registers all cross-module journey entry points', () => {
     const paths = new Set(allCanonicalRoutes.map((route) => route.path))
     for (const path of [
-      '/workspace/overview', '/workspace/tasks', '/operations/tasks/:taskId',
-      '/operations/runs/:runId', '/workspace/collaboration',
-      '/operations/workflow-runs/:runId', '/admin/agents', '/admin/workflows',
-      '/admin/models/templates', '/workspace/quality-cost', '/operations/approvals',
-      '/operations/knowledge-bases', '/operations/documents/:documentId',
-      '/workspace/office', '/operations/conversations', '/operations/files',
+      '/workspace/overview',
+      '/workspace/tasks',
+      '/operations/tasks/:taskId',
+      '/operations/runs/:runId',
+      '/workspace/collaboration',
+      '/operations/workflow-runs/:runId',
+      '/admin/agents',
+      '/admin/workflows',
+      '/admin/models/templates',
+      '/workspace/quality-cost',
+      '/operations/approvals',
+      '/operations/knowledge-bases',
+      '/operations/documents/:documentId',
+      '/workspace/office',
+      '/operations/conversations',
+      '/operations/files',
     ]) {
       expect(paths, `missing canonical route: ${path}`).toContain(path)
     }
   })
 
   it('registers global search, notifications, audit and operations pages', () => {
-    expect(globalRoutes.map((route) => route.path)).toEqual(expect.arrayContaining([
-      '/search', '/notifications', '/admin/audit', '/admin/operations',
-    ]))
+    expect(globalRoutes.map((route) => route.path)).toEqual(
+      expect.arrayContaining([
+        '/search',
+        '/notifications',
+        '/admin/audit',
+        '/admin/ops',
+      ]),
+    )
   })
 
   it('keeps business navigation available without auth and hides identity-only navigation', () => {
-    const visible = getVisibleNavigation(false).flatMap((group) => group.items.map((item) => item.path))
+    const visible = getVisibleNavigation(false).flatMap((group) =>
+      group.items.map((item) => item.path),
+    )
     expect(visible).toContain('/workspace/overview')
     expect(visible).toContain('/workspace/tasks')
     expect(visible).toContain('/workspace/office')
@@ -50,7 +74,9 @@ describe('Issue #752 system integration gate: route contract', () => {
   })
 
   it('exposes identity navigation only in auth-enabled mode', () => {
-    const visible = getVisibleNavigation(true).flatMap((group) => group.items.map((item) => item.path))
+    const visible = getVisibleNavigation(true).flatMap((group) =>
+      group.items.map((item) => item.path),
+    )
     expect(visible).toContain('/admin/organization')
     expect(visible).toContain('/admin/access-control')
     expect(getAllRoutes(true)).toEqual(expect.arrayContaining(authRoutes))
@@ -72,6 +98,8 @@ describe('Issue #752 system integration gate: route contract', () => {
   })
 
   it('retains route ownership metadata for module accountability', () => {
-    expect(allCanonicalRoutes.every((route) => /^#\d+$/.test(route.owner))).toBe(true)
+    expect(
+      allCanonicalRoutes.every((route) => /^#\d+$/.test(route.owner)),
+    ).toBe(true)
   })
 })

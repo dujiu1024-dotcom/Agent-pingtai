@@ -129,12 +129,16 @@ const percent = (value: unknown): string => {
 
 const fixed = (value: unknown): string => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
-  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(value)
+  return new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(
+    value,
+  )
 }
 
 const metricValue = (key: string, value: unknown): string => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return '—'
-  return RATIO_METRIC.test(key) && Math.abs(value) <= 1 ? percent(value) : fixed(value)
+  return RATIO_METRIC.test(key) && Math.abs(value) <= 1
+    ? percent(value)
+    : fixed(value)
 }
 
 const describeError = (error: unknown): string => {
@@ -256,7 +260,8 @@ export function EvaluationInsightsPage() {
       }
       if (mode === 'manual') {
         const selected = variant.trim()
-        if (!selected) throw new Error('手动模式下必须填写实验报告中存在的变体名称')
+        if (!selected)
+          throw new Error('手动模式下必须填写实验报告中存在的变体名称')
         body.variant = selected
       }
       return apiClient.post<RolloutResult>(
@@ -295,12 +300,18 @@ export function EvaluationInsightsPage() {
     for (const item of candidateReport?.results ?? []) ids.add(item.case_id)
     return [...ids].map((caseId) => ({
       caseId,
-      baselineCase: baselineReport?.results?.find((item) => item.case_id === caseId),
-      candidateCase: candidateReport?.results?.find((item) => item.case_id === caseId),
+      baselineCase: baselineReport?.results?.find(
+        (item) => item.case_id === caseId,
+      ),
+      candidateCase: candidateReport?.results?.find(
+        (item) => item.case_id === caseId,
+      ),
     }))
   }, [baselineReport, candidateReport])
 
-  const canCompare = Boolean(baselineId && candidateId && baselineId !== candidateId)
+  const canCompare = Boolean(
+    baselineId && candidateId && baselineId !== candidateId,
+  )
   const scoreItems = Array.isArray(scores.data?.items) ? scores.data.items : []
 
   const submitRollout = () => {
@@ -475,7 +486,9 @@ export function EvaluationInsightsPage() {
                       {comparison.data.deltas.map((delta) => (
                         <tr
                           key={delta.metric}
-                          className={delta.regressed ? 'ei-row--regressed' : undefined}
+                          className={
+                            delta.regressed ? 'ei-row--regressed' : undefined
+                          }
                         >
                           <td>{metricLabel(delta.metric)}</td>
                           <td>{metricValue(delta.metric, delta.baseline)}</td>
@@ -500,15 +513,28 @@ export function EvaluationInsightsPage() {
                 <div>
                   <h2>并排对比（原始报告）</h2>
                   <p>
-                    指标原样来自两次评测运行；用例结果按 case_id 并排展示，不做跨运行聚合。
+                    指标原样来自两次评测运行；用例结果按 case_id
+                    并排展示，不做跨运行聚合。
                   </p>
                 </div>
               </header>
               <div className="ei-metrics">
-                <MetricTile label="基线通过率" value={percent(baselineReport?.pass_rate)} />
-                <MetricTile label="候选通过率" value={percent(candidateReport?.pass_rate)} />
-                <MetricTile label="基线平均分" value={fixed(baselineReport?.average_score)} />
-                <MetricTile label="候选平均分" value={fixed(candidateReport?.average_score)} />
+                <MetricTile
+                  label="基线通过率"
+                  value={percent(baselineReport?.pass_rate)}
+                />
+                <MetricTile
+                  label="候选通过率"
+                  value={percent(candidateReport?.pass_rate)}
+                />
+                <MetricTile
+                  label="基线平均分"
+                  value={fixed(baselineReport?.average_score)}
+                />
+                <MetricTile
+                  label="候选平均分"
+                  value={fixed(candidateReport?.average_score)}
+                />
                 <MetricTile
                   label="基线平均召回率"
                   value={percent(baselineReport?.average_recall_at_k)}
@@ -519,9 +545,11 @@ export function EvaluationInsightsPage() {
                 />
               </div>
               <p className="ei-inline-note">
-                基线门槛结果：{baseline?.gate_passed ? '通过' : '未通过'}；候选门槛结果：
+                基线门槛结果：{baseline?.gate_passed ? '通过' : '未通过'}
+                ；候选门槛结果：
                 {candidate?.gate_passed ? '通过' : '未通过'}。基线数据集：
-                {baseline?.dataset_id} v{baseline?.dataset_version ?? '—'}；候选数据集：
+                {baseline?.dataset_id} v{baseline?.dataset_version ?? '—'}
+                ；候选数据集：
                 {candidate?.dataset_id} v{candidate?.dataset_version ?? '—'}。
               </p>
               {caseRows.length === 0 ? (
@@ -592,13 +620,14 @@ export function EvaluationInsightsPage() {
               <div>
                 <h2>将评测实验灰度到 Prompt Lab</h2>
                 <p>
-                  服务端要求传入 Prompt 实验报告 ID，并按实验报告中的变体指标配置灰度比例与最小分数增益。
+                  服务端要求传入 Prompt 实验报告
+                  ID，并按实验报告中的变体指标配置灰度比例与最小分数增益。
                 </p>
               </div>
             </header>
             <p className="ei-inline-note">
-              当前后端没有“实验报告列表”接口，因此此处需填写已有实验 ID（来自 Prompt 实验报告）；评测运行 ID
-              不能替代实验 ID。
+              当前后端没有“实验报告列表”接口，因此此处需填写已有实验 ID（来自
+              Prompt 实验报告）；评测运行 ID 不能替代实验 ID。
             </p>
             <div className="ei-form">
               <label className="ei-field">
@@ -614,7 +643,9 @@ export function EvaluationInsightsPage() {
                 <select
                   value={mode}
                   onChange={(event) =>
-                    setMode(event.target.value === 'manual' ? 'manual' : 'automatic')
+                    setMode(
+                      event.target.value === 'manual' ? 'manual' : 'automatic',
+                    )
                   }
                 >
                   <option value="automatic">自动选择胜出变体</option>
@@ -676,7 +707,9 @@ export function EvaluationInsightsPage() {
               <header>
                 <div>
                   <h2>灰度发布结果</h2>
-                  <p>结果由服务端 Prompt Lab 返回，包含选中的变体与流量权重。</p>
+                  <p>
+                    结果由服务端 Prompt Lab 返回，包含选中的变体与流量权重。
+                  </p>
                 </div>
               </header>
               <dl className="ei-result">
@@ -760,14 +793,21 @@ export function EvaluationInsightsPage() {
                   <div>
                     <h2>运行摘要</h2>
                     <p>
-                      {scoreRun.model_key || '未知模型'} · {scoreRun.dataset_id} v
-                      {scoreRun.dataset_version ?? '—'} · {formatDateTime(scoreRun.created_at)}
+                      {scoreRun.model_key || '未知模型'} · {scoreRun.dataset_id}{' '}
+                      v{scoreRun.dataset_version ?? '—'} ·{' '}
+                      {formatDateTime(scoreRun.created_at)}
                     </p>
                   </div>
                 </header>
                 <div className="ei-metrics">
-                  <MetricTile label="通过率" value={percent(scoreReport?.pass_rate)} />
-                  <MetricTile label="平均分" value={fixed(scoreReport?.average_score)} />
+                  <MetricTile
+                    label="通过率"
+                    value={percent(scoreReport?.pass_rate)}
+                  />
+                  <MetricTile
+                    label="平均分"
+                    value={fixed(scoreReport?.average_score)}
+                  />
                   <MetricTile
                     label="平均召回率"
                     value={percent(scoreReport?.average_recall_at_k)}
@@ -817,7 +857,9 @@ export function EvaluationInsightsPage() {
                             <td>{fixed(item.score)}</td>
                             <td>{item.passed ? '通过' : '未通过'}</td>
                             <td>{item.missing_terms?.join('、') || '—'}</td>
-                            <td>{item.forbidden_terms_found?.join('、') || '—'}</td>
+                            <td>
+                              {item.forbidden_terms_found?.join('、') || '—'}
+                            </td>
                             <td>{percent(item.recall_at_k)}</td>
                           </tr>
                         ))}
@@ -831,7 +873,9 @@ export function EvaluationInsightsPage() {
                 <header>
                   <div>
                     <h2>人工评分</h2>
-                    <p>读取该运行的人工评分记录；录入请在评测运行详情页完成。</p>
+                    <p>
+                      读取该运行的人工评分记录；录入请在评测运行详情页完成。
+                    </p>
                   </div>
                 </header>
                 {scores.isPending && <LoadingState label="正在读取人工评分" />}
@@ -865,7 +909,11 @@ export function EvaluationInsightsPage() {
                             <td>{item.reviewer_id}</td>
                             <td>{fixed(item.score)}</td>
                             <td>{item.rationale || '—'}</td>
-                            <td>{formatDateTime(item.updated_at ?? item.created_at)}</td>
+                            <td>
+                              {formatDateTime(
+                                item.updated_at ?? item.created_at,
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -880,7 +928,8 @@ export function EvaluationInsightsPage() {
 
       <p className="ei-footnote">
         说明：多模型变体评测接口（/observability/evaluations/variants/run）尚未在平台应用中挂载，本页不提供变体运行入口。评测报告与运行列表来自
-        /observability/evaluations，对比接口按部署配置可能返回 503；此时仅展示两次运行的原始报告。
+        /observability/evaluations，对比接口按部署配置可能返回
+        503；此时仅展示两次运行的原始报告。
       </p>
     </section>
   )

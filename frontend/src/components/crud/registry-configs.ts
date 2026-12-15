@@ -67,13 +67,15 @@ export const registryConfigs: Record<string, RegistryKindConfig> = {
       {
         key: 'risk_level',
         label: '风险',
-        render: (d: Record<string, unknown>) =>
-          String(d.risk_level ?? '—'),
+        render: (d: Record<string, unknown>) => String(d.risk_level ?? '—'),
       },
       {
         key: 'used_by',
         label: '被谁用',
-        render: (_d: Record<string, unknown>, extra?: Record<string, unknown>) => {
+        render: (
+          _d: Record<string, unknown>,
+          extra?: Record<string, unknown>,
+        ) => {
           // 优先用 RegistryCatalogPage 注入的 agent 中文名
           const names = (extra?.used_by_names as string[]) ?? []
           if (names.length > 0) return names.join('、')
@@ -107,13 +109,15 @@ export const registryConfigs: Record<string, RegistryKindConfig> = {
       {
         key: 'mode',
         label: '模式',
-        render: (d: Record<string, unknown>) =>
-          String(d.mode ?? '—'),
+        render: (d: Record<string, unknown>) => String(d.mode ?? '—'),
       },
       {
         key: 'tool_ids',
         label: '打包的工具',
-        render: (_d: Record<string, unknown>, extra?: Record<string, unknown>) => {
+        render: (
+          _d: Record<string, unknown>,
+          extra?: Record<string, unknown>,
+        ) => {
           // 优先用 RegistryCatalogPage 注入的 tool 中文名
           const names = (extra?.tool_names as string[]) ?? []
           if (names.length > 0) return names.join('、')
@@ -123,7 +127,10 @@ export const registryConfigs: Record<string, RegistryKindConfig> = {
       {
         key: 'used_by',
         label: '被谁绑',
-        render: (_d: Record<string, unknown>, extra?: Record<string, unknown>) => {
+        render: (
+          _d: Record<string, unknown>,
+          extra?: Record<string, unknown>,
+        ) => {
           const raw = (extra?.used_by as string[]) ?? []
           if (raw.length === 0) return '—'
           return raw.join(', ')

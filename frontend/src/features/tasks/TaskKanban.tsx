@@ -19,7 +19,9 @@ function parseList(value: string | null): string[] {
   if (!value) return []
   try {
     const parsed: unknown = JSON.parse(value)
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === 'string') : []
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === 'string')
+      : []
   } catch {
     return []
   }
@@ -32,13 +34,17 @@ export function TaskKanban<T extends KanbanTask>({
   statusLabel,
 }: Props<T>) {
   const [searchParams, setSearchParams] = useSearchParams()
-  const [scrollPositions, setScrollPositions] = useState<Record<string, number>>({})
+  const [scrollPositions, setScrollPositions] = useState<
+    Record<string, number>
+  >({})
   const configuredColumns = parseList(searchParams.get('kanban_columns'))
   const hiddenColumns = new Set(parseList(searchParams.get('kanban_hidden')))
   const savedOrder = parseList(searchParams.get('kanban_order'))
   const columns = useMemo(() => {
     const available = statuses.filter((status) => !hiddenColumns.has(status))
-    const preferred = configuredColumns.filter((status) => available.includes(status))
+    const preferred = configuredColumns.filter((status) =>
+      available.includes(status),
+    )
     const remaining = available.filter((status) => !preferred.includes(status))
     return [...preferred, ...remaining]
   }, [statuses, searchParams])
@@ -47,7 +53,8 @@ export function TaskKanban<T extends KanbanTask>({
     return [...tasks].sort((a, b) => {
       const aRank = rank.get(a.task_id)
       const bRank = rank.get(b.task_id)
-      if (aRank == null && bRank == null) return a.task_id.localeCompare(b.task_id)
+      if (aRank == null && bRank == null)
+        return a.task_id.localeCompare(b.task_id)
       if (aRank == null) return 1
       if (bRank == null) return -1
       return aRank - bRank
@@ -73,7 +80,12 @@ export function TaskKanban<T extends KanbanTask>({
   }
 
   const reorderTasks = (status: string, sourceId: string, targetId: string) => {
-    const nextOrder = reorderKanbanTaskIds(orderedTasks, status, sourceId, targetId)
+    const nextOrder = reorderKanbanTaskIds(
+      orderedTasks,
+      status,
+      sourceId,
+      targetId,
+    )
     if (nextOrder) updateParam('kanban_order', nextOrder)
   }
 
@@ -87,7 +99,9 @@ export function TaskKanban<T extends KanbanTask>({
   return (
     <section className="task-kanban-shell" aria-label="任务看板">
       <details className="task-kanban-config">
-        <summary>看板列配置（{columns.length}/{statuses.length}）</summary>
+        <summary>
+          看板列配置（{columns.length}/{statuses.length}）
+        </summary>
         <div role="group" aria-label="显示的看板状态列">
           {statuses.map((status) => (
             <label key={status}>
@@ -99,20 +113,29 @@ export function TaskKanban<T extends KanbanTask>({
               {statusLabel(status)}
             </label>
           ))}
-          <button type="button" onClick={() => {
-            const next = new URLSearchParams(searchParams)
-            next.delete('kanban_hidden')
-            next.delete('kanban_columns')
-            setSearchParams(next, { replace: true })
-          }}>恢复默认列</button>
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams)
+              next.delete('kanban_hidden')
+              next.delete('kanban_columns')
+              setSearchParams(next, { replace: true })
+            }}
+          >
+            恢复默认列
+          </button>
         </div>
       </details>
       <div className="task-kanban">
         {columns.map((status) => {
           const items = orderedTasks.filter((task) => task.status === status)
           const scrollTop = scrollPositions[status] ?? 0
-          const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - WINDOW_OVERSCAN)
-          const visibleCount = Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + WINDOW_OVERSCAN * 2
+          const start = Math.max(
+            0,
+            Math.floor(scrollTop / ROW_HEIGHT) - WINDOW_OVERSCAN,
+          )
+          const visibleCount =
+            Math.ceil(VIEWPORT_HEIGHT / ROW_HEIGHT) + WINDOW_OVERSCAN * 2
           const end = Math.min(items.length, start + visibleCount)
           const visibleItems = items.slice(start, end)
           const topSpace = start * ROW_HEIGHT
@@ -126,7 +149,8 @@ export function TaskKanban<T extends KanbanTask>({
                 event.preventDefault()
                 const source = event.dataTransfer.getData('text/task-status')
                 const target = event.dataTransfer.getData('text/task-column')
-                if (source && target === 'column') reorderColumns(source, status)
+                if (source && target === 'column')
+                  reorderColumns(source, status)
               }}
             >
               <header
@@ -140,22 +164,31 @@ export function TaskKanban<T extends KanbanTask>({
               >
                 <strong>{statusLabel(status)}</strong>
                 <span>{items.length}</span>
-                <span className="task-kanban-drag-hint" aria-hidden="true">⠿</span>
+                <span className="task-kanban-drag-hint" aria-hidden="true">
+                  ⠿
+                </span>
               </header>
               <div
                 className="task-kanban-viewport"
                 style={{ height: VIEWPORT_HEIGHT }}
-                onScroll={(event) => setScrollPositions((current) => ({
-                  ...current,
-                  [status]: event.currentTarget.scrollTop,
-                }))}
+                onScroll={(event) =>
+                  setScrollPositions((current) => ({
+                    ...current,
+                    [status]: event.currentTarget.scrollTop,
+                  }))
+                }
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={(event) => {
                   event.preventDefault()
                   const sourceId = event.dataTransfer.getData('text/task-card')
-                  const sourceStatus = event.dataTransfer.getData('text/task-card-status')
-                  const targetId = event.dataTransfer.getData('text/task-card-target')
-                  if (sourceId && sourceStatus === status && targetId) reorderTasks(status, sourceId, targetId)
+                  const sourceStatus = event.dataTransfer.getData(
+                    'text/task-card-status',
+                  )
+                  const targetId = event.dataTransfer.getData(
+                    'text/task-card-target',
+                  )
+                  if (sourceId && sourceStatus === status && targetId)
+                    reorderTasks(status, sourceId, targetId)
                 }}
               >
                 <div style={{ height: topSpace }} aria-hidden="true" />
@@ -166,25 +199,37 @@ export function TaskKanban<T extends KanbanTask>({
                     draggable
                     onDragStart={(event) => {
                       event.dataTransfer.setData('text/task-card', task.task_id)
-                      event.dataTransfer.setData('text/task-card-status', status)
+                      event.dataTransfer.setData(
+                        'text/task-card-status',
+                        status,
+                      )
                       event.dataTransfer.effectAllowed = 'move'
                     }}
                     onDragOver={(event) => {
                       event.preventDefault()
-                      event.dataTransfer.setData('text/task-card-target', task.task_id)
+                      event.dataTransfer.setData(
+                        'text/task-card-target',
+                        task.task_id,
+                      )
                     }}
                     onDrop={(event) => {
                       event.preventDefault()
-                      const sourceId = event.dataTransfer.getData('text/task-card')
-                      const sourceStatus = event.dataTransfer.getData('text/task-card-status')
-                      if (sourceId && sourceStatus === status) reorderTasks(status, sourceId, task.task_id)
+                      const sourceId =
+                        event.dataTransfer.getData('text/task-card')
+                      const sourceStatus = event.dataTransfer.getData(
+                        'text/task-card-status',
+                      )
+                      if (sourceId && sourceStatus === status)
+                        reorderTasks(status, sourceId, task.task_id)
                     }}
                   >
                     {renderCard(task)}
                   </div>
                 ))}
                 <div style={{ height: bottomSpace }} aria-hidden="true" />
-                {!items.length && <p className="task-kanban-empty">此状态暂无任务</p>}
+                {!items.length && (
+                  <p className="task-kanban-empty">此状态暂无任务</p>
+                )}
               </div>
             </section>
           )

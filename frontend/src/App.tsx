@@ -28,9 +28,7 @@ import {
 import { NotificationsPage } from '@/components/NotificationsPage'
 import { OrganizationAccessPage } from '@/components/OrganizationAccessPage'
 import { PromptRegistryPage } from '@/features/admin/PromptRegistryPage'
-import { Dashboard } from '@/features/dashboard/Dashboard'
 import { OperationsDashboard } from '@/components'
-import { HomeWorkspace } from '@/features/home/HomeWorkspace'
 import { AuthProvider } from '@/providers/AuthProvider'
 import { OfficeWorkspace } from '@/components/OfficeWorkspace'
 import { CostQualityCenter } from '@/features/quality-cost/CostQualityCenter'
@@ -38,13 +36,16 @@ import { SystemOpsPage } from '@/features/admin/SystemOpsPage'
 import { AuditCenterPage } from '@/features/audit/AuditCenterPage'
 import { MemoryGovernancePage } from '@/features/memories/MemoryGovernancePage'
 import { CrudListPage } from '@/components/crud/CrudListPage'
-import { schedulerJobConfig, subscriptionConfig } from '@/components/crud/resource-configs'
+import {
+  schedulerJobConfig,
+  subscriptionConfig,
+} from '@/components/crud/resource-configs'
 import { AgentRuntimeList } from '@/features/agents/AgentRuntimePage'
 import { KnowledgeWorkbench } from '@/features/knowledge/KnowledgeWorkbench'
 import { SessionFileWorkbench } from '@/features/sessions/SessionFileWorkbench'
 import { EvaluationWorkspace } from '@/features/evaluation/EvaluationWorkspace'
+import { ApprovalCenterPage } from '@/features/approvals/ApprovalCenterPage'
 import { ApprovalDetailPage } from '@/features/approvals/ApprovalDetailPage'
-import { GenericListPage } from '@/components/GenericListPage'
 import { ToolsRegistryPage } from '@/features/tools/ToolsRegistryPage'
 import { SkillsPage } from '@/features/admin/SkillsPage'
 import { ToolSkillResourcePage } from '@/features/resources/ToolSkillResourcePage'
@@ -66,7 +67,6 @@ import {
   globalRoutes,
   pageRoutes,
   navigationSections,
-  getRouteBreadcrumbs,
   getAuthEntryRedirect,
   findNavigationSection,
 } from '@/routes/route-config'
@@ -158,12 +158,12 @@ function PlatformRouter({ config }: { config: BootstrapConfig }) {
                   ) : route.path === '/404' ? (
                     <NotFoundState />
                   ) : (
-                  <RouteGuard
-                    route={route}
-                    authEnabled={config.auth.enabled}
-                    capabilities={config.capabilities}
-                    version={config.version}
-                  />
+                    <RouteGuard
+                      route={route}
+                      authEnabled={config.auth.enabled}
+                      capabilities={config.capabilities}
+                      version={config.version}
+                    />
                   )
                 }
               />
@@ -174,7 +174,10 @@ function PlatformRouter({ config }: { config: BootstrapConfig }) {
                 path={route.path}
                 element={
                   getAuthEntryRedirect(config.auth.enabled) ? (
-                    <Navigate to={getAuthEntryRedirect(config.auth.enabled)!} replace />
+                    <Navigate
+                      to={getAuthEntryRedirect(config.auth.enabled)!}
+                      replace
+                    />
                   ) : (
                     <AuthEntryPage route={route} />
                   )
@@ -194,7 +197,6 @@ function AppShell({ config }: { config: BootstrapConfig }) {
   const toggleSidebar = useUiStore((state) => state.toggleSidebar)
   const navigate = useNavigate()
   const location = useLocation()
-  const breadcrumbs = getRouteBreadcrumbs(location.pathname)
   const [toast, setToast] = useState('')
   useEffect(() => {
     const onShortcut = (event: KeyboardEvent) => {
@@ -269,15 +271,24 @@ function AppShell({ config }: { config: BootstrapConfig }) {
       (!page.authOnly || config.auth.enabled) &&
       (!page.capability || config.capabilities.includes(page.capability)),
   )
-  const siblingPages = subNav.filter(
-    (page) => page.path !== location.pathname,
-  )
+  const siblingPages = subNav.filter((page) => page.path !== location.pathname)
 
   return (
-    <div className={collapsed ? 'app-shell nav-collapsed' : 'app-shell'} data-v={location.pathname.startsWith('/workspace/office') ? 'office' : 'home'}>
+    <div
+      className={collapsed ? 'app-shell nav-collapsed' : 'app-shell'}
+      data-v={
+        location.pathname.startsWith('/workspace/office') ? 'office' : 'home'
+      }
+    >
       <aside className="sidebar" aria-label="主导航">
-        <Link className="brand" to="/workspace/overview" aria-label="Agent 平台工作台">
-          <span className="brand-mark" aria-hidden="true">A</span>
+        <Link
+          className="brand"
+          to="/workspace/overview"
+          aria-label="Agent 平台工作台"
+        >
+          <span className="brand-mark" aria-hidden="true">
+            A
+          </span>
           {!collapsed && <span>Agent 平台</span>}
         </Link>
         <nav className="prototype-navigation" aria-label="全局导航">
@@ -324,7 +335,9 @@ function AppShell({ config }: { config: BootstrapConfig }) {
             aria-expanded={!collapsed}
             onClick={() => {
               toggleSidebar()
-              showToast(collapsed ? '已展开侧边栏（演示）' : '已收起侧边栏（演示）')
+              showToast(
+                collapsed ? '已展开侧边栏（演示）' : '已收起侧边栏（演示）',
+              )
             }}
           >
             <i aria-hidden="true">{collapsed ? '»' : '«'}</i>
@@ -343,7 +356,9 @@ function AppShell({ config }: { config: BootstrapConfig }) {
               navigate('/search')
             }}
           >
-            <span className="top-search-icon" aria-hidden="true">⌕</span>
+            <span className="top-search-icon" aria-hidden="true">
+              ⌕
+            </span>
             <input
               aria-label="搜索 Agent、任务、文档"
               placeholder="搜索 Agent、任务、文档…"
@@ -354,20 +369,37 @@ function AppShell({ config }: { config: BootstrapConfig }) {
             <kbd>Ctrl + K</kbd>
           </form>
           <div className="top-actions">
-            <Link className="top-icon-button notification-button" to="/notifications" aria-label="通知">
+            <Link
+              className="top-icon-button notification-button"
+              to="/notifications"
+              aria-label="通知"
+            >
               <span aria-hidden="true">🔔</span>
               <i aria-hidden="true" />
             </Link>
-            <button className="top-icon-button" type="button" aria-label="主题" onClick={() => showToast('主题切换待接入')}>
+            <button
+              className="top-icon-button"
+              type="button"
+              aria-label="主题"
+              onClick={() => showToast('主题切换待接入')}
+            >
               ☼
             </button>
-            <button className="user-avatar" type="button" aria-label="用户账户" onClick={() => showToast('用户菜单待接入')}>
+            <button
+              className="user-avatar"
+              type="button"
+              aria-label="用户账户"
+              onClick={() => showToast('用户菜单待接入')}
+            >
               A
             </button>
           </div>
         </header>
         {siblingPages.length > 0 && (
-          <nav className="section-tabs" aria-label={`${activeSection?.label ?? ''}`}>
+          <nav
+            className="section-tabs"
+            aria-label={`${activeSection?.label ?? ''}`}
+          >
             {subNav.map((page) => (
               <NavLink
                 key={page.path}
@@ -384,7 +416,11 @@ function AppShell({ config }: { config: BootstrapConfig }) {
         )}
         <Outlet />
       </main>
-      <div className={toast ? 'prototype-toast visible' : 'prototype-toast'} role="status" aria-live="polite">
+      <div
+        className={toast ? 'prototype-toast visible' : 'prototype-toast'}
+        role="status"
+        aria-live="polite"
+      >
         {toast}
       </div>
     </div>
@@ -402,7 +438,11 @@ function RouteGuard({
   capabilities: string[]
   version: string
 }) {
-  const routeParams = useParams<{ runId?: string; sessionId?: string; conversationId?: string }>()
+  const routeParams = useParams<{
+    runId?: string
+    sessionId?: string
+    conversationId?: string
+  }>()
   const runId = routeParams.runId ?? ''
   if (route.authOnly && !authEnabled) {
     return (
@@ -419,52 +459,93 @@ function RouteGuard({
         description="服务端 bootstrap 未声明此 capability；前端不自行开启功能。"
       />
     )
-  if (route.path === '/admin/prompts' || route.path === '/admin/prompts/:promptId') {
+  if (
+    route.path === '/admin/prompts' ||
+    route.path === '/admin/prompts/:promptId'
+  ) {
     return (
       <PromptRegistryPage
         evaluationGateEnabled={capabilities.includes('prompt_evaluation_gate')}
       />
     )
   }
-  if (route.path === '/admin/access-control') return <Navigate to="/admin/rbac" replace />
-  if (route.path === '/admin/organization') return <OrganizationAccessPage page="organization" />
-  if (route.path === '/admin/rbac') return <OrganizationAccessPage page="rbac" />
-  if (route.path === '/admin/settings') return <SystemSettingsPage config={{ auth: { enabled: authEnabled }, version, capabilities }} />
+  if (route.path === '/admin/access-control')
+    return <Navigate to="/admin/rbac" replace />
+  if (route.path === '/admin/organization')
+    return <OrganizationAccessPage page="organization" />
+  if (route.path === '/admin/rbac')
+    return <OrganizationAccessPage page="rbac" />
+  if (route.path === '/admin/settings')
+    return (
+      <SystemSettingsPage
+        config={{ auth: { enabled: authEnabled }, version, capabilities }}
+      />
+    )
   if (route.path === '/operations/dashboard') return <OperationsDashboard />
   if (route.path === '/workspace/overview') return <OperationsDashboard />
   if (route.path === '/workspace/office') return <OfficeWorkspace />
-  if (route.path === '/search')
-    return (
-      <GlobalSearch authEnabled={authEnabled} capabilities={capabilities} />
-    )
+  if (route.path === '/search') return <GlobalSearch />
   if (route.path === '/notifications') return <NotificationsPage />
   if (route.path === '/workspace/tasks') return <TaskCommandCenter />
   if (route.path === '/operations/tasks/timeline') return <TaskRunTimeline />
   const collaborationPage = resolveCollaborationPage(route.path, runId)
   if (collaborationPage) return collaborationPage
   if (route.path === '/operations/agents') return <AgentRuntimeList />
-  if (route.path === '/operations/agents/:agentId') return <AgentDefinitionPage />
+  if (route.path === '/operations/agents/:agentId')
+    return <AgentDefinitionPage />
   if (route.path === '/workspace/quality-cost') return <CostQualityCenter />
   if (route.path === '/admin/audit') return <AuditCenterPage />
   if (route.path === '/admin/ops') return <SystemOpsPage />
-  if (route.path === '/operations/knowledge-bases' || route.path === '/operations/knowledge-bases/:collectionId' || route.path === '/operations/documents/:documentId') return <KnowledgeWorkbench />
-  if (route.path === '/operations/approvals') return <GenericListPage title="审批中心" description="查看服务端返回且当前身份有权访问的审批请求。" apiPath="/platform/v1/approvals" refetchInterval={15000} />
-  if (route.path === '/operations/approvals/:approvalId') return <ApprovalDetailPage />
+  if (
+    route.path === '/operations/knowledge-bases' ||
+    route.path === '/operations/knowledge-bases/:collectionId' ||
+    route.path === '/operations/documents/:documentId'
+  )
+    return <KnowledgeWorkbench />
+  if (route.path === '/operations/approvals') return <ApprovalCenterPage />
+  if (route.path === '/operations/approvals/:approvalId')
+    return <ApprovalDetailPage />
   const sessionPage = resolveSessionWorkbenchPage(route.path, authEnabled)
   if (sessionPage) return sessionPage
-  if (route.path === '/operations/files' || route.path === '/operations/files/:fileId') return <SessionFileWorkbench view="files" authEnabled={authEnabled} />
-  if (['/operations/evaluation/datasets', '/operations/evaluation/datasets/:datasetId', '/operations/evaluation/runs', '/operations/evaluation/runs/:evaluationRunId'].includes(route.path)) return <EvaluationWorkspace />
+  if (
+    route.path === '/operations/files' ||
+    route.path === '/operations/files/:fileId'
+  )
+    return <SessionFileWorkbench view="files" authEnabled={authEnabled} />
+  if (
+    [
+      '/operations/evaluation/datasets',
+      '/operations/evaluation/datasets/:datasetId',
+      '/operations/evaluation/runs',
+      '/operations/evaluation/runs/:evaluationRunId',
+    ].includes(route.path)
+  )
+    return <EvaluationWorkspace />
   if (route.path === '/admin/skills') return <SkillsPage />
-  if (route.path === '/admin/skills/:skillId') return <ToolSkillResourcePage kind="skill" />
+  if (route.path === '/admin/skills/:skillId')
+    return <ToolSkillResourcePage kind="skill" />
   if (route.path === '/operations/tasks/:taskId') return <TaskDetailPage />
   if (route.path === '/operations/runs/:runId') return <RunTracePage />
   const adminPage = resolveAdminPage(route.path, authEnabled)
   if (adminPage) return adminPage
-  if (route.path === '/admin/scheduler/jobs' || route.path === '/admin/scheduler/jobs/:jobId') return <CrudListPage config={schedulerJobConfig} />
-  if (route.path === '/admin/scheduler/subscriptions' || route.path === '/admin/scheduler/subscriptions/:subscriptionId') return <CrudListPage config={subscriptionConfig} />
-  if (route.path === '/operations/memories' || route.path === '/operations/memories/:memoryId') return <MemoryGovernancePage />
+  if (
+    route.path === '/admin/scheduler/jobs' ||
+    route.path === '/admin/scheduler/jobs/:jobId'
+  )
+    return <CrudListPage config={schedulerJobConfig} />
+  if (
+    route.path === '/admin/scheduler/subscriptions' ||
+    route.path === '/admin/scheduler/subscriptions/:subscriptionId'
+  )
+    return <CrudListPage config={subscriptionConfig} />
+  if (
+    route.path === '/operations/memories' ||
+    route.path === '/operations/memories/:memoryId'
+  )
+    return <MemoryGovernancePage />
   if (route.path === '/admin/tools') return <ToolsRegistryPage />
-  if (route.path === '/admin/tools/:toolId') return <ToolSkillResourcePage kind="tool" />
+  if (route.path === '/admin/tools/:toolId')
+    return <ToolSkillResourcePage kind="tool" />
   return (
     <section className="page-content">
       <div className="page-heading">
@@ -483,9 +564,14 @@ function RouteGuard({
 }
 
 /** Resolve the collaboration workspace and its run-scoped deep link. */
-export function resolveCollaborationPage(routePath: string, runId = ''): ReactElement | null {
-  if (routePath === '/workspace/collaboration') return <AgentCollaborationCenter />
-  if (routePath === '/operations/workflow-runs/:runId') return <AgentCollaborationCenter initialRunId={runId} />
+export function resolveCollaborationPage(
+  routePath: string,
+  runId = '',
+): ReactElement | null {
+  if (routePath === '/workspace/collaboration')
+    return <AgentCollaborationCenter />
+  if (routePath === '/operations/workflow-runs/:runId')
+    return <AgentCollaborationCenter initialRunId={runId} />
   return null
 }
 
@@ -526,13 +612,21 @@ export default function App() {
   return <BootstrapGate />
 }
 
-
 /** Resolve both historical Session URLs to the single SessionFileWorkbench implementation. */
-export function resolveSessionWorkbenchPage(routePath: string, authEnabled = true): ReactElement | null {
-  if (routePath === '/operations/sessions' || routePath === '/operations/conversations') {
+export function resolveSessionWorkbenchPage(
+  routePath: string,
+  authEnabled = true,
+): ReactElement | null {
+  if (
+    routePath === '/operations/sessions' ||
+    routePath === '/operations/conversations'
+  ) {
     return <SessionFileWorkbench view="sessions" authEnabled={authEnabled} />
   }
-  if (routePath === '/operations/sessions/:sessionId' || routePath === '/operations/conversations/:conversationId') {
+  if (
+    routePath === '/operations/sessions/:sessionId' ||
+    routePath === '/operations/conversations/:conversationId'
+  ) {
     return <SessionFileWorkbench view="sessions" authEnabled={authEnabled} />
   }
   return null

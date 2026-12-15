@@ -59,10 +59,14 @@ test.describe('Issue #14 live model, Gateway and object-storage journey', () => 
     await expect(page).toHaveURL(new RegExp(`/admin/agents/${agentId}$`))
     await page.getByLabel('名称').fill(`${runTag} model gateway acceptance`)
     await page.getByLabel('默认模型模板引用').fill(modelTemplateId)
-    await page.getByLabel('描述').fill('Issue #14 live model/Gateway browser acceptance')
-    await page.getByLabel('指令（Instructions）').fill(
-      'Answer the user request briefly. Include the marker LIVE_MODEL_GATEWAY_OK in the response.',
-    )
+    await page
+      .getByLabel('描述')
+      .fill('Issue #14 live model/Gateway browser acceptance')
+    await page
+      .getByLabel('指令（Instructions）')
+      .fill(
+        'Answer the user request briefly. Include the marker LIVE_MODEL_GATEWAY_OK in the response.',
+      )
     await page.getByRole('button', { name: '保存并发布' }).click()
     await expect(page.getByText(/当前生效版本 v\d+/)).toBeVisible({
       timeout: 30_000,
@@ -88,9 +92,13 @@ test.describe('Issue #14 live model, Gateway and object-storage journey', () => 
     expect(task.task_id).toBeTruthy()
 
     await page.goto('/workspace/tasks')
-    await expect(page.getByRole('heading', { name: '任务指挥中心' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: '任务指挥中心' }),
+    ).toBeVisible()
     await page.getByLabel('搜索任务').fill(task.task_id)
-    await expect(page.getByRole('link', { name: new RegExp(task.task_id) })).toBeVisible({
+    await expect(
+      page.getByRole('link', { name: new RegExp(task.task_id) }),
+    ).toBeVisible({
       timeout: 30_000,
     })
     await page.goto(`/operations/tasks/${encodeURIComponent(task.task_id)}`)
@@ -113,22 +121,30 @@ test.describe('Issue #14 live model, Gateway and object-storage journey', () => 
 
     // Exercise the real object-storage upload path via the browser UI.
     await page.goto('/operations/knowledge-bases')
-    await expect(page.getByRole('heading', { name: '知识库管理' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: '知识库管理' }),
+    ).toBeVisible()
     const uploadResponse = page.waitForResponse(
       (response) =>
-        response.url().includes('/api/platform/v1/knowledge/documents/upload') &&
+        response
+          .url()
+          .includes('/api/platform/v1/knowledge/documents/upload') &&
         response.request().method() === 'POST',
       { timeout: 120_000 },
     )
     await page.locator('#knowledge-upload-file').setInputFiles({
       name: `${runTag}.md`,
       mimeType: 'text/markdown',
-      buffer: Buffer.from(`# ${runTag}\n\nObject storage live upload acceptance.\n`),
+      buffer: Buffer.from(
+        `# ${runTag}\n\nObject storage live upload acceptance.\n`,
+      ),
     })
     await page.getByRole('button', { name: '上传并建立索引' }).click()
     const uploaded = await uploadResponse
     expect(uploaded.ok(), await uploaded.text()).toBeTruthy()
-    await expect(page.getByText('文档解析、切片与索引处理已完成。')).toBeVisible({
+    await expect(
+      page.getByText('文档解析、切片与索引处理已完成。'),
+    ).toBeVisible({
       timeout: 120_000,
     })
     await expect(page.getByText(`${runTag}`, { exact: false })).toBeVisible()

@@ -88,7 +88,7 @@ const REASON_LABELS: Record<string, string> = {
 }
 
 const reasonLabel = (value: string | null) =>
-  value ? REASON_LABELS[value] ?? value : '—'
+  value ? (REASON_LABELS[value] ?? value) : '—'
 
 const errorText = (error: unknown) => {
   if (error instanceof ApiError && error.status === 403)
@@ -133,7 +133,11 @@ export function RagPlaygroundPage() {
       min_score: number
       embedding_model: string
       rerank: boolean
-    }) => apiClient.post<RagQueryResponse>('/platform/v1/rag-playground/query', payload),
+    }) =>
+      apiClient.post<RagQueryResponse>(
+        '/platform/v1/rag-playground/query',
+        payload,
+      ),
     onSuccess: () => setQueryError(''),
     onError: (error) => setQueryError(errorText(error)),
   })
@@ -145,7 +149,11 @@ export function RagPlaygroundPage() {
       min_score: number
       embedding_model: string
       rerank: boolean
-    }) => apiClient.post<RagEvaluationReport>('/platform/v1/rag-playground/evaluate', payload),
+    }) =>
+      apiClient.post<RagEvaluationReport>(
+        '/platform/v1/rag-playground/evaluate',
+        payload,
+      ),
     onSuccess: () => setEvaluateError(''),
     onError: (error) => setEvaluateError(errorText(error)),
   })
@@ -204,8 +212,14 @@ export function RagPlaygroundPage() {
       setEvaluateError('评测数据集不是合法的 JSON，请检查括号、引号与逗号。')
       return
     }
-    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      setEvaluateError('评测数据集必须是 JSON 对象（包含 dataset_id、version、description、documents、cases）。')
+    if (
+      parsed === null ||
+      typeof parsed !== 'object' ||
+      Array.isArray(parsed)
+    ) {
+      setEvaluateError(
+        '评测数据集必须是 JSON 对象（包含 dataset_id、version、description、documents、cases）。',
+      )
       return
     }
     evaluateMutation.mutate({
@@ -235,7 +249,9 @@ export function RagPlaygroundPage() {
         <div>
           <p className="eyebrow">智能体运营 / RAG 实验台</p>
           <h1>RAG 实验台</h1>
-          <p>使用指定向量模型检索知识库并生成带引用的答案，或对评测集计算检索指标。</p>
+          <p>
+            使用指定向量模型检索知识库并生成带引用的答案，或对评测集计算检索指标。
+          </p>
         </div>
       </div>
 
@@ -349,7 +365,9 @@ export function RagPlaygroundPage() {
                 </div>
               </form>
 
-              {queryMutation.isPending && <LoadingState label="正在检索并生成答案" />}
+              {queryMutation.isPending && (
+                <LoadingState label="正在检索并生成答案" />
+              )}
 
               {result && (
                 <section className="rag-result">
@@ -358,7 +376,8 @@ export function RagPlaygroundPage() {
                       <h2>答案</h2>
                       <p>
                         {result.embedding_model} · Top {result.top_k} · 最低分{' '}
-                        {result.min_score} · {result.rerank ? '已重排序' : '未重排序'}
+                        {result.min_score} ·{' '}
+                        {result.rerank ? '已重排序' : '未重排序'}
                       </p>
                     </div>
                     <span
@@ -400,8 +419,10 @@ export function RagPlaygroundPage() {
                               </div>
                               <p className="rag-hit-meta">
                                 文档 {hit.document_id} · 分块 {hit.chunk_id}
-                                {hit.page_number !== null && ` · 第 ${hit.page_number} 页`}
-                                {hit.citation_id && ` · 引用 ${hit.citation_id}`}
+                                {hit.page_number !== null &&
+                                  ` · 第 ${hit.page_number} 页`}
+                                {hit.citation_id &&
+                                  ` · 引用 ${hit.citation_id}`}
                               </p>
                               <p className="rag-hit-text">{visible}</p>
                               {isLong && (
@@ -471,8 +492,9 @@ export function RagPlaygroundPage() {
                   />
                 </label>
                 <p className="rag-hint">
-                  数据集必须是对象，字段固定为 dataset_id、version、description、documents、cases；
-                  最多 100 个用例、1000 篇文档。评分基于文档级检索结果与参考答案词覆盖。
+                  数据集必须是对象，字段固定为
+                  dataset_id、version、description、documents、cases； 最多 100
+                  个用例、1000 篇文档。评分基于文档级检索结果与参考答案词覆盖。
                 </p>
                 {evaluateError && (
                   <p className="rag-error" role="alert">
@@ -490,7 +512,9 @@ export function RagPlaygroundPage() {
                 </div>
               </form>
 
-              {evaluateMutation.isPending && <LoadingState label="正在运行批量评测" />}
+              {evaluateMutation.isPending && (
+                <LoadingState label="正在运行批量评测" />
+              )}
 
               {report && (
                 <section className="rag-report">

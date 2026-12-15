@@ -39,37 +39,42 @@ export function AuthProvider({
   const [error, setError] = useState<string | null>(null)
   const queryClient = useQueryClient()
 
-  const refresh = useCallback(async (sessionExpiresAt?: string) => {
-    if (!enabled) {
-      setStatus('anonymous')
-      setSession(null)
-      sessionRef.current = null
-      return
-    }
-    if (!sessionRef.current) setStatus('loading')
-    setError(null)
-    try {
-      const previousSession = sessionRef.current
-      const result = await fetchSession()
-      const nextSession = result
-        ? {
-            ...result,
-            expires_at:
-              result.expires_at ?? sessionExpiresAt ?? sessionRef.current?.expires_at,
-          }
-        : null
-      setSession(nextSession)
-      sessionRef.current = nextSession
-      setStatus(nextSession ? 'authenticated' : 'anonymous')
-      if (!result || (!previousSession && nextSession)) {
-        queryClient.clear()
-        apiClient.clearEtagCache()
+  const refresh = useCallback(
+    async (sessionExpiresAt?: string) => {
+      if (!enabled) {
+        setStatus('anonymous')
+        setSession(null)
+        sessionRef.current = null
+        return
       }
-    } catch (reason) {
-      if (!sessionRef.current) setStatus('anonymous')
-      setError(reason instanceof Error ? reason.message : '会话读取失败')
-    }
-  }, [enabled, queryClient])
+      if (!sessionRef.current) setStatus('loading')
+      setError(null)
+      try {
+        const previousSession = sessionRef.current
+        const result = await fetchSession()
+        const nextSession = result
+          ? {
+              ...result,
+              expires_at:
+                result.expires_at ??
+                sessionExpiresAt ??
+                sessionRef.current?.expires_at,
+            }
+          : null
+        setSession(nextSession)
+        sessionRef.current = nextSession
+        setStatus(nextSession ? 'authenticated' : 'anonymous')
+        if (!result || (!previousSession && nextSession)) {
+          queryClient.clear()
+          apiClient.clearEtagCache()
+        }
+      } catch (reason) {
+        if (!sessionRef.current) setStatus('anonymous')
+        setError(reason instanceof Error ? reason.message : '会话读取失败')
+      }
+    },
+    [enabled, queryClient],
+  )
 
   useEffect(() => {
     void refresh()
@@ -89,15 +94,18 @@ export function AuthProvider({
     if (!enabled || !session?.expires_at) return
     const remaining = Date.parse(session.expires_at) - Date.now()
     if (!Number.isFinite(remaining)) return
-    const timer = window.setTimeout(() => {
-      const current = sessionRef.current
-      if (current) {
-        const activeSession = { ...current, expires_at: undefined }
-        sessionRef.current = activeSession
-        setSession(activeSession)
-      }
-      void refresh()
-    }, Math.max(0, remaining))
+    const timer = window.setTimeout(
+      () => {
+        const current = sessionRef.current
+        if (current) {
+          const activeSession = { ...current, expires_at: undefined }
+          sessionRef.current = activeSession
+          setSession(activeSession)
+        }
+        void refresh()
+      },
+      Math.max(0, remaining),
+    )
     return () => window.clearTimeout(timer)
   }, [enabled, refresh, session?.expires_at])
 

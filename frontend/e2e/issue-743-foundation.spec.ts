@@ -89,9 +89,15 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
       await configureMode(page)
       await page.goto(appPath('/workspace/overview'))
 
-      await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
-      await expect(page.getByRole('link', { name: '打开全局搜索' })).toBeVisible()
-      await expect(page.getByRole('link', { name: '打开通知中心' })).toBeVisible()
+      await expect(
+        page.getByRole('navigation', { name: '主导航' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('link', { name: '打开全局搜索' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('link', { name: '打开通知中心' }),
+      ).toBeVisible()
       const dimensions = await page.evaluate(() => ({
         viewport: document.documentElement.clientWidth,
         content: document.documentElement.scrollWidth,

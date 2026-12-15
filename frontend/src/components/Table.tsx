@@ -63,10 +63,7 @@ export function Table<T>({
           ) : data.length === 0 ? (
             <tr>
               <td colSpan={columns.length}>
-                <Empty
-                  title={emptyTitle}
-                  description={emptyDescription}
-                />
+                <Empty title={emptyTitle} description={emptyDescription} />
               </td>
             </tr>
           ) : (

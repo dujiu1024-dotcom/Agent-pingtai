@@ -8,7 +8,11 @@ import { valueLabel } from '@/lib/i18n/labels'
 import { useAuth } from '@/providers/AuthProvider'
 import './SystemSettingsPage.css'
 
-type Section = { section: string; rows: Record<string, unknown>[]; count: number }
+type Section = {
+  section: string
+  rows: Record<string, unknown>[]
+  count: number
+}
 type SettingsResponse = { items?: Section[] }
 type LocalePreference = {
   tenant_id: string
@@ -48,7 +52,8 @@ const plusDays = (days: number) => {
   return dateInput(date)
 }
 const isoStart = (value: string) => new Date(value + 'T00:00:00').toISOString()
-const isoEnd = (value: string) => new Date(value + 'T23:59:59.999').toISOString()
+const isoEnd = (value: string) =>
+  new Date(value + 'T23:59:59.999').toISOString()
 
 const number = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value)
@@ -58,7 +63,9 @@ const decimal = (value: unknown) => {
   if (value === null || value === undefined || value === '') return '—'
   const parsed = Number(value)
   return Number.isFinite(parsed)
-    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(parsed)
+    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 6 }).format(
+        parsed,
+      )
     : '—'
 }
 const day = (value: unknown) => {
@@ -101,13 +108,15 @@ export function SystemSettingsPage() {
 
   const settings = useQuery({
     queryKey: ['admin-settings'],
-    queryFn: () => apiClient.get<SettingsResponse>('/platform/v1/admin/settings'),
+    queryFn: () =>
+      apiClient.get<SettingsResponse>('/platform/v1/admin/settings'),
     retry: false,
   })
 
   const locale = useQuery({
     queryKey: ['tenant-locale'],
-    queryFn: () => apiClient.get<LocalePreference>('/platform/v1/tenant/locale'),
+    queryFn: () =>
+      apiClient.get<LocalePreference>('/platform/v1/tenant/locale'),
     retry: false,
   })
 
@@ -118,8 +127,12 @@ export function SystemSettingsPage() {
     setRegion(locale.data.region)
   }, [locale.data])
 
-  const budgetRows = settings.data?.items?.find((item) => item.section === 'quota_budgets')?.rows ?? []
-  const storageRows = settings.data?.items?.find((item) => item.section === 'storage_counts')?.rows ?? []
+  const budgetRows =
+    settings.data?.items?.find((item) => item.section === 'quota_budgets')
+      ?.rows ?? []
+  const storageRows =
+    settings.data?.items?.find((item) => item.section === 'storage_counts')
+      ?.rows ?? []
 
   const integer = (value: string): number | null => {
     if (value.trim() === '') return null
@@ -235,13 +248,31 @@ export function SystemSettingsPage() {
       </div>
 
       <nav className="panel-tabs" role="tablist" aria-label="系统设置分区">
-        <button type="button" role="tab" aria-selected={tab === 'quota'} className={tab === 'quota' ? 'panel-tab active' : 'panel-tab'} onClick={() => setTab('quota')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'quota'}
+          className={tab === 'quota' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => setTab('quota')}
+        >
           配额管理<span className="panel-tab-count">{budgetRows.length}</span>
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'locale'} className={tab === 'locale' ? 'panel-tab active' : 'panel-tab'} onClick={() => setTab('locale')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'locale'}
+          className={tab === 'locale' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => setTab('locale')}
+        >
           语言与地区
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'storage'} className={tab === 'storage' ? 'panel-tab active' : 'panel-tab'} onClick={() => setTab('storage')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'storage'}
+          className={tab === 'storage' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => setTab('storage')}
+        >
           存储统计<span className="panel-tab-count">{storageRows.length}</span>
         </button>
       </nav>
@@ -252,124 +283,197 @@ export function SystemSettingsPage() {
             <header>
               <h2>配额与预算</h2>
               <p>按范围设置 Token、费用和并发上限；留空表示不限制。</p>
-          </header>
-          <form className="settings-form" onSubmit={(event) => void submit(event)}>
-            <div className="settings-row">
-              <label>
-                适用范围
-                <select
-                  value={scopeType}
-                  onChange={(event) => {
-                    setScopeType(event.target.value)
-                    if (event.target.value === 'tenant') setScopeId(tenantId)
-                  }}
+            </header>
+            <form
+              className="settings-form"
+              onSubmit={(event) => void submit(event)}
+            >
+              <div className="settings-row">
+                <label>
+                  适用范围
+                  <select
+                    value={scopeType}
+                    onChange={(event) => {
+                      setScopeType(event.target.value)
+                      if (event.target.value === 'tenant') setScopeId(tenantId)
+                    }}
+                  >
+                    {SCOPE_OPTIONS.map(([value, label]) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  范围标识
+                  <input
+                    value={scopeId}
+                    onChange={(event) => setScopeId(event.target.value)}
+                    readOnly={scopeType === 'tenant'}
+                    placeholder={
+                      scopeType === 'tenant'
+                        ? tenantId || '当前租户'
+                        : '输入项目 / Agent / 模型等标识'
+                    }
+                  />
+                </label>
+              </div>
+              <div className="settings-row">
+                <label>
+                  周期开始
+                  <input
+                    type="date"
+                    value={periodStart}
+                    max={periodEnd || undefined}
+                    onChange={(event) => setPeriodStart(event.target.value)}
+                  />
+                </label>
+                <label>
+                  周期结束
+                  <input
+                    type="date"
+                    value={periodEnd}
+                    min={periodStart || undefined}
+                    onChange={(event) => setPeriodEnd(event.target.value)}
+                  />
+                </label>
+              </div>
+              <div className="settings-row settings-row-three">
+                <label>
+                  硬性 Token 上限
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={hardTokens}
+                    onChange={(event) => setHardTokens(event.target.value)}
+                    placeholder="不限制"
+                  />
+                </label>
+                <label>
+                  硬性费用上限（美元）
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.0001"
+                    value={hardCost}
+                    onChange={(event) => setHardCost(event.target.value)}
+                    placeholder="不限制"
+                  />
+                </label>
+                <label>
+                  并发上限
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={hardConcurrency}
+                    onChange={(event) => setHardConcurrency(event.target.value)}
+                    placeholder="不限制"
+                  />
+                </label>
+              </div>
+              <div className="settings-row">
+                <label>
+                  软性 Token 上限
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    value={softTokens}
+                    onChange={(event) => setSoftTokens(event.target.value)}
+                    placeholder="不限制"
+                  />
+                </label>
+                <label>
+                  软性费用上限（美元）
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.0001"
+                    value={softCost}
+                    onChange={(event) => setSoftCost(event.target.value)}
+                    placeholder="不限制"
+                  />
+                </label>
+              </div>
+              {error && (
+                <p className="settings-error" role="alert">
+                  {error}
+                </p>
+              )}
+              {message && (
+                <p className="settings-success" role="status">
+                  {message}
+                </p>
+              )}
+              <div className="settings-actions">
+                <button
+                  className="button-primary"
+                  type="submit"
+                  disabled={saving}
                 >
-                  {SCOPE_OPTIONS.map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                范围标识
-                <input
-                  value={scopeId}
-                  onChange={(event) => setScopeId(event.target.value)}
-                  readOnly={scopeType === 'tenant'}
-                  placeholder={scopeType === 'tenant' ? tenantId || '当前租户' : '输入项目 / Agent / 模型等标识'}
-                />
-              </label>
-            </div>
-            <div className="settings-row">
-              <label>
-                周期开始
-                <input type="date" value={periodStart} max={periodEnd || undefined} onChange={(event) => setPeriodStart(event.target.value)} />
-              </label>
-              <label>
-                周期结束
-                <input type="date" value={periodEnd} min={periodStart || undefined} onChange={(event) => setPeriodEnd(event.target.value)} />
-              </label>
-            </div>
-            <div className="settings-row settings-row-three">
-              <label>
-                硬性 Token 上限
-                <input type="number" min={0} step={1} value={hardTokens} onChange={(event) => setHardTokens(event.target.value)} placeholder="不限制" />
-              </label>
-              <label>
-                硬性费用上限（美元）
-                <input type="number" min={0} step="0.0001" value={hardCost} onChange={(event) => setHardCost(event.target.value)} placeholder="不限制" />
-              </label>
-              <label>
-                并发上限
-                <input type="number" min={0} step={1} value={hardConcurrency} onChange={(event) => setHardConcurrency(event.target.value)} placeholder="不限制" />
-              </label>
-            </div>
-            <div className="settings-row">
-              <label>
-                软性 Token 上限
-                <input type="number" min={0} step={1} value={softTokens} onChange={(event) => setSoftTokens(event.target.value)} placeholder="不限制" />
-              </label>
-              <label>
-                软性费用上限（美元）
-                <input type="number" min={0} step="0.0001" value={softCost} onChange={(event) => setSoftCost(event.target.value)} placeholder="不限制" />
-              </label>
-            </div>
-            {error && <p className="settings-error" role="alert">{error}</p>}
-            {message && <p className="settings-success" role="status">{message}</p>}
-            <div className="settings-actions">
-              <button className="button-primary" type="submit" disabled={saving}>
-                {saving ? '保存中…' : '保存配额'}
-              </button>
-            </div>
-          </form>
-        </section>
+                  {saving ? '保存中…' : '保存配额'}
+                </button>
+              </div>
+            </form>
+          </section>
 
-        <section className="settings-card">
-          <header>
-            <h2>已生效配额</h2>
-            <p>来自服务端配额表，仅展示当前租户。</p>
-          </header>
-          {settings.isPending ? (
-            <LoadingState label="正在读取配额" />
-          ) : settings.isError ? (
-            <ErrorState title="配额读取失败" description={errorText(settings.error)} onRetry={() => void settings.refetch()} />
-          ) : budgetRows.length === 0 ? (
-            <EmptyState title="暂无配额配置" description="在左侧表单保存后，这里会显示当前租户的配额记录。" />
-          ) : (
-            <div className="settings-table-wrap">
-              <table className="settings-table">
-                <thead>
-                  <tr>
-                    <th>范围类型</th>
-                    <th>范围</th>
-                    <th>周期</th>
-                    <th>硬性 Token</th>
-                    <th>硬性费用（美元）</th>
-                    <th>并发</th>
-                    <th>软性 Token</th>
-                    <th>软性费用（美元）</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {budgetRows.map((row, index) => (
-                    <tr key={index}>
-                      <td>{valueLabel(row.scope_type)}</td>
-                      <td>{String(row.scope_id ?? '—')}</td>
-                      <td>{day(row.period_start)} ~ {day(row.period_end)}</td>
-                      <td>{number(row.hard_tokens)}</td>
-                      <td>{decimal(row.hard_cost_usd)}</td>
-                      <td>{number(row.hard_concurrency)}</td>
-                      <td>{number(row.soft_tokens)}</td>
-                      <td>{decimal(row.soft_cost_usd)}</td>
+          <section className="settings-card">
+            <header>
+              <h2>已生效配额</h2>
+              <p>来自服务端配额表，仅展示当前租户。</p>
+            </header>
+            {settings.isPending ? (
+              <LoadingState label="正在读取配额" />
+            ) : settings.isError ? (
+              <ErrorState
+                title="配额读取失败"
+                description={errorText(settings.error)}
+                onRetry={() => void settings.refetch()}
+              />
+            ) : budgetRows.length === 0 ? (
+              <EmptyState
+                title="暂无配额配置"
+                description="在左侧表单保存后，这里会显示当前租户的配额记录。"
+              />
+            ) : (
+              <div className="settings-table-wrap">
+                <table className="settings-table">
+                  <thead>
+                    <tr>
+                      <th>范围类型</th>
+                      <th>范围</th>
+                      <th>周期</th>
+                      <th>硬性 Token</th>
+                      <th>硬性费用（美元）</th>
+                      <th>并发</th>
+                      <th>软性 Token</th>
+                      <th>软性费用（美元）</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-          </div>
+                  </thead>
+                  <tbody>
+                    {budgetRows.map((row, index) => (
+                      <tr key={index}>
+                        <td>{valueLabel(row.scope_type)}</td>
+                        <td>{String(row.scope_id ?? '—')}</td>
+                        <td>
+                          {day(row.period_start)} ~ {day(row.period_end)}
+                        </td>
+                        <td>{number(row.hard_tokens)}</td>
+                        <td>{decimal(row.hard_cost_usd)}</td>
+                        <td>{number(row.hard_concurrency)}</td>
+                        <td>{number(row.soft_tokens)}</td>
+                        <td>{decimal(row.soft_cost_usd)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        </div>
       )}
 
       {tab === 'locale' && (
@@ -377,51 +481,70 @@ export function SystemSettingsPage() {
           <section className="settings-card">
             <header>
               <h2>语言与地区</h2>
-            <p>按租户设置默认语言、时区和地区代码；保存后对新请求生效。</p>
-          </header>
-          <form className="settings-form" onSubmit={(event) => void submitLocale(event)}>
-            <div className="settings-row">
-              <label>
-                语言
-                <input
-                  value={language}
-                  onChange={(event) => setLanguage(event.target.value)}
-                  placeholder="例如 zh-CN"
-                />
-              </label>
-              <label>
-                时区
-                <input
-                  value={timezone}
-                  onChange={(event) => setTimezone(event.target.value)}
-                  placeholder="例如 Asia/Shanghai"
-                />
-              </label>
-            </div>
-            <div className="settings-row">
-              <label>
-                地区代码
-                <input
-                  value={region}
-                  onChange={(event) => setRegion(event.target.value.toUpperCase())}
-                  placeholder="例如 CN"
-                  maxLength={2}
-                />
-              </label>
-            </div>
-            {locale.data?.updated_by && (
-              <p className="settings-hint">最近修改人：{locale.data.updated_by}</p>
-            )}
-            {localeError && <p className="settings-error" role="alert">{localeError}</p>}
-            {localeMessage && <p className="settings-success" role="status">{localeMessage}</p>}
-            <div className="settings-actions">
-              <button className="button-primary" type="submit" disabled={localeSaving}>
-                {localeSaving ? '保存中…' : '保存语言与地区'}
-              </button>
-            </div>
-          </form>
-        </section>
-          </div>
+              <p>按租户设置默认语言、时区和地区代码；保存后对新请求生效。</p>
+            </header>
+            <form
+              className="settings-form"
+              onSubmit={(event) => void submitLocale(event)}
+            >
+              <div className="settings-row">
+                <label>
+                  语言
+                  <input
+                    value={language}
+                    onChange={(event) => setLanguage(event.target.value)}
+                    placeholder="例如 zh-CN"
+                  />
+                </label>
+                <label>
+                  时区
+                  <input
+                    value={timezone}
+                    onChange={(event) => setTimezone(event.target.value)}
+                    placeholder="例如 Asia/Shanghai"
+                  />
+                </label>
+              </div>
+              <div className="settings-row">
+                <label>
+                  地区代码
+                  <input
+                    value={region}
+                    onChange={(event) =>
+                      setRegion(event.target.value.toUpperCase())
+                    }
+                    placeholder="例如 CN"
+                    maxLength={2}
+                  />
+                </label>
+              </div>
+              {locale.data?.updated_by && (
+                <p className="settings-hint">
+                  最近修改人：{locale.data.updated_by}
+                </p>
+              )}
+              {localeError && (
+                <p className="settings-error" role="alert">
+                  {localeError}
+                </p>
+              )}
+              {localeMessage && (
+                <p className="settings-success" role="status">
+                  {localeMessage}
+                </p>
+              )}
+              <div className="settings-actions">
+                <button
+                  className="button-primary"
+                  type="submit"
+                  disabled={localeSaving}
+                >
+                  {localeSaving ? '保存中…' : '保存语言与地区'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
       )}
 
       {tab === 'storage' && (
@@ -429,22 +552,28 @@ export function SystemSettingsPage() {
           <header>
             <h2>存储统计</h2>
             <p>平台核心表记录数，用于容量与清理参考。</p>
-        </header>
-        {settings.isPending ? (
-          <LoadingState label="正在读取存储统计" />
-        ) : storageRows.length === 0 ? (
-          <EmptyState title="暂无存储统计" description="服务端未返回记录数。" />
-        ) : (
-          <div className="settings-storage">
-            {storageRows.map((row) => (
-              <article key={String(row.table_name)}>
-                <span>{TABLE_LABELS[String(row.table_name)] ?? String(row.table_name)}</span>
-                <strong>{number(row.row_count)}</strong>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
+          </header>
+          {settings.isPending ? (
+            <LoadingState label="正在读取存储统计" />
+          ) : storageRows.length === 0 ? (
+            <EmptyState
+              title="暂无存储统计"
+              description="服务端未返回记录数。"
+            />
+          ) : (
+            <div className="settings-storage">
+              {storageRows.map((row) => (
+                <article key={String(row.table_name)}>
+                  <span>
+                    {TABLE_LABELS[String(row.table_name)] ??
+                      String(row.table_name)}
+                  </span>
+                  <strong>{number(row.row_count)}</strong>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
       )}
     </section>
   )

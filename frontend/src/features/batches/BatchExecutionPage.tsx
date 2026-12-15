@@ -74,7 +74,9 @@ export function BatchExecutionPage() {
   const batchesQuery = useQuery({
     queryKey: ['batches', 'list'],
     queryFn: () =>
-      apiClient.get<BatchListResponse>('/platform/v1/workbench/batches?limit=100'),
+      apiClient.get<BatchListResponse>(
+        '/platform/v1/workbench/batches?limit=100',
+      ),
     refetchInterval: 5000,
     retry: false,
   })
@@ -174,7 +176,8 @@ export function BatchExecutionPage() {
   }
 
   const confirmCancel = (batch: BatchJob) => {
-    if (!window.confirm(`取消批次 ${batch.batch_id}？正在执行的任务会停止。`)) return
+    if (!window.confirm(`取消批次 ${batch.batch_id}？正在执行的任务会停止。`))
+      return
     cancelBatch.mutate(batch.batch_id)
   }
 
@@ -210,7 +213,9 @@ export function BatchExecutionPage() {
               min={1}
               max={1000}
               value={maxConcurrency}
-              onChange={(event) => setMaxConcurrency(Number(event.target.value))}
+              onChange={(event) =>
+                setMaxConcurrency(Number(event.target.value))
+              }
             />
           </label>
         </div>
@@ -220,7 +225,9 @@ export function BatchExecutionPage() {
             value={datasetText}
             onChange={(event) => setDatasetText(event.target.value)}
             rows={8}
-            placeholder={'[\n  {"task_id": "示例输入字段"},\n  {"task_id": "示例输入字段"}\n]'}
+            placeholder={
+              '[\n  {"task_id": "示例输入字段"},\n  {"task_id": "示例输入字段"}\n]'
+            }
             spellCheck={false}
           />
         </label>
@@ -294,12 +301,18 @@ export function BatchExecutionPage() {
                   {batches.map((batch) => (
                     <tr
                       key={batch.batch_id}
-                      className={batch.batch_id === selectedId ? 'selected' : ''}
+                      className={
+                        batch.batch_id === selectedId ? 'selected' : ''
+                      }
                       onClick={() => setSelectedId(batch.batch_id)}
                     >
                       <td>
                         <strong>{batch.batch_id}</strong>
-                        {batch.error && <small className="batch-row-error">{batch.error}</small>}
+                        {batch.error && (
+                          <small className="batch-row-error">
+                            {batch.error}
+                          </small>
+                        )}
                       </td>
                       <td>{batch.template_id}</td>
                       <td>
@@ -325,7 +338,9 @@ export function BatchExecutionPage() {
                           </button>
                           <button
                             type="button"
-                            disabled={!isActive(batch.status) || cancelBatch.isPending}
+                            disabled={
+                              !isActive(batch.status) || cancelBatch.isPending
+                            }
                             onClick={(event) => {
                               event.stopPropagation()
                               confirmCancel(batch)
@@ -335,7 +350,9 @@ export function BatchExecutionPage() {
                           </button>
                           <button
                             type="button"
-                            disabled={isActive(batch.status) || retryBatch.isPending}
+                            disabled={
+                              isActive(batch.status) || retryBatch.isPending
+                            }
                             onClick={(event) => {
                               event.stopPropagation()
                               retryBatch.mutate(batch.batch_id)
@@ -363,10 +380,14 @@ export function BatchExecutionPage() {
             </header>
 
             {!selectedId && (
-              <p className="batch-detail-hint">点击批次行查看完整数据集与任务结果。</p>
+              <p className="batch-detail-hint">
+                点击批次行查看完整数据集与任务结果。
+              </p>
             )}
 
-            {selectedId && detailQuery.isPending && <LoadingState label="正在加载详情" />}
+            {selectedId && detailQuery.isPending && (
+              <LoadingState label="正在加载详情" />
+            )}
 
             {selectedId && detailQuery.isError && (
               <ErrorState
@@ -414,7 +435,9 @@ export function BatchExecutionPage() {
                       {selected.results.map((result, index) => (
                         <li key={result.task_id ?? `${result.index ?? index}`}>
                           <span>#{result.index ?? index}</span>
-                          <span className={`batch-status status-${result.status ?? 'unknown'}`}>
+                          <span
+                            className={`batch-status status-${result.status ?? 'unknown'}`}
+                          >
                             {statusLabel(result.status ?? '')}
                           </span>
                           <span>{result.duration_ms ?? '—'} ms</span>

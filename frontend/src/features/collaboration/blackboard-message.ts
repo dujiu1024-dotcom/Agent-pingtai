@@ -12,7 +12,8 @@ export function createBlackboardMessagePayload(input: BlackboardMessageInput) {
   const scope = input.scope.trim()
   const scopeId = input.scopeId.trim()
   const message = input.message.trim()
-  if (!ALLOWED_SCOPES.has(scope)) throw new Error('请选择有效的 Blackboard 范围。')
+  if (!ALLOWED_SCOPES.has(scope))
+    throw new Error('请选择有效的 Blackboard 范围。')
   if (!scopeId) throw new Error('请填写 Blackboard 范围标识。')
   if (!message) throw new Error('消息内容不能为空。')
   return {

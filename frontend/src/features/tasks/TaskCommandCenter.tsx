@@ -21,7 +21,12 @@ import {
   unwrapList,
   unwrapRecord,
 } from './task-model'
-import type { RunEvent, RunRecord, TaskRecord, TaskListColumnKey } from './task-model'
+import type {
+  RunEvent,
+  RunRecord,
+  TaskRecord,
+  TaskListColumnKey,
+} from './task-model'
 import './task-controls.css'
 import { TaskKanban } from './TaskKanban'
 const TASKS = '/platform/v1/workbench/tasks',
@@ -177,11 +182,11 @@ function Card({
         {resolveProjectLabel(t)} · {agentLabel}
         {t.created_by && <> · 由 {String(t.created_by).slice(0, 8)}</>}
       </small>
-      {t.last_error && (
-        <p className="task-blocked">错误：{t.last_error}</p>
-      )}
+      {t.last_error && <p className="task-blocked">错误：{t.last_error}</p>}
       <small>
-        <span className={`status-badge ${STATUS_BADGE_CLASS[String(t.status).toLowerCase()] ?? 'badge-default'}`}>
+        <span
+          className={`status-badge ${STATUS_BADGE_CLASS[String(t.status).toLowerCase()] ?? 'badge-default'}`}
+        >
           {valueLabel(t.status)}
         </span>{' '}
         · {runId ? `运行 ${String(runId).slice(-8)}` : '暂无运行'}
@@ -225,10 +230,11 @@ export function TaskCommandCenter() {
     }
     return m
   }, [agentsQ.data])
-  const agentNameOf = (id?: string) =>
-    id ? agentNameMap.get(id) : undefined
+  const agentNameOf = (id?: string) => (id ? agentNameMap.get(id) : undefined)
   const tasks = q.data?.items ?? []
-  const availableTags = [...new Set(tasks.flatMap((task) => task.tags ?? []))].sort()
+  const availableTags = [
+    ...new Set(tasks.flatMap((task) => task.tags ?? [])),
+  ].sort()
   const statuses = useMemo(
     () => [...new Set(tasks.map((t) => t.status))].sort(),
     [tasks],
@@ -245,35 +251,47 @@ export function TaskCommandCenter() {
       (!sp.get('project_id') || t.project_id === sp.get('project_id')) &&
       (!sp.get('agent_id') || resolveAgentId(t) === sp.get('agent_id')) &&
       (!sp.get('created_by') ||
-        String(t.created_by ?? '').toLowerCase().includes(sp.get('created_by')!.toLowerCase())) &&
+        String(t.created_by ?? '')
+          .toLowerCase()
+          .includes(sp.get('created_by')!.toLowerCase())) &&
       (!sp.get('from') ||
-        (Boolean(t.created_at) && Date.parse(t.created_at!) >= Date.parse(sp.get('from')!))) &&
+        (Boolean(t.created_at) &&
+          Date.parse(t.created_at!) >= Date.parse(sp.get('from')!))) &&
       (!sp.get('to') ||
-        (Boolean(t.created_at) && Date.parse(t.created_at!) <= Date.parse(sp.get('to')!))) &&
+        (Boolean(t.created_at) &&
+          Date.parse(t.created_at!) <= Date.parse(sp.get('to')!))) &&
       (!sp.get('tag') || t.tags?.includes(sp.get('tag')!) === true),
   )
   const sortKey = sp.get('sort') ?? 'created_at'
   const sortDirection = sp.get('order') === 'asc' ? 1 : -1
   const sortedFiltered = [...filtered].sort((a, b) => {
-    const aValue = sortKey === 'updated_at' ? a.updated_at
-      : sortKey === 'duration_ms' ? a.duration_ms
-      : sortKey === 'priority' ? a.priority
-      : a.created_at
-    const bValue = sortKey === 'updated_at' ? b.updated_at
-      : sortKey === 'duration_ms' ? b.duration_ms
-      : sortKey === 'priority' ? b.priority
-      : b.created_at
-    const primary = typeof aValue === 'number' || typeof bValue === 'number'
-      ? Number(aValue ?? 0) - Number(bValue ?? 0)
-      : String(aValue ?? '').localeCompare(String(bValue ?? ''))
+    const aValue =
+      sortKey === 'updated_at'
+        ? a.updated_at
+        : sortKey === 'duration_ms'
+          ? a.duration_ms
+          : sortKey === 'priority'
+            ? a.priority
+            : a.created_at
+    const bValue =
+      sortKey === 'updated_at'
+        ? b.updated_at
+        : sortKey === 'duration_ms'
+          ? b.duration_ms
+          : sortKey === 'priority'
+            ? b.priority
+            : b.created_at
+    const primary =
+      typeof aValue === 'number' || typeof bValue === 'number'
+        ? Number(aValue ?? 0) - Number(bValue ?? 0)
+        : String(aValue ?? '').localeCompare(String(bValue ?? ''))
     return primary * sortDirection || a.task_id.localeCompare(b.task_id)
   })
   // 分页：从 URL 读取，非法值回退默认
   const page = Math.max(1, Number(sp.get('page') ?? 1) || 1)
-  const pageSize =
-    PAGE_SIZE_OPTIONS.includes(Number(sp.get('page_size')))
-      ? Number(sp.get('page_size'))
-      : DEFAULT_PAGE_SIZE
+  const pageSize = PAGE_SIZE_OPTIONS.includes(Number(sp.get('page_size')))
+    ? Number(sp.get('page_size'))
+    : DEFAULT_PAGE_SIZE
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize))
   const safePage = Math.min(page, totalPages)
   const startIdx = (safePage - 1) * pageSize
@@ -305,37 +323,72 @@ export function TaskCommandCenter() {
     if (s !== DEFAULT_PAGE_SIZE) n.set('page_size', String(s))
     setSp(n)
   }
-  const selectedTasks = filtered.filter((task) => selectedTaskIds.includes(task.task_id))
-  const cancelableSelected = selectedTasks.filter((task) => !RUN_TERMINAL.has(task.status))
-  const retryableSelected = selectedTasks.filter((task) => TASK_RETRYABLE.has(task.status))
-  const currentPageSelected = paged.length > 0 && paged.every((task) => selectedTaskIds.includes(task.task_id))
+  const selectedTasks = filtered.filter((task) =>
+    selectedTaskIds.includes(task.task_id),
+  )
+  const cancelableSelected = selectedTasks.filter(
+    (task) => !RUN_TERMINAL.has(task.status),
+  )
+  const retryableSelected = selectedTasks.filter((task) =>
+    TASK_RETRYABLE.has(task.status),
+  )
+  const currentPageSelected =
+    paged.length > 0 &&
+    paged.every((task) => selectedTaskIds.includes(task.task_id))
   const togglePageSelection = (checked: boolean) => {
     const pageIds = new Set(paged.map((task) => task.task_id))
-    setSelectedTaskIds((current) => checked
-      ? [...new Set([...current, ...pageIds])]
-      : current.filter((id) => !pageIds.has(id)))
+    setSelectedTaskIds((current) =>
+      checked
+        ? [...new Set([...current, ...pageIds])]
+        : current.filter((id) => !pageIds.has(id)),
+    )
     setBulkFeedback('')
     setBulkFailureIds([])
   }
   const runBulkAction = async (action: 'cancel' | 'retry') => {
-    const eligible = action === 'cancel' ? cancelableSelected : retryableSelected
+    const eligible =
+      action === 'cancel' ? cancelableSelected : retryableSelected
     if (!eligible.length || bulkBusy) return
     const skipped = selectedTasks.length - eligible.length
     const actionLabel = action === 'cancel' ? '取消' : '重试'
-    if (!window.confirm(`确认对选中的 ${eligible.length} 个任务执行批量${actionLabel}吗？${skipped ? `另有 ${skipped} 个任务不满足状态条件，将跳过。` : ''}`)) return
+    if (
+      !window.confirm(
+        `确认对选中的 ${eligible.length} 个任务执行批量${actionLabel}吗？${skipped ? `另有 ${skipped} 个任务不满足状态条件，将跳过。` : ''}`,
+      )
+    )
+      return
     setBulkBusy(true)
     setBulkFeedback('')
     setBulkFailureIds([])
-    const results = await Promise.allSettled(eligible.map((task) => Promise.resolve().then(() => action === 'cancel'
-      ? apiClient.post(`${TASKS}/${encodeURIComponent(task.task_id)}/cancel`)
-      : apiClient.post(`${TASKS}/${encodeURIComponent(task.task_id)}/retry`, {
-          idempotency_key: retryKey(),
-        }))))
-    const succeededIds = eligible.filter((_, index) => results[index].status === 'fulfilled').map((task) => task.task_id)
-    const failedIds = eligible.filter((_, index) => results[index].status === 'rejected').map((task) => task.task_id)
-    setSelectedTaskIds((current) => current.filter((id) => !succeededIds.includes(id)))
+    const results = await Promise.allSettled(
+      eligible.map((task) =>
+        Promise.resolve().then(() =>
+          action === 'cancel'
+            ? apiClient.post(
+                `${TASKS}/${encodeURIComponent(task.task_id)}/cancel`,
+              )
+            : apiClient.post(
+                `${TASKS}/${encodeURIComponent(task.task_id)}/retry`,
+                {
+                  idempotency_key: retryKey(),
+                },
+              ),
+        ),
+      ),
+    )
+    const succeededIds = eligible
+      .filter((_, index) => results[index].status === 'fulfilled')
+      .map((task) => task.task_id)
+    const failedIds = eligible
+      .filter((_, index) => results[index].status === 'rejected')
+      .map((task) => task.task_id)
+    setSelectedTaskIds((current) =>
+      current.filter((id) => !succeededIds.includes(id)),
+    )
     setBulkFailureIds(failedIds)
-    setBulkFeedback(`批量${actionLabel}完成：成功 ${succeededIds.length} 个，失败 ${failedIds.length} 个，跳过 ${skipped} 个。`)
+    setBulkFeedback(
+      `批量${actionLabel}完成：成功 ${succeededIds.length} 个，失败 ${failedIds.length} 个，跳过 ${skipped} 个。`,
+    )
     setBulkBusy(false)
     await q.refetch()
   }
@@ -428,7 +481,11 @@ export function TaskCommandCenter() {
           onChange={(e) => set('tag', e.target.value)}
         >
           <option value="">全部标签</option>
-          {availableTags.map((tag) => <option key={tag} value={tag}>{tag}</option>)}
+          {availableTags.map((tag) => (
+            <option key={tag} value={tag}>
+              {tag}
+            </option>
+          ))}
         </select>
         <label className="task-date-filter">
           创建时间起
@@ -489,7 +546,9 @@ export function TaskCommandCenter() {
         </div>
         {view === 'list' && (
           <details className="task-column-config">
-            <summary>配置列表列（{visibleColumns.length}/{TASK_LIST_COLUMNS.length}）</summary>
+            <summary>
+              配置列表列（{visibleColumns.length}/{TASK_LIST_COLUMNS.length}）
+            </summary>
             <div role="group" aria-label="可见任务列表列">
               {TASK_LIST_COLUMNS.map((column) => (
                 <label key={column.key}>
@@ -501,9 +560,9 @@ export function TaskCommandCenter() {
                       const next = event.target.checked
                         ? [...visibleColumns, column.key]
                         : visibleColumns.filter((key) => key !== column.key)
-                      const ordered = TASK_LIST_COLUMNS
-                        .map((item) => item.key)
-                        .filter((key) => next.includes(key))
+                      const ordered = TASK_LIST_COLUMNS.map(
+                        (item) => item.key,
+                      ).filter((key) => next.includes(key))
                       set('columns', ordered.join(','))
                     }}
                   />
@@ -535,28 +594,79 @@ export function TaskCommandCenter() {
           statuses={statuses}
           tasks={sortedFiltered}
           statusLabel={valueLabel}
-          renderCard={(task) => (
-            <Card t={task} agentNameOf={agentNameOf} />
-          )}
+          renderCard={(task) => <Card t={task} agentNameOf={agentNameOf} />}
         />
       ) : (
         <>
           <div className="task-bulk-toolbar" aria-label="批量任务操作">
-            <span>已选 {selectedTasks.length} 项（当前页 {paged.length} 项）</span>
-            <button type="button" className="task-page-btn" disabled={!selectedTasks.length || bulkBusy} onClick={() => setSelectedTaskIds([])}>清空选择</button>
-            <button type="button" className="task-page-btn" disabled={!cancelableSelected.length || bulkBusy} onClick={() => void runBulkAction('cancel')}>{bulkBusy ? '处理中…' : `批量取消（${cancelableSelected.length}）`}</button>
-            <button type="button" className="task-page-btn" disabled={!retryableSelected.length || bulkBusy} onClick={() => void runBulkAction('retry')}>{bulkBusy ? '处理中…' : `批量重试（${retryableSelected.length}）`}</button>
-            {bulkFeedback && <span className={bulkFailureIds.length ? 'task-bulk-warning' : 'task-bulk-success'} role="status">{bulkFeedback}</span>}
-            {bulkFailureIds.length > 0 && <details className="task-bulk-failures"><summary>查看失败任务 ID</summary><span>{bulkFailureIds.join('、')}</span></details>}
+            <span>
+              已选 {selectedTasks.length} 项（当前页 {paged.length} 项）
+            </span>
+            <button
+              type="button"
+              className="task-page-btn"
+              disabled={!selectedTasks.length || bulkBusy}
+              onClick={() => setSelectedTaskIds([])}
+            >
+              清空选择
+            </button>
+            <button
+              type="button"
+              className="task-page-btn"
+              disabled={!cancelableSelected.length || bulkBusy}
+              onClick={() => void runBulkAction('cancel')}
+            >
+              {bulkBusy
+                ? '处理中…'
+                : `批量取消（${cancelableSelected.length}）`}
+            </button>
+            <button
+              type="button"
+              className="task-page-btn"
+              disabled={!retryableSelected.length || bulkBusy}
+              onClick={() => void runBulkAction('retry')}
+            >
+              {bulkBusy ? '处理中…' : `批量重试（${retryableSelected.length}）`}
+            </button>
+            {bulkFeedback && (
+              <span
+                className={
+                  bulkFailureIds.length
+                    ? 'task-bulk-warning'
+                    : 'task-bulk-success'
+                }
+                role="status"
+              >
+                {bulkFeedback}
+              </span>
+            )}
+            {bulkFailureIds.length > 0 && (
+              <details className="task-bulk-failures">
+                <summary>查看失败任务 ID</summary>
+                <span>{bulkFailureIds.join('、')}</span>
+              </details>
+            )}
           </div>
           <div className="task-table-wrap">
             <table className="task-table">
               <thead>
                 <tr>
-                  <th className="task-select-cell"><input type="checkbox" aria-label="选择当前页全部任务" checked={currentPageSelected} onChange={(event) => togglePageSelection(event.target.checked)} /></th>
+                  <th className="task-select-cell">
+                    <input
+                      type="checkbox"
+                      aria-label="选择当前页全部任务"
+                      checked={currentPageSelected}
+                      onChange={(event) =>
+                        togglePageSelection(event.target.checked)
+                      }
+                    />
+                  </th>
                   {visibleColumns.map((key) => (
                     <th key={key}>
-                      {TASK_LIST_COLUMNS.find((column) => column.key === key)?.label}
+                      {
+                        TASK_LIST_COLUMNS.find((column) => column.key === key)
+                          ?.label
+                      }
                     </th>
                   ))}
                 </tr>
@@ -569,14 +679,18 @@ export function TaskCommandCenter() {
                   const cells: Record<TaskListColumnKey, ReactNode> = {
                     title: (
                       <>
-                        <Link to={`/operations/tasks/${encodeURIComponent(t.task_id)}`}>
+                        <Link
+                          to={`/operations/tasks/${encodeURIComponent(t.task_id)}`}
+                        >
                           {resolveTaskTitle(t)}
                         </Link>
                         <small>{t.task_id}</small>
                       </>
                     ),
                     status: (
-                      <span className={`status-badge ${statusBadgeClass(t.status)}`}>
+                      <span
+                        className={`status-badge ${statusBadgeClass(t.status)}`}
+                      >
                         {valueLabel(t.status)}
                       </span>
                     ),
@@ -589,7 +703,9 @@ export function TaskCommandCenter() {
                     updated: dt(t.updated_at),
                     duration: formatDuration(t.duration_ms),
                     run: runId ? (
-                      <Link to={`/operations/runs/${encodeURIComponent(runId)}`}>
+                      <Link
+                        to={`/operations/runs/${encodeURIComponent(runId)}`}
+                      >
                         {String(runId).slice(-8)}
                       </Link>
                     ) : (
@@ -597,7 +713,9 @@ export function TaskCommandCenter() {
                     ),
                     trace: t.trace_id ? (
                       runId ? (
-                        <Link to={`/operations/runs/${encodeURIComponent(runId)}`}>
+                        <Link
+                          to={`/operations/runs/${encodeURIComponent(runId)}`}
+                        >
                           {t.trace_id}
                         </Link>
                       ) : (
@@ -615,9 +733,11 @@ export function TaskCommandCenter() {
                           aria-label={`选择任务 ${t.task_id}`}
                           checked={selectedTaskIds.includes(t.task_id)}
                           onChange={(event) => {
-                            setSelectedTaskIds((current) => event.target.checked
-                              ? [...new Set([...current, t.task_id])]
-                              : current.filter((id) => id !== t.task_id))
+                            setSelectedTaskIds((current) =>
+                              event.target.checked
+                                ? [...new Set([...current, t.task_id])]
+                                : current.filter((id) => id !== t.task_id),
+                            )
                             setBulkFeedback('')
                             setBulkFailureIds([])
                           }}
@@ -634,8 +754,8 @@ export function TaskCommandCenter() {
           </div>
           <div className="task-pagination">
             <span className="task-pagination-info">
-              共 {filtered.length} 条 · 第 {safePage} / {totalPages} 页
-              （{startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)}）
+              共 {filtered.length} 条 · 第 {safePage} / {totalPages} 页 （
+              {startIdx + 1}–{Math.min(startIdx + pageSize, filtered.length)}）
             </span>
             <button
               type="button"
@@ -866,8 +986,9 @@ export function TaskDetailPage() {
               key={r.run_id}
               to={`/operations/runs/${encodeURIComponent(r.run_id)}`}
             >
-              {r.run_id} · {valueLabel(r.status)} · {dt(r.started_at ?? undefined)} ·{' '}
-              {formatDuration(r.duration_ms)} → 追踪
+              {r.run_id} · {valueLabel(r.status)} ·{' '}
+              {dt(r.started_at ?? undefined)} · {formatDuration(r.duration_ms)}{' '}
+              → 追踪
             </Link>
           ))
         ) : (
@@ -1101,14 +1222,19 @@ export function RunTracePage() {
         .get<unknown>(`${RUNS}/${encodeURIComponent(runId)}`)
         .then(unwrapRecord<RunRecord>),
   })
-  const [eventStreamState, setEventStreamState] = useState<'connecting' | 'connected' | 'reconnecting' | 'fallback'>('connecting')
+  const [eventStreamState, setEventStreamState] = useState<
+    'connecting' | 'connected' | 'reconnecting' | 'fallback'
+  >('connecting')
   const eq = useQuery({
     queryKey: ['run-events', runId],
     queryFn: async () => {
       const snapshot = await apiClient
         .get<unknown>(`${RUNS}/${encodeURIComponent(runId)}/events`)
         .then(unwrapList<RunEvent>)
-      return mergeRunEvents(qc.getQueryData<RunEvent[]>(['run-events', runId]) ?? [], snapshot)
+      return mergeRunEvents(
+        qc.getQueryData<RunEvent[]>(['run-events', runId]) ?? [],
+        snapshot,
+      )
     },
     refetchInterval: 5000,
   })
@@ -1134,25 +1260,33 @@ export function RunTracePage() {
     let lastEventId: string | undefined
     let retryDelay = 1000
     const controller = new AbortController()
-    const wait = (ms: number) => new Promise<void>((resolve) => {
-      const timeout = setTimeout(resolve, ms)
-      controller.signal.addEventListener('abort', () => {
-        clearTimeout(timeout)
-        resolve()
-      }, { once: true })
-    })
+    const wait = (ms: number) =>
+      new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, ms)
+        controller.signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timeout)
+            resolve()
+          },
+          { once: true },
+        )
+      })
     const connect = async () => {
       while (!disposed) {
         try {
           setEventStreamState(lastEventId ? 'reconnecting' : 'connecting')
           const headers = new Headers({ Accept: 'text/event-stream' })
           if (lastEventId) headers.set('Last-Event-ID', lastEventId)
-          const response = await fetch(`/api${RUNS}/${encodeURIComponent(runId)}/stream`, {
-            method: 'GET',
-            headers,
-            credentials: 'same-origin',
-            signal: controller.signal,
-          })
+          const response = await fetch(
+            `/api${RUNS}/${encodeURIComponent(runId)}/stream`,
+            {
+              method: 'GET',
+              headers,
+              credentials: 'same-origin',
+              signal: controller.signal,
+            },
+          )
           if (response.status === 400 && lastEventId) {
             // Cursor fell outside the broker's retained replay window.
             lastEventId = undefined
@@ -1181,9 +1315,12 @@ export function RunTracePage() {
             for (const frame of frames) {
               const parsed = parseRunEventFrame(frame, runId)
               if (!parsed) continue
-              const idLine = frame.split(/\r?\n/).find((line) => line.startsWith('id:'))
+              const idLine = frame
+                .split(/\r?\n/)
+                .find((line) => line.startsWith('id:'))
               if (idLine) lastEventId = idLine.slice(3).trim()
-              else if (parsed.event_id.includes(':')) lastEventId = parsed.event_id
+              else if (parsed.event_id.includes(':'))
+                lastEventId = parsed.event_id
               if (parsed.type === 'RECONNECT_REQUIRED') {
                 shouldReconnect = true
                 break
@@ -1191,7 +1328,8 @@ export function RunTracePage() {
               qc.setQueryData<RunEvent[]>(['run-events', runId], (current) =>
                 mergeRunEvents(current ?? [], [parsed]),
               )
-              if (['COMPLETE', 'ERROR'].includes(parsed.type)) shouldReconnect = false
+              if (['COMPLETE', 'ERROR'].includes(parsed.type))
+                shouldReconnect = false
             }
             if (!shouldReconnect) break
           }
@@ -1305,9 +1443,14 @@ export function RunTracePage() {
       ? r.duration_ms
       : Date.parse(String(r.updated_at ?? r.finished_at ?? '')) -
         Date.parse(String(r.created_at ?? r.started_at ?? ''))
-  const eventTypes = [...new Set(events.map((event) => eventTypeOf(event)).filter(Boolean))].sort()
+  const eventTypes = [
+    ...new Set(events.map((event) => eventTypeOf(event)).filter(Boolean)),
+  ].sort()
   const filteredEvents = filterRunEvents(events, eventTypeFilter, eventSearch)
-  const eventTotalPages = Math.max(1, Math.ceil(filteredEvents.length / EVENT_PAGE_SIZE))
+  const eventTotalPages = Math.max(
+    1,
+    Math.ceil(filteredEvents.length / EVENT_PAGE_SIZE),
+  )
   const eventCurrentPage = Math.min(eventPage, eventTotalPages - 1)
   const visibleEvents = filteredEvents.slice(
     eventCurrentPage * EVENT_PAGE_SIZE,
@@ -1324,7 +1467,9 @@ export function RunTracePage() {
         <p className="eyebrow">运行追踪 · {r.run_id.slice(0, 8)}</p>
         <h1>运行执行时间线</h1>
         <div className="run-heading-meta">
-          <span className={`run-chip s-${r.status}`}>{valueLabel(r.status)}</span>
+          <span className={`run-chip s-${r.status}`}>
+            {valueLabel(r.status)}
+          </span>
           <span>开始 {dt(r.created_at ?? r.started_at ?? undefined)}</span>
           <span>更新 {dt(r.updated_at ?? r.finished_at ?? undefined)}</span>
           <span>耗时 {durationText(runDurationMs)}</span>
@@ -1343,12 +1488,22 @@ export function RunTracePage() {
           )}
         </div>
         <dl>
-          <dt>Run ID</dt><dd>{r.run_id}</dd>
-          <dt>状态</dt><dd><span className={`run-chip s-${r.status}`}>{valueLabel(r.status)}</span></dd>
-          <dt>Task ID</dt><dd>{r.task_id ?? '—'}</dd>
-          <dt>Agent ID</dt><dd>{r.agent_id ?? '—'}</dd>
-          <dt>Trace ID</dt><dd>{r.trace_id ?? '—'}</dd>
-          <dt>最后错误</dt><dd>{r.last_error ?? '—'}</dd>
+          <dt>Run ID</dt>
+          <dd>{r.run_id}</dd>
+          <dt>状态</dt>
+          <dd>
+            <span className={`run-chip s-${r.status}`}>
+              {valueLabel(r.status)}
+            </span>
+          </dd>
+          <dt>Task ID</dt>
+          <dd>{r.task_id ?? '—'}</dd>
+          <dt>Agent ID</dt>
+          <dd>{r.agent_id ?? '—'}</dd>
+          <dt>Trace ID</dt>
+          <dd>{r.trace_id ?? '—'}</dd>
+          <dt>最后错误</dt>
+          <dd>{r.last_error ?? '—'}</dd>
         </dl>
       </section>
       <section className="task-detail-panel">
@@ -1367,16 +1522,24 @@ export function RunTracePage() {
                     <time>{dt(event.occurred_at)}</time>
                   </div>
                   <p>{event.summary ?? '服务端未提供步骤摘要'}</p>
-                  {event.sequence != null && <small>序号 #{event.sequence}</small>}
+                  {event.sequence != null && (
+                    <small>序号 #{event.sequence}</small>
+                  )}
                   {event.payload != null && (
-                    <details><summary>步骤载荷</summary><pre>{localizedJson(event.payload)}</pre></details>
+                    <details>
+                      <summary>步骤载荷</summary>
+                      <pre>{localizedJson(event.payload)}</pre>
+                    </details>
                   )}
                 </div>
               </li>
             ))}
           </ol>
         ) : (
-          <EmptyState title="暂无步骤事件" description="服务端事件中没有可识别的 step、node 或 tool 事件；不推测步骤进度。" />
+          <EmptyState
+            title="暂无步骤事件"
+            description="服务端事件中没有可识别的 step、node 或 tool 事件；不推测步骤进度。"
+          />
         )}
       </section>
       <section className="task-detail-panel">
@@ -1395,33 +1558,82 @@ export function RunTracePage() {
                     <time>{dt(event.occurred_at)}</time>
                   </div>
                   <p>{event.summary ?? '服务端未提供日志摘要'}</p>
-                  {event.payload != null && <pre>{localizedJson(event.payload)}</pre>}
+                  {event.payload != null && (
+                    <pre>{localizedJson(event.payload)}</pre>
+                  )}
                 </div>
               </li>
             ))}
           </ol>
         ) : (
-          <EmptyState title="暂无日志事件" description="服务端事件中没有带日志级别、消息或错误上下文的记录。" />
+          <EmptyState
+            title="暂无日志事件"
+            description="服务端事件中没有带日志级别、消息或错误上下文的记录。"
+          />
         )}
       </section>
       <section className="task-detail-panel">
         <div className="run-controls-head">
           <h2>事件时间线</h2>
-          <span>事件流：{eventStreamState === 'connected' ? '实时连接' : eventStreamState === 'fallback' ? '轮询兼容模式' : '正在恢复'} · {filteredEvents.length}/{events.length} 条匹配</span>
+          <span>
+            事件流：
+            {eventStreamState === 'connected'
+              ? '实时连接'
+              : eventStreamState === 'fallback'
+                ? '轮询兼容模式'
+                : '正在恢复'}{' '}
+            · {filteredEvents.length}/{events.length} 条匹配
+          </span>
         </div>
-        <div className="run-event-filters" role="search" aria-label="筛选运行事件">
+        <div
+          className="run-event-filters"
+          role="search"
+          aria-label="筛选运行事件"
+        >
           <label>
             <span>事件类型</span>
-            <select aria-label="按事件类型筛选" value={eventTypeFilter} onChange={(event) => { setEventTypeFilter(event.target.value); setEventPage(0) }}>
+            <select
+              aria-label="按事件类型筛选"
+              value={eventTypeFilter}
+              onChange={(event) => {
+                setEventTypeFilter(event.target.value)
+                setEventPage(0)
+              }}
+            >
               <option value="all">全部类型</option>
-              {eventTypes.map((type) => <option key={type} value={type}>{eventLabel(type)} ({type})</option>)}
+              {eventTypes.map((type) => (
+                <option key={type} value={type}>
+                  {eventLabel(type)} ({type})
+                </option>
+              ))}
             </select>
           </label>
           <label>
             <span>关键词</span>
-            <input aria-label="搜索运行事件" type="search" placeholder="事件、摘要、操作人、Trace ID…" value={eventSearch} onChange={(event) => { setEventSearch(event.target.value); setEventPage(0) }} />
+            <input
+              aria-label="搜索运行事件"
+              type="search"
+              placeholder="事件、摘要、操作人、Trace ID…"
+              value={eventSearch}
+              onChange={(event) => {
+                setEventSearch(event.target.value)
+                setEventPage(0)
+              }}
+            />
           </label>
-          {(eventTypeFilter !== 'all' || eventSearch) && <button className="button-secondary" type="button" onClick={() => { setEventTypeFilter('all'); setEventSearch(''); setEventPage(0) }}>清除筛选</button>}
+          {(eventTypeFilter !== 'all' || eventSearch) && (
+            <button
+              className="button-secondary"
+              type="button"
+              onClick={() => {
+                setEventTypeFilter('all')
+                setEventSearch('')
+                setEventPage(0)
+              }}
+            >
+              清除筛选
+            </button>
+          )}
         </div>
         {eq.isPending ? (
           <LoadingState />
@@ -1436,28 +1648,51 @@ export function RunTracePage() {
               {visibleEvents.map((e, index) => {
                 const et = eventTypeOf(e)
                 const payload = payloadOf(e)
-                const from = typeof payload?.from_status === 'string' ? payload.from_status : ''
-                const to = typeof payload?.to_status === 'string' ? payload.to_status : ''
+                const from =
+                  typeof payload?.from_status === 'string'
+                    ? payload.from_status
+                    : ''
+                const to =
+                  typeof payload?.to_status === 'string'
+                    ? payload.to_status
+                    : ''
                 const globalIndex = eventCurrentPage * EVENT_PAGE_SIZE + index
-                const previous = Date.parse(String(filteredEvents[globalIndex - 1]?.occurred_at ?? ''))
+                const previous = Date.parse(
+                  String(filteredEvents[globalIndex - 1]?.occurred_at ?? ''),
+                )
                 const current = Date.parse(String(e.occurred_at ?? ''))
-                const delta = Number.isFinite(previous) && Number.isFinite(current) && current >= previous ? current - previous : NaN
+                const delta =
+                  Number.isFinite(previous) &&
+                  Number.isFinite(current) &&
+                  current >= previous
+                    ? current - previous
+                    : NaN
                 return (
                   <li key={e.event_id} data-event-type={et}>
                     <span className="run-tl-dot" aria-hidden="true" />
                     <div className="run-tl-body">
                       <div className="run-tl-head">
-                        <strong className="run-tl-type">{eventLabel(et)}</strong>
+                        <strong className="run-tl-type">
+                          {eventLabel(et)}
+                        </strong>
                         <span className="run-tl-time-group">
                           <time>{dt(e.occurred_at)}</time>
-                          {Number.isFinite(delta) && <span className="run-tl-delta">+{durationText(delta)}</span>}
+                          {Number.isFinite(delta) && (
+                            <span className="run-tl-delta">
+                              +{durationText(delta)}
+                            </span>
+                          )}
                         </span>
                       </div>
                       {from && to ? (
                         <p className="run-tl-flow">
-                          <span className={`run-chip s-${from}`}>{valueLabel(from)}</span>
+                          <span className={`run-chip s-${from}`}>
+                            {valueLabel(from)}
+                          </span>
                           <span className="run-tl-arrow">→</span>
-                          <span className={`run-chip s-${to}`}>{valueLabel(to)}</span>
+                          <span className={`run-chip s-${to}`}>
+                            {valueLabel(to)}
+                          </span>
                         </p>
                       ) : (
                         <p>{e.summary ?? '无摘要'}</p>
@@ -1479,16 +1714,37 @@ export function RunTracePage() {
             </ol>
             {filteredEvents.length > EVENT_PAGE_SIZE && (
               <div className="run-pagination">
-                <button className="button-secondary" type="button" disabled={eventCurrentPage === 0} onClick={() => setEventPage(page => Math.max(0, page - 1))}>← 上一页</button>
-                <span>第 {eventCurrentPage + 1} / {eventTotalPages} 页 · 共 {filteredEvents.length} 条</span>
-                <button className="button-secondary" type="button" disabled={eventCurrentPage + 1 >= eventTotalPages} onClick={() => setEventPage(page => page + 1)}>下一页 →</button>
+                <button
+                  className="button-secondary"
+                  type="button"
+                  disabled={eventCurrentPage === 0}
+                  onClick={() => setEventPage((page) => Math.max(0, page - 1))}
+                >
+                  ← 上一页
+                </button>
+                <span>
+                  第 {eventCurrentPage + 1} / {eventTotalPages} 页 · 共{' '}
+                  {filteredEvents.length} 条
+                </span>
+                <button
+                  className="button-secondary"
+                  type="button"
+                  disabled={eventCurrentPage + 1 >= eventTotalPages}
+                  onClick={() => setEventPage((page) => page + 1)}
+                >
+                  下一页 →
+                </button>
               </div>
             )}
           </>
         ) : (
           <EmptyState
             title={events.length ? '没有匹配的运行事件' : '暂无执行事件'}
-            description={events.length ? '调整事件类型或关键词筛选条件。' : '服务端没有返回运行事件。'}
+            description={
+              events.length
+                ? '调整事件类型或关键词筛选条件。'
+                : '服务端没有返回运行事件。'
+            }
           />
         )}
       </section>

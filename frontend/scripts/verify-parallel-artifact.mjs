@@ -57,4 +57,6 @@ if (outputRoots[0] === outputRoots[1]) {
 if (process.exitCode) {
   process.exit(process.exitCode)
 }
-console.log('[parallel-artifact-check] both production and parallel artifacts are self-contained')
+console.log(
+  '[parallel-artifact-check] both production and parallel artifacts are self-contained',
+)

@@ -15,14 +15,24 @@ describe('getOfficeDeskPosition', () => {
     )
 
     expect(positions).toHaveLength(21)
-    expect(new Set(positions.map((position) => `${position?.x},${position?.z}`)).size).toBe(21)
+    expect(
+      new Set(positions.map((position) => `${position?.x},${position?.z}`))
+        .size,
+    ).toBe(21)
     expect(positions.every((position) => position !== undefined)).toBe(true)
   })
 
-  it.each([null, undefined, '', 'desk-0', 'desk-22', 'desk-1', 'DESK-01', 'desk-01-extra', 'agent-01'])(
-    'returns undefined for invalid desk ID %s',
-    (deskId) => {
-      expect(getOfficeDeskPosition(deskId)).toBeUndefined()
-    },
-  )
+  it.each([
+    null,
+    undefined,
+    '',
+    'desk-0',
+    'desk-22',
+    'desk-1',
+    'DESK-01',
+    'desk-01-extra',
+    'agent-01',
+  ])('returns undefined for invalid desk ID %s', (deskId) => {
+    expect(getOfficeDeskPosition(deskId)).toBeUndefined()
+  })
 })

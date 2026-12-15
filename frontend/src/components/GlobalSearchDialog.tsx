@@ -61,7 +61,12 @@ export function GlobalSearchDialog({ onClose }: { onClose: () => void }) {
       >
         <div className="global-dialog-heading">
           <h2 id="global-search-title">全局搜索</h2>
-          <button className="icon-button" type="button" onClick={onClose} aria-label="关闭搜索">
+          <button
+            className="icon-button"
+            type="button"
+            onClick={onClose}
+            aria-label="关闭搜索"
+          >
             <X size={18} />
           </button>
         </div>
@@ -77,17 +82,26 @@ export function GlobalSearchDialog({ onClose }: { onClose: () => void }) {
           <kbd>ESC</kbd>
         </label>
         <div className="global-dialog-results" aria-live="polite">
-          {term.trim().length < 2 && <p className="detail-empty">输入至少 2 个字符开始搜索。</p>}
-          {term.trim().length >= 2 && query.isPending && <LoadingState label="正在搜索" />}
+          {term.trim().length < 2 && (
+            <p className="detail-empty">输入至少 2 个字符开始搜索。</p>
+          )}
+          {term.trim().length >= 2 && query.isPending && (
+            <LoadingState label="正在搜索" />
+          )}
           {query.isError && (
             <ErrorState
-              description={query.error instanceof Error ? query.error.message : '搜索失败'}
+              description={
+                query.error instanceof Error ? query.error.message : '搜索失败'
+              }
               onRetry={() => void query.refetch()}
             />
           )}
-          {!query.isPending && !query.isError && term.trim().length >= 2 && items.length === 0 && (
-            <p className="detail-empty">没有匹配结果。</p>
-          )}
+          {!query.isPending &&
+            !query.isError &&
+            term.trim().length >= 2 &&
+            items.length === 0 && (
+              <p className="detail-empty">没有匹配结果。</p>
+            )}
           {items.map((item) => (
             <Link
               className="global-search-result"
@@ -95,7 +109,9 @@ export function GlobalSearchDialog({ onClose }: { onClose: () => void }) {
               to={item.path}
               onClick={onClose}
             >
-              <span className="search-result-type">{typeLabels[item.type] ?? item.type}</span>
+              <span className="search-result-type">
+                {typeLabels[item.type] ?? item.type}
+              </span>
               <span>
                 <strong>{item.title}</strong>
                 <small>{item.subtitle}</small>
@@ -106,7 +122,9 @@ export function GlobalSearchDialog({ onClose }: { onClose: () => void }) {
         </div>
         <div className="global-dialog-footer">
           <span>结果由当前实例搜索服务提供</span>
-          <Link to="/search" onClick={onClose}>打开完整搜索页</Link>
+          <Link to="/search" onClick={onClose}>
+            打开完整搜索页
+          </Link>
         </div>
       </section>
     </div>

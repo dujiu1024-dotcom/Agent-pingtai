@@ -111,7 +111,11 @@ export function AuditCenterPage() {
   const [toolPage, setToolPage] = useState(1)
   const [budgetPage, setBudgetPage] = useState(1)
 
-  useEffect(() => { setIdentityPage(1); setToolPage(1); setBudgetPage(1) }, [tab])
+  useEffect(() => {
+    setIdentityPage(1)
+    setToolPage(1)
+    setBudgetPage(1)
+  }, [tab])
 
   const identityQuery = useQuery({
     queryKey: ['audit-center', 'identity'],
@@ -253,33 +257,42 @@ export function AuditCenterPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {identityRows.slice((identityPage - 1) * 20, identityPage * 20).map((event, index) => (
-                    <tr key={event.audit_id ?? `identity-${index}`}>
-                      <td className="audit-nowrap">
-                        {formatDateTime(event.created_at)}
-                      </td>
-                      <td className="audit-nowrap">{event.actor_id ?? '—'}</td>
-                      <td>{cellText(event.action)}</td>
-                      <td>{valueLabel(event.outcome)}</td>
-                      <td>{event.subject_id ?? '—'}</td>
-                      <td>{detailCell(event.detail)}</td>
-                      <td className="audit-nowrap">
-                        {event.audit_id ? (
-                          <Link
-                            className="text-link"
-                            to={`/admin/audit/${encodeURIComponent(event.audit_id)}`}
-                          >
-                            查看事件
-                          </Link>
-                        ) : (
-                          '—'
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                  {identityRows
+                    .slice((identityPage - 1) * 20, identityPage * 20)
+                    .map((event, index) => (
+                      <tr key={event.audit_id ?? `identity-${index}`}>
+                        <td className="audit-nowrap">
+                          {formatDateTime(event.created_at)}
+                        </td>
+                        <td className="audit-nowrap">
+                          {event.actor_id ?? '—'}
+                        </td>
+                        <td>{cellText(event.action)}</td>
+                        <td>{valueLabel(event.outcome)}</td>
+                        <td>{event.subject_id ?? '—'}</td>
+                        <td>{detailCell(event.detail)}</td>
+                        <td className="audit-nowrap">
+                          {event.audit_id ? (
+                            <Link
+                              className="text-link"
+                              to={`/admin/audit/${encodeURIComponent(event.audit_id)}`}
+                            >
+                              查看事件
+                            </Link>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
-              <Pagination total={identityRows.length} page={identityPage} pageSize={20} onPageChange={setIdentityPage} />
+              <Pagination
+                total={identityRows.length}
+                page={identityPage}
+                pageSize={20}
+                onPageChange={setIdentityPage}
+              />
             </div>
           )}
         </section>
@@ -327,24 +340,33 @@ export function AuditCenterPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {toolRows.slice((toolPage - 1) * 20, toolPage * 20).map((event, index) => (
-                    <tr key={event.audit_id ?? `tool-${index}`}>
-                      <td className="audit-nowrap">
-                        {formatDateTime(event.created_at)}
-                      </td>
-                      <td className="audit-nowrap">{event.actor_id ?? '—'}</td>
-                      <td>{cellText(event.action)}</td>
-                      <td>{valueLabel(event.outcome)}</td>
-                      <td>{cellText(event.resource)}</td>
-                      <td className="audit-nowrap">
-                        {event.run_id ?? event.agent_id ?? '—'}
-                      </td>
-                      <td>{detailCell(event.detail)}</td>
-                    </tr>
-                  ))}
+                  {toolRows
+                    .slice((toolPage - 1) * 20, toolPage * 20)
+                    .map((event, index) => (
+                      <tr key={event.audit_id ?? `tool-${index}`}>
+                        <td className="audit-nowrap">
+                          {formatDateTime(event.created_at)}
+                        </td>
+                        <td className="audit-nowrap">
+                          {event.actor_id ?? '—'}
+                        </td>
+                        <td>{cellText(event.action)}</td>
+                        <td>{valueLabel(event.outcome)}</td>
+                        <td>{cellText(event.resource)}</td>
+                        <td className="audit-nowrap">
+                          {event.run_id ?? event.agent_id ?? '—'}
+                        </td>
+                        <td>{detailCell(event.detail)}</td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
-              <Pagination total={toolRows.length} page={toolPage} pageSize={20} onPageChange={setToolPage} />
+              <Pagination
+                total={toolRows.length}
+                page={toolPage}
+                pageSize={20}
+                onPageChange={setToolPage}
+              />
             </div>
           )}
         </section>
@@ -414,32 +436,39 @@ export function AuditCenterPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {budgetRows.slice((budgetPage - 1) * 20, budgetPage * 20).map((event, index) => (
-                    <tr key={event.call_id ?? `budget-${index}`}>
-                      <td className="audit-nowrap">
-                        {formatDateTime(event.created_at)}
-                      </td>
-                      <td>{event.model_key ?? '—'}</td>
-                      <td className="audit-nowrap">
-                        {event.status
-                          ? (BUDGET_STATUS_LABELS[event.status] ??
-                            valueLabel(event.status))
-                          : '—'}
-                      </td>
-                      <td>{numberText(event.estimated_total_tokens)}</td>
-                      <td>{numberText(event.actual_total_tokens)}</td>
-                      <td>{numberText(event.token_delta)}</td>
-                      <td>{costText(event.estimated_cost_usd)}</td>
-                      <td>{costText(event.actual_cost_usd)}</td>
-                      <td>{event.overrun_reason ?? '—'}</td>
-                      <td className="audit-nowrap">
-                        {formatDateTime(event.settled_at)}
-                      </td>
-                    </tr>
-                  ))}
+                  {budgetRows
+                    .slice((budgetPage - 1) * 20, budgetPage * 20)
+                    .map((event, index) => (
+                      <tr key={event.call_id ?? `budget-${index}`}>
+                        <td className="audit-nowrap">
+                          {formatDateTime(event.created_at)}
+                        </td>
+                        <td>{event.model_key ?? '—'}</td>
+                        <td className="audit-nowrap">
+                          {event.status
+                            ? (BUDGET_STATUS_LABELS[event.status] ??
+                              valueLabel(event.status))
+                            : '—'}
+                        </td>
+                        <td>{numberText(event.estimated_total_tokens)}</td>
+                        <td>{numberText(event.actual_total_tokens)}</td>
+                        <td>{numberText(event.token_delta)}</td>
+                        <td>{costText(event.estimated_cost_usd)}</td>
+                        <td>{costText(event.actual_cost_usd)}</td>
+                        <td>{event.overrun_reason ?? '—'}</td>
+                        <td className="audit-nowrap">
+                          {formatDateTime(event.settled_at)}
+                        </td>
+                      </tr>
+                    ))}
                 </tbody>
               </table>
-              <Pagination total={budgetRows.length} page={budgetPage} pageSize={20} onPageChange={setBudgetPage} />
+              <Pagination
+                total={budgetRows.length}
+                page={budgetPage}
+                pageSize={20}
+                onPageChange={setBudgetPage}
+              />
             </div>
           )}
         </section>

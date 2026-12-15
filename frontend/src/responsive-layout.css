@@ -71,18 +71,28 @@ body {
   max-width: 100%;
 }
 
-.page-content :where(.table-wrap, .table-container, .table-scroll, .files-table-wrap, .audit-table-wrap) {
+.page-content
+  :where(
+    .table-wrap,
+    .table-container,
+    .table-scroll,
+    .files-table-wrap,
+    .audit-table-wrap
+  ) {
   max-width: 100%;
   overflow-x: auto;
   overscroll-behavior-x: contain;
 }
 
-.page-content :where(.card, .panel, .stat-card, .metric-card, .workspace-panel) {
+.page-content
+  :where(.card, .panel, .stat-card, .metric-card, .workspace-panel) {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.page-content :where([class*="grid"], [class*="columns"], [class*="workspace"]) > * {
+.page-content
+  :where([class*='grid'], [class*='columns'], [class*='workspace'])
+  > * {
   min-width: 0;
 }
 
@@ -90,7 +100,8 @@ body {
   overflow-wrap: anywhere;
 }
 
-.page-content :where(.toolbar, .actions, .filters, .page-heading, .page-header) {
+.page-content
+  :where(.toolbar, .actions, .filters, .page-heading, .page-header) {
   min-width: 0;
   flex-wrap: wrap;
 }
@@ -99,7 +110,8 @@ body {
   row-gap: 10px;
 }
 
-.page-content :where(.workflow-canvas, .workflow-node-grid, .workflow-node-wrap) {
+.page-content
+  :where(.workflow-canvas, .workflow-node-grid, .workflow-node-wrap) {
   min-width: 0;
   max-width: 100%;
 }
@@ -123,11 +135,21 @@ body {
     grid-column: 1 / -1;
   }
 
-  .page-content :where(.knowledge-search-form, .knowledge-acl-form, .knowledge-answer-form) {
+  .page-content
+    :where(
+      .knowledge-search-form,
+      .knowledge-acl-form,
+      .knowledge-answer-form
+    ) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  .page-content :where(.knowledge-search-form > *, .knowledge-acl-form > *, .knowledge-answer-form > *) {
+  .page-content
+    :where(
+      .knowledge-search-form > *,
+      .knowledge-acl-form > *,
+      .knowledge-answer-form > *
+    ) {
     min-width: 0;
   }
 }
@@ -190,7 +212,8 @@ body {
     padding: 12px 0;
   }
 
-  .page-content :where(.knowledge-stats, .files-summary, .shortcut-grid, .status-grid) {
+  .page-content
+    :where(.knowledge-stats, .files-summary, .shortcut-grid, .status-grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -210,11 +233,24 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .page-content :where(.knowledge-search-form, .knowledge-acl-form, .knowledge-answer-form, .files-toolbar) {
+  .page-content
+    :where(
+      .knowledge-search-form,
+      .knowledge-acl-form,
+      .knowledge-answer-form,
+      .files-toolbar
+    ) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .page-content :where(.knowledge-panel, .files-panel, .workflow-canvas, .workflow-palette, .workflow-inspector) {
+  .page-content
+    :where(
+      .knowledge-panel,
+      .files-panel,
+      .workflow-canvas,
+      .workflow-palette,
+      .workflow-inspector
+    ) {
     padding: 14px;
   }
 }
@@ -226,11 +262,19 @@ body {
     padding-left: 14px;
   }
 
-  .page-content :where(.knowledge-stats, .files-summary, .shortcut-grid, .status-grid) {
+  .page-content
+    :where(.knowledge-stats, .files-summary, .shortcut-grid, .status-grid) {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .page-content :where(.page-heading, .page-header, .knowledge-heading, .files-heading, .workflow-heading) {
+  .page-content
+    :where(
+      .page-heading,
+      .page-header,
+      .knowledge-heading,
+      .files-heading,
+      .workflow-heading
+    ) {
     align-items: stretch;
     flex-direction: column;
   }
@@ -246,7 +290,7 @@ body {
     flex-wrap: wrap;
   }
 
-  .page-content :where(.modal, .dialog, [role="dialog"]) {
+  .page-content :where(.modal, .dialog, [role='dialog']) {
     max-width: calc(100vw - 20px);
   }
 }

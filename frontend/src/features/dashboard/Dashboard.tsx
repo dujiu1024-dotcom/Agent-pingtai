@@ -24,7 +24,11 @@ function numberAt(source: AnyRecord, keys: string[]): number | undefined {
   for (const key of keys) {
     const value = source[key]
     if (typeof value === 'number' && Number.isFinite(value)) return value
-    if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) {
+    if (
+      typeof value === 'string' &&
+      value.trim() &&
+      Number.isFinite(Number(value))
+    ) {
       return Number(value)
     }
   }
@@ -52,7 +56,8 @@ function listAt(value: unknown): unknown[] {
 }
 
 function dateLabel(value: unknown, index: number): string {
-  if (typeof value !== 'string' && typeof value !== 'number') return String(index + 1)
+  if (typeof value !== 'string' && typeof value !== 'number')
+    return String(index + 1)
   const date = new Date(value)
   return Number.isNaN(date.getTime())
     ? String(value)
@@ -89,7 +94,9 @@ function formatPercent(value: number | undefined): string {
 
 function formatDuration(value: number | undefined): string {
   if (value == null) return '暂无数据'
-  return value >= 1000 ? `${(value / 1000).toFixed(1)}s` : `${Math.round(value)}ms`
+  return value >= 1000
+    ? `${(value / 1000).toFixed(1)}s`
+    : `${Math.round(value)}ms`
 }
 
 function formatCost(value: number | undefined): string {
@@ -141,7 +148,9 @@ function TrendChart({
   const maxTasks = Math.max(1, ...taskValues)
   const xAt = (index: number) =>
     left +
-    (points.length < 2 ? plotWidth / 2 : (index / (points.length - 1)) * plotWidth)
+    (points.length < 2
+      ? plotWidth / 2
+      : (index / (points.length - 1)) * plotWidth)
   const taskY = (value: number) =>
     top + plotHeight - (value / maxTasks) * plotHeight
   const successY = (value: number) => {
@@ -273,7 +282,11 @@ export function Dashboard({ embedded = false }: { embedded?: boolean } = {}) {
   const successRate =
     numberAt(taskPayload, ['success_rate', 'successRate']) ??
     numberAt(taskData, ['success_rate', 'successRate']) ??
-    (tasks.length ? completed / tasks.length : tasksQuery.isSuccess ? 0 : undefined)
+    (tasks.length
+      ? completed / tasks.length
+      : tasksQuery.isSuccess
+        ? 0
+        : undefined)
   const totalTasks =
     numberAt(taskPayload, ['total_tasks', 'task_count', 'total']) ??
     numberAt(taskData, ['total_tasks', 'task_count', 'total']) ??
@@ -306,7 +319,12 @@ export function Dashboard({ embedded = false }: { embedded?: boolean } = {}) {
       const usage = record(task.usage)
       return (
         numberAt(record(task), ['total_cost', 'cost', 'cost_usd']) ??
-        numberAt(usage, ['total_cost', 'cost', 'cost_usd', 'estimated_cost_usd'])
+        numberAt(usage, [
+          'total_cost',
+          'cost',
+          'cost_usd',
+          'estimated_cost_usd',
+        ])
       )
     })
     .filter((value): value is number => value != null && value >= 0)
@@ -360,10 +378,14 @@ export function Dashboard({ embedded = false }: { embedded?: boolean } = {}) {
         <div className="dashboard-kpi-grid">
           {metrics.map((metric) => (
             <article className="dashboard-kpi-card" key={metric.label}>
-              <span className={`dashboard-kpi-icon ${metric.tone}`}>{metric.icon}</span>
+              <span className={`dashboard-kpi-icon ${metric.tone}`}>
+                {metric.icon}
+              </span>
               <span className="dashboard-kpi-label">{metric.label}</span>
               <strong>
-                {tasksQuery.isPending && metric.label !== '平均耗时' && metric.label !== '总成本'
+                {tasksQuery.isPending &&
+                metric.label !== '平均耗时' &&
+                metric.label !== '总成本'
                   ? '…'
                   : metric.value}
               </strong>

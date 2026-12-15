@@ -147,7 +147,10 @@ export class ApiClient {
         .split('; ')
         .find((item) => item.startsWith('__Host-platform_csrf='))
       if (match) {
-        headers.set('X-CSRF-Token', decodeURIComponent(match.split('=').slice(1).join('=')))
+        headers.set(
+          'X-CSRF-Token',
+          decodeURIComponent(match.split('=').slice(1).join('=')),
+        )
       }
     }
 
@@ -180,37 +183,63 @@ export class ApiClient {
             signal: controller.signal,
           })
         } catch (error) {
-          const canRetry = attempt < retries && !controller.signal.aborted &&
-            (method === 'GET' || method === 'HEAD') && error instanceof TypeError
+          const canRetry =
+            attempt < retries &&
+            !controller.signal.aborted &&
+            (method === 'GET' || method === 'HEAD') &&
+            error instanceof TypeError
           if (!canRetry) throw error
           await new Promise<void>((resolve, reject) => {
             const timerId = setTimeout(resolve, retryDelayMs * 2 ** attempt)
-            controller.signal.addEventListener('abort', () => {
-              clearTimeout(timerId)
-              reject(controller.signal.reason)
-            }, { once: true })
+            controller.signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timerId)
+                reject(controller.signal.reason)
+              },
+              { once: true },
+            )
           })
           continue
         }
-        const transientStatus = [429, 500, 502, 503, 504].includes(response.status)
-        if (transientStatus && attempt < retries && (method === 'GET' || method === 'HEAD')) {
+        const transientStatus = [429, 500, 502, 503, 504].includes(
+          response.status,
+        )
+        if (
+          transientStatus &&
+          attempt < retries &&
+          (method === 'GET' || method === 'HEAD')
+        ) {
           await new Promise<void>((resolve, reject) => {
             const timerId = setTimeout(resolve, retryDelayMs * 2 ** attempt)
-            controller.signal.addEventListener('abort', () => {
-              clearTimeout(timerId)
-              reject(controller.signal.reason)
-            }, { once: true })
+            controller.signal.addEventListener(
+              'abort',
+              () => {
+                clearTimeout(timerId)
+                reject(controller.signal.reason)
+              },
+              { once: true },
+            )
           })
           continue
         }
         break
       }
-      if (!response) throw new ApiError('请求未收到服务端响应', { status: 0, code: 'NETWORK_ERROR', retryable: true })
+      if (!response)
+        throw new ApiError('请求未收到服务端响应', {
+          status: 0,
+          code: 'NETWORK_ERROR',
+          retryable: true,
+        })
 
       if (response.status === 304 && cached) return cached.body as T
 
       const requestId = response.headers.get('x-request-id') ?? undefined
-      const responseBody = await this.readBody(response, responseType, !response.ok)
+      const responseBody = await this.readBody(
+        response,
+        responseType,
+        !response.ok,
+      )
       if (!response.ok) {
         const error = this.toError(response.status, responseBody, requestId)
         if (response.status === 409 || response.status === 412) {
@@ -332,7 +361,11 @@ export class ApiClient {
     return new URL(normalized, window.location.origin).toString()
   }
 
-  private async readBody(response: Response, responseType: 'json' | 'blob' | 'text' = 'json', parseError = false): Promise<unknown> {
+  private async readBody(
+    response: Response,
+    responseType: 'json' | 'blob' | 'text' = 'json',
+    parseError = false,
+  ): Promise<unknown> {
     if (response.status === 204) return undefined
     if (responseType === 'blob' && !parseError) return response.blob()
     const text = await response.text()

@@ -165,23 +165,49 @@ describe('ApiClient', () => {
   })
 
   it('preserves non-envelope error payloads for health probes and diagnostics', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify({ status: 'degraded', checks: { redis: 'down' } }), { status: 503 }))
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        new Response(
+          JSON.stringify({ status: 'degraded', checks: { redis: 'down' } }),
+          { status: 503 },
+        ),
+      )
     const client = new ApiClient({ baseUrl: 'https://example.test', fetcher })
-    await expect(client.get('/health/ready', { retries: 0 })).rejects.toMatchObject({
+    await expect(
+      client.get('/health/ready', { retries: 0 }),
+    ).rejects.toMatchObject({
       status: 503,
       details: { status: 'degraded', checks: { redis: 'down' } },
     })
   })
 
   it('retries transient GET failures and returns binary bodies through the client', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response('temporarily unavailable', { status: 503 }))
-      .mockResolvedValueOnce(new Response(new Blob(['file-content'], { type: 'text/plain' }), { status: 200 }))
-    const client = new ApiClient({ baseUrl: 'https://example.test/api', fetcher })
-    const blob = await client.get<Blob>('/files/file-1', { responseType: 'blob', retries: 1, retryDelayMs: 0, headers: { Accept: '*/*' } })
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response('temporarily unavailable', { status: 503 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Blob(['file-content'], { type: 'text/plain' }), {
+          status: 200,
+        }),
+      )
+    const client = new ApiClient({
+      baseUrl: 'https://example.test/api',
+      fetcher,
+    })
+    const blob = await client.get<Blob>('/files/file-1', {
+      responseType: 'blob',
+      retries: 1,
+      retryDelayMs: 0,
+      headers: { Accept: '*/*' },
+    })
     await expect(blob.text()).resolves.toBe('file-content')
     expect(fetcher).toHaveBeenCalledTimes(2)
-    expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('Accept')).toBe('*/*')
+    expect(new Headers(fetcher.mock.calls[1][1]?.headers).get('Accept')).toBe(
+      '*/*',
+    )
   })
 
   it('converts a timeout into a retryable API error', async () => {
@@ -213,7 +239,6 @@ describe('ApiClient', () => {
   })
 })
 
-
 describe('ApiClient HTTP failure paths', () => {
   it('surfaces 401 as an authentication error without retrying', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
@@ -232,7 +257,9 @@ describe('ApiClient HTTP failure paths', () => {
       fetcher,
     })
 
-    await expect(client.get('/private', { retries: 4, retryDelayMs: 0 })).rejects.toMatchObject({
+    await expect(
+      client.get('/private', { retries: 4, retryDelayMs: 0 }),
+    ).rejects.toMatchObject({
       name: 'ApiError',
       status: 401,
       code: 'UNAUTHENTICATED',
@@ -243,12 +270,16 @@ describe('ApiClient HTTP failure paths', () => {
   })
 
   it('retries a 429 response and succeeds when the rate limit clears', async () => {
-    const fetcher = vi.fn<typeof fetch>()
+    const fetcher = vi
+      .fn<typeof fetch>()
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ code: 'RATE_LIMITED', message: 'Slow down' }), {
-          status: 429,
-          headers: { 'Content-Type': 'application/json' },
-        }),
+        new Response(
+          JSON.stringify({ code: 'RATE_LIMITED', message: 'Slow down' }),
+          {
+            status: 429,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        ),
       )
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ data: 'available' }), {
@@ -268,16 +299,17 @@ describe('ApiClient HTTP failure paths', () => {
   })
 
   it('stops retrying 500 responses at the configured retry limit', async () => {
-    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () =>
-      new Response(
-        JSON.stringify({
-          code: 'INTERNAL_ERROR',
-          message: 'Temporary server failure',
-          request_id: 'req-500',
-          retryable: true,
-        }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } },
-      ),
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            code: 'INTERNAL_ERROR',
+            message: 'Temporary server failure',
+            request_id: 'req-500',
+            retryable: true,
+          }),
+          { status: 500, headers: { 'Content-Type': 'application/json' } },
+        ),
     )
     const client = new ApiClient({
       baseUrl: 'https://example.test/api',
@@ -298,10 +330,13 @@ describe('ApiClient HTTP failure paths', () => {
 
   it('does not retry a 500 response for a non-idempotent POST request', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(
-      new Response(JSON.stringify({ code: 'INTERNAL_ERROR', message: 'Failed' }), {
-        status: 500,
-        headers: { 'Content-Type': 'application/json' },
-      }),
+      new Response(
+        JSON.stringify({ code: 'INTERNAL_ERROR', message: 'Failed' }),
+        {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        },
+      ),
     )
     const client = new ApiClient({
       baseUrl: 'https://example.test/api',
@@ -309,7 +344,11 @@ describe('ApiClient HTTP failure paths', () => {
     })
 
     await expect(
-      client.post('/commands', { action: 'run' }, { retries: 3, retryDelayMs: 0 }),
+      client.post(
+        '/commands',
+        { action: 'run' },
+        { retries: 3, retryDelayMs: 0 },
+      ),
     ).rejects.toBeInstanceOf(ApiError)
     expect(fetcher).toHaveBeenCalledTimes(1)
   })
