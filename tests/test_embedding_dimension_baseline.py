@@ -65,9 +65,20 @@ class EmbeddingDimensionBaselineTests(unittest.TestCase):
         self.assertIn("CREATE INDEX idx_knowledge_embeddings_cosine", migration)
         self.assertIn("(embedding::vector(1024)) vector_cosine_ops", migration)
         self.assertIn("WHERE dimensions = 1024", migration)
+        # 107 and 110 create objects without IF NOT EXISTS, so a replay of the whole
+        # directory would abort; 113 re-homes them under versioned names instead.
+        for object_name in (
+            "knowledge_embeddings_identity_key",
+            "knowledge_embeddings_vector_dimensions_check",
+            "platform_runs_lease_token_nonnegative",
+            "knowledge_embeddings_lookup_idx",
+        ):
+            self.assertIn(object_name, migration)
+        self.assertIn("RENAME CONSTRAINT", migration)
         # Replaying historical migrations must not require rewriting stored vectors.
         self.assertNotIn("ALTER COLUMN embedding TYPE", migration)
         self.assertNotIn("DELETE FROM knowledge_embeddings", migration)
+        self.assertNotIn("DROP COLUMN", migration)
 
 
 if __name__ == "__main__":
