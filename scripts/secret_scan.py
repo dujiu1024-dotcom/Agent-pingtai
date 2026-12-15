@@ -292,7 +292,6 @@ def run_self_test() -> int:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
             expected[(relative, rule_code)] = 1
-        clean_root = root / "clean"
         for relative, content in SELF_TEST_CLEAN.items():
             path = root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -349,8 +348,14 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     paths = tuple(args.paths) if args.paths else tuple(Path(name) for name in DEFAULT_PATHS)
+    allowlist_path = args.allowlist
+    if allowlist_path is None:
+        # 默认带上仓库内的受审例外清单，使裸跑 `python3 scripts/secret_scan.py`
+        # 与 CI（显式传 --allowlist）得到同一结论；需要看原始命中时传 --allowlist /dev/null。
+        candidate = args.root / "scripts" / "secret_scan_allowlist.txt"
+        allowlist_path = candidate if candidate.is_file() else None
     try:
-        allowlist = load_allowlist(args.allowlist)
+        allowlist = load_allowlist(allowlist_path)
     except (OSError, ValueError) as exc:
         print(f"allowlist error: {exc}", file=sys.stderr)
         return 2
