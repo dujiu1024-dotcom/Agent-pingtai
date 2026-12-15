@@ -4,7 +4,10 @@ import unittest
 from datetime import timedelta
 
 from agent_platform.data_governance.lifecycle import (
-    DataOwnership, DeletionCoordinator, RetentionPolicy, migration_fingerprint,
+    DataOwnership,
+    DeletionCoordinator,
+    RetentionPolicy,
+    migration_fingerprint,
 )
 
 

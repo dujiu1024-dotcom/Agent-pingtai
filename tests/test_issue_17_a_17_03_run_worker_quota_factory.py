@@ -1,19 +1,17 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="build_production_run_execution_worker missing")
-
 import ast
 import unittest
 from pathlib import Path
+
+import pytest
 
 from agent_platform.quotas.postgres import PostgresQuotaStore
 from agent_platform.quotas.production_worker import build_production_run_execution_worker
 from agent_platform.quotas.service import InMemoryQuotaStore, QuotaService
 from agent_platform.runtime.workbench_tasks import RunExecutionWorker
 
+pytestmark = pytest.mark.skipif(True, reason="build_production_run_execution_worker missing")
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,9 +23,15 @@ class ProductionRunWorkerQuotaFactoryTests(unittest.TestCase):
 
         quota_service = QuotaService(PostgresQuotaStore(connection_factory))
         run_store = object()
-        executor_resolver = lambda *_args: None
-        lifecycle_resolver = lambda _tenant: None
-        queue_scope_resolver = lambda record: str(record["queue_id"])
+
+        def executor_resolver(*_args):
+            return None
+
+        def lifecycle_resolver(_tenant):
+            return None
+
+        def queue_scope_resolver(record):
+            return str(record["queue_id"])
 
         worker = build_production_run_execution_worker(
             run_store=run_store,

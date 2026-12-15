@@ -1,9 +1,11 @@
 """Cross-entrypoint tenant/resource scope enforcement tests."""
 import unittest
 from types import SimpleNamespace
+
 from agent_platform.identity.models import Principal
 from agent_platform.identity.resource_scope import ResourceScope, ResourceScopeAuthorizer
 from agent_platform.identity.service import AuthorizationDenied
+
 
 class FakeIdentity:
     def __init__(self, allowed=True):

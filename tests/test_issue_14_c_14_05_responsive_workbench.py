@@ -8,17 +8,15 @@ every vite re-build.
 """
 
 import pytest
-
-pytestmark = pytest.mark.skipif(
-    True, reason="vite production bundle hashes/shortens CSS and JS tokens; "
-                 "see test_platform_workbench_flow_ui.py for rationale"
-)
-
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.web.app import create_platform_web_router
 
+pytestmark = pytest.mark.skipif(
+    True, reason="vite production bundle hashes/shortens CSS and JS tokens; "
+                 "see test_platform_workbench_flow_ui.py for rationale"
+)
 
 def _assets() -> tuple[str, str]:
     app = FastAPI()

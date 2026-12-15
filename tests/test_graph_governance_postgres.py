@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timezone
 
-from agent_platform.graph.governance import GraphEntityStatus, GovernedGraphEntity
+from agent_platform.graph.governance import GovernedGraphEntity, GraphEntityStatus
 from agent_platform.graph.postgres_governance import _entity, _relation
 
 
@@ -73,6 +73,7 @@ class _FakeDurableInvalidationRepository:
 class PostgresInvalidationWorkerTests(unittest.IsolatedAsyncioTestCase):
     async def test_worker_completes_successful_job_and_retries_failed_job(self):
         from types import SimpleNamespace
+
         from agent_platform.graph.postgres_governance import PostgresGraphInvalidationWorker
 
         jobs = [
@@ -107,6 +108,7 @@ class PostgresInvalidationWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_worker_retries_missing_handler_and_does_not_count_lost_lease(self):
         from types import SimpleNamespace
+
         from agent_platform.graph.postgres_governance import PostgresGraphInvalidationWorker
 
         jobs = [

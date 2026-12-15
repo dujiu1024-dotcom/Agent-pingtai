@@ -143,6 +143,7 @@ def create_sessions_router(
         if session_ids:
             try:
                 import psycopg
+
                 from agent_platform.configuration.environment import postgres_dsn
                 dsn = postgres_dsn()
                 if dsn:

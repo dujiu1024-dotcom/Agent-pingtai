@@ -1,13 +1,9 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="already fixed submit→ensure, re-check")
-
 import asyncio
 import unittest
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -20,6 +16,7 @@ from agent_platform.runtime.lifecycle import (
     RunStatus,
 )
 
+pytestmark = pytest.mark.skipif(True, reason="already fixed submit→ensure, re-check")
 
 class RunAccessAndCheckpointResumeTests(unittest.TestCase):
     def setUp(self):

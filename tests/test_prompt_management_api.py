@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="vite minified data-view='prompt-lab'")
 import unittest
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -13,6 +11,7 @@ from agent_platform.api.prompts import create_prompt_registry_router
 from agent_platform.identity.models import Principal
 from agent_platform.observability.prompts import PromptRegistry, tenant_prompt_key
 
+pytestmark = pytest.mark.skipif(True, reason="vite minified data-view='prompt-lab'")
 
 class AsyncPromptRegistry:
     def __init__(self):

@@ -2,11 +2,14 @@ import asyncio
 import unittest
 
 from agent_platform.approval.policy import RiskLevel
-from agent_platform.tools.gateway import SupervisedToolGateway, ToolDefinition
 from agent_platform.tools.execution_contract import (
-    GatewayPrincipal, ToolCallCancelled, ToolCallDenied, ToolCallTimedOut,
+    GatewayPrincipal,
+    ToolCallCancelled,
+    ToolCallDenied,
+    ToolCallTimedOut,
     ToolGatewayContract,
 )
+from agent_platform.tools.gateway import SupervisedToolGateway, ToolDefinition
 
 
 class Audit:

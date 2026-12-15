@@ -147,7 +147,7 @@ class AuditRequestMiddlewareTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(called, [])
         self.assertEqual(sink.events, [])
- 
+
     async def test_instance_request_is_audited_with_null_actor(self):
         sink = FakeAuditSink()
         async def app(scope, receive, send):

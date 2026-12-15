@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import db as dbm  # noqa: E402
+
 from tools import erd  # noqa: E402
 
 

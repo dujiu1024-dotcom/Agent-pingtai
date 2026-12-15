@@ -6,15 +6,17 @@
 """
 
 import datetime as dt
-import pytest
-pytestmark = pytest.mark.skipif(True, reason="Dependencies not present in this repo refactor")
 import sys
 import unittest
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import agency  # noqa: E402
+
+pytestmark = pytest.mark.skipif(True, reason="Dependencies not present in this repo refactor")
 
 REF = dt.date(2026, 11, 11)
 

@@ -1,8 +1,13 @@
 import unittest
 
 from agent_platform.deployment.migrations import (
-    DualWriteCoordinator, MigrationError, MigrationPhase, MigrationPlan,
-    MigrationRun, SchemaCompatibility, verify_compatibility,
+    DualWriteCoordinator,
+    MigrationError,
+    MigrationPhase,
+    MigrationPlan,
+    MigrationRun,
+    SchemaCompatibility,
+    verify_compatibility,
 )
 
 

@@ -7,7 +7,6 @@ from agent_platform.extensions.postgres import (
     PostgresTrustedPublisherKeyRepository,
 )
 
-
 _PUBLIC_KEY = b"-----BEGIN PUBLIC KEY-----\\nMCowBQYDK2VwAyEA\\n-----END PUBLIC KEY-----"
 
 

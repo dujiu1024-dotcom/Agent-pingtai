@@ -9,7 +9,8 @@ from agent_platform.api.observability import create_observability_router
 from agent_platform.identity.models import Principal
 from agent_platform.observability.evaluation import EvalCase, EvalDataset, EvalGatePolicy
 from agent_platform.observability.evaluation_runner import (
-    EvalOutput, EvaluationRunService,
+    EvalOutput,
+    EvaluationRunService,
 )
 
 

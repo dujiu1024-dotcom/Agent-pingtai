@@ -3,7 +3,9 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.marketplace.governance import (
-    InMemoryMarketplaceStore, MarketplaceGateError, MarketplaceGovernance,
+    InMemoryMarketplaceStore,
+    MarketplaceGateError,
+    MarketplaceGovernance,
 )
 
 

@@ -1,7 +1,6 @@
 """Supplemental event-consumer fault cases: partition, clock skew and reordering."""
 import json
 import unittest
-from contextlib import asynccontextmanager
 from uuid import uuid4
 
 from agent_platform.events.consumer import EventEnvelope, RedisStreamsConsumer

@@ -4,7 +4,9 @@ import unittest
 from decimal import Decimal
 
 from agent_platform.quotas.pricing import (
-    CatalogModelCostEstimator, ModelPricingCatalog, PricingCard,
+    CatalogModelCostEstimator,
+    ModelPricingCatalog,
+    PricingCard,
 )
 
 

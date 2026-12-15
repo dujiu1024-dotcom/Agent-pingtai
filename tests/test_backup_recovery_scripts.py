@@ -1,5 +1,11 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
 import pytest
 
 # Tests shell script helpers that invoke docker and read deployment artifacts.
@@ -8,13 +14,6 @@ import pytest
 pytestmark = pytest.mark.skipif(
     True, reason="requires docker daemon and deployment artifacts not available locally"
 )
-
-import os
-import tempfile
-import subprocess
-import unittest
-from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 

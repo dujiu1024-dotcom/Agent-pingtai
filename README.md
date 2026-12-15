@@ -110,6 +110,14 @@ python3 console.py --port 9000  # 换端口
 python3 -m unittest discover -s tests -t . -v
 ```
 
+## 代码检查
+
+与 CI 使用同一条命令，检查全部 tracked Python 文件，退出码 0 即通过：
+
+```bash
+git ls-files '*.py' | xargs ruff check
+```
+
 ---
 
 ## 目录结构

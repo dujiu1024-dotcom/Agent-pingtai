@@ -5,10 +5,12 @@ import unittest
 from decimal import Decimal
 
 from agent_platform.observability.evaluation_datasets import (
-    EvaluationDatasetCase, InMemoryEvaluationDatasetRepository,
+    EvaluationDatasetCase,
+    InMemoryEvaluationDatasetRepository,
 )
 from agent_platform.observability.evaluation_variants import (
-    InMemoryVariantEvaluationRepository, MultiVariantEvaluationRunService,
+    InMemoryVariantEvaluationRepository,
+    MultiVariantEvaluationRunService,
     VariantModelOutput,
 )
 

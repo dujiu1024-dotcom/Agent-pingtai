@@ -5,12 +5,12 @@ import types
 import unittest
 from unittest.mock import patch
 
-from agent_platform.control_plane.data_connectors import ConnectorError
 from agent_platform.connectors.providers import (
     MySQLSourceProvider,
     PostgresSourceProvider,
     _readonly_query,
 )
+from agent_platform.control_plane.data_connectors import ConnectorError
 
 
 class ReadOnlyQueryContractTests(unittest.TestCase):

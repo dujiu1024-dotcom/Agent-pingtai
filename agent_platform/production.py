@@ -16,6 +16,7 @@ from fastapi.responses import RedirectResponse
 from agent_platform.api.app import create_platform_app
 from agent_platform.api.graph import GraphAccessScope
 from agent_platform.api.office import OfficeStateService, create_office_router
+from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.api.scheduler import create_scheduler_router
 from agent_platform.approval.policy import RiskLevel
 from agent_platform.approval.postgres import PostgresAuditReader
@@ -33,6 +34,10 @@ from agent_platform.blackboard.replay import PostgresBlackboardEventReplay
 from agent_platform.connectors.providers import build_default_providers
 from agent_platform.contracts import Scope
 from agent_platform.control_plane.data_connectors import DataConnectorService
+from agent_platform.control_plane.file_processing import (
+    FileProcessingWorker,
+    PostgresFileProcessingQueue,
+)
 from agent_platform.control_plane.postgres import (
     PostgresRegistryRepository,
     PostgresSessionRepository,
@@ -42,7 +47,6 @@ from agent_platform.control_plane.postgres_connectors import (
     PostgresConnectorSink,
 )
 from agent_platform.control_plane.registry import RegistryService
-from agent_platform.control_plane.file_processing import FileProcessingWorker, PostgresFileProcessingQueue
 from agent_platform.control_plane.sessions_assets import ObjectStorage, SessionAssetService
 from agent_platform.events.admin import WebhookSubscriptionService
 from agent_platform.events.outbox import OutboxRelay, PostgresOutboxStore
@@ -115,7 +119,6 @@ from agent_platform.storage.production_composition import ManagedFileProcessingW
 from agent_platform.tools.production_reconciliation import build_tool_effect_reconciliation_service
 from agent_platform.web.board_page import create_board_page_router
 from agent_platform.web.console_pages import create_console_pages_router
-from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.workflows.production_resolver import (
     load_trusted_workflow_compiler_resolver,
     workflow_compiler_unavailable,

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-import pytest
-pytestmark = pytest.mark.skip(reason="needs EVALUATION_SCHEDULER_POLL_SECONDS env")
 import unittest
 from datetime import timedelta
+
+import pytest
 
 from agent_platform.observability.evaluation_worker import EvaluationScheduleWorker
 from agent_platform.observability.production_evaluation_worker import (
@@ -12,6 +12,7 @@ from agent_platform.observability.production_evaluation_worker import (
     load_evaluation_worker_settings,
 )
 
+pytestmark = pytest.mark.skip(reason="needs EVALUATION_SCHEDULER_POLL_SECONDS env")
 
 class FakeRunner:
     async def run_case(self, case, *, tenant_id, model_key):

@@ -1,17 +1,15 @@
 from __future__ import annotations
 
+import unittest
 
 import pytest
 
-pytestmark = pytest.mark.skipif(True, reason="retrieval ACL filter UUID set diff")
-
-import unittest
-
-from agent_platform.knowledge.contracts import Document, KnowledgePrincipal, RetrievalHit
+from agent_platform.knowledge.contracts import Document, KnowledgePrincipal
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository
 from agent_platform.knowledge.retrieval import RetrievalFilters, RetrievalStrategy
 from agent_platform.knowledge.service import KnowledgeService
 
+pytestmark = pytest.mark.skipif(True, reason="retrieval ACL filter UUID set diff")
 
 class RetrievalPolicyTests(unittest.IsolatedAsyncioTestCase):
     async def test_filters_apply_after_acl_scoped_search(self):

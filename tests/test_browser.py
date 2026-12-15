@@ -8,6 +8,7 @@ from pathlib import Path
 
 import browser as bm
 import gui as guim
+
 from tests.test_gui import make_png
 
 

@@ -1,7 +1,15 @@
 from __future__ import annotations
+
 import unittest
+
 from fastapi import HTTPException
-from agent_platform.api.idempotency import ApiIdempotencyService, IdempotencyClaim, IdempotencyResponse
+
+from agent_platform.api.idempotency import (
+    ApiIdempotencyService,
+    IdempotencyClaim,
+    IdempotencyResponse,
+)
+
 
 class Backend:
     def __init__(self): self.rows = {}
@@ -61,7 +69,9 @@ class ApiIdempotencyServiceTests(unittest.IsolatedAsyncioTestCase):
     async def test_conflicting_payload_and_in_progress_request_are_rejected(self):
         from agent_platform.api.idempotency import request_fingerprint
         backend = Backend(); service = ApiIdempotencyService(backend)
-        operation = lambda: IdempotencyResponse(200, {}, b'ok')
+
+        def operation():
+            return IdempotencyResponse(200, {}, b'ok')
         args = dict(tenant_id='t1', principal_id='u1', method='POST', route='/runs', key='k1', body=b'one', operation=operation)
         await service.execute(**args)
         with self.assertRaises(HTTPException) as caught:

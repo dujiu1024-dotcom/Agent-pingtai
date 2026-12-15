@@ -1,9 +1,16 @@
 from __future__ import annotations
+
 import unittest
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from agent_platform.api.digital_employees import create_digital_employee_router, create_team_template_router
+
+from agent_platform.api.digital_employees import (
+    create_digital_employee_router,
+    create_team_template_router,
+)
 from agent_platform.identity.models import Principal
+
 
 class CatalogService:
     def __init__(self):

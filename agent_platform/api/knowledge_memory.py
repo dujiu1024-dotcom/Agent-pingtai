@@ -88,7 +88,7 @@ def create_knowledge_memory_router(
         # Allow registration when auth is disabled: resolvers may be None.
         # Create a no-op resolver that returns an anonymous principal.
         async def _anonymous(request):
-            from agent_platform.identity.models import Principal, AuthorizationContext
+            from agent_platform.identity.models import Principal
             return Principal(user_id="anonymous", tenant_id="anonymous", session_id=None)
         resolve_knowledge_principal = resolve_knowledge_principal or _anonymous
         resolve_memory_principal = resolve_memory_principal or _anonymous

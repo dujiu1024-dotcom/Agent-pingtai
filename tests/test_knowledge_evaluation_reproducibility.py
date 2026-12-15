@@ -4,8 +4,8 @@ import unittest
 from agent_platform.knowledge.contracts import KnowledgePrincipal, RetrievalHit
 from agent_platform.knowledge.evaluation import (
     RAGAnswerEvalCase,
-    evaluation_fingerprint,
     evaluate_answers,
+    evaluation_fingerprint,
 )
 from agent_platform.knowledge.rag import RAGAnswer
 

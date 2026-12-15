@@ -7,7 +7,9 @@ from fastapi.testclient import TestClient
 
 from agent_platform.api.connectors import create_connectors_router
 from agent_platform.control_plane.data_connectors import (
-    ConnectorPage, DataConnectorService, InMemoryConnectorRepository,
+    ConnectorPage,
+    DataConnectorService,
+    InMemoryConnectorRepository,
 )
 from agent_platform.identity.models import Principal
 

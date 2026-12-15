@@ -4,7 +4,10 @@ import unittest
 
 from agent_platform.control_plane.connector_sync import ConnectorSyncWorker
 from agent_platform.control_plane.data_connectors import (
-    ConnectorPage, DataConnection, DataConnectorService, InMemoryConnectorRepository,
+    ConnectorPage,
+    DataConnection,
+    DataConnectorService,
+    InMemoryConnectorRepository,
 )
 
 

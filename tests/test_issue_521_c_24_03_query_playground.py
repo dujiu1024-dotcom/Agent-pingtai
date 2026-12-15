@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="vite minified data-view='rag-playground'")
 import unittest
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.skipif(True, reason="vite minified data-view='rag-playground'")
 
 class RAGQueryPlaygroundUiTests(unittest.TestCase):
     def test_navigation_and_authenticated_query_controls_are_present(self):

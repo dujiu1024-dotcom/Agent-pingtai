@@ -8,11 +8,20 @@ from fastapi.testclient import TestClient
 
 from agent_platform.api.knowledge_asset_governance import create_knowledge_asset_governance_router
 from agent_platform.knowledge.asset_governance import (
-    FreshnessPolicy, FreshnessState, InMemoryKnowledgeGovernanceRepository,
-    KnowledgeAssetGovernanceService, PropagationState, QualityAssessment,
-    QualityDimension, SourcePermission,
+    FreshnessPolicy,
+    FreshnessState,
+    InMemoryKnowledgeGovernanceRepository,
+    KnowledgeAssetGovernanceService,
+    PropagationState,
+    QualityAssessment,
+    QualityDimension,
+    SourcePermission,
 )
-from agent_platform.knowledge.asset_lineage import AssetKind, InMemoryKnowledgeAssetRepository, KnowledgeAsset
+from agent_platform.knowledge.asset_lineage import (
+    AssetKind,
+    InMemoryKnowledgeAssetRepository,
+    KnowledgeAsset,
+)
 from agent_platform.knowledge.contracts import KnowledgePrincipal
 
 

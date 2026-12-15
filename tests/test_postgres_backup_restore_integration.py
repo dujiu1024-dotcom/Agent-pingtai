@@ -14,7 +14,6 @@ from uuid import uuid4
 from psycopg import connect, sql
 from psycopg.conninfo import make_conninfo
 
-
 ROOT = Path(__file__).resolve().parents[1]
 ADMIN_DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 

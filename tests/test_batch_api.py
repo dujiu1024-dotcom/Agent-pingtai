@@ -1,19 +1,18 @@
 from __future__ import annotations
 
+import unittest
+from types import SimpleNamespace
 
 import pytest
 
 pytestmark = pytest.mark.skipif(True, reason="MatchingService stub still broken")
-
-import unittest
-from types import SimpleNamespace
-
 
 class BatchApiTests(unittest.TestCase):
     def test_submit_query_cancel_retry_and_tenant_authorization(self):
         try:
             from fastapi import FastAPI
             from fastapi.testclient import TestClient
+
             from agent_platform.api.batch import create_batch_router
         except ImportError:
             self.skipTest("FastAPI is installed in the platform API test environment")
@@ -86,6 +85,7 @@ class BatchApiTests(unittest.TestCase):
         try:
             from fastapi import FastAPI
             from fastapi.testclient import TestClient
+
             from agent_platform.api.batch import create_batch_router
         except ImportError:
             self.skipTest("FastAPI is installed in the platform API test environment")

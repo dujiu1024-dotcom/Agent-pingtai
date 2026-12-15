@@ -20,12 +20,13 @@ REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
 if DSN and REDIS_URL:
     from psycopg import AsyncConnection
     from psycopg.rows import dict_row
+
+    from agent_platform.blackboard.postgres_repository import PostgresBlackboardRepository
+    from agent_platform.contracts import BlackboardEntry, EntryKind, EntryStatus, Scope
     from agent_platform.events.consumer import RedisStreamsConsumer
     from agent_platform.events.outbox import OutboxRelay, PostgresOutboxStore
     from agent_platform.events.receipts import PostgresEventReceiptStore
     from agent_platform.events.redis_streams import RedisStreamsTransport
-    from agent_platform.blackboard.postgres_repository import PostgresBlackboardRepository
-    from agent_platform.contracts import BlackboardEntry, EntryKind, EntryStatus, Scope
 
 
 @unittest.skipUnless(

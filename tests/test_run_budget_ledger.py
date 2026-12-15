@@ -6,7 +6,10 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 from agent_platform.quotas.run_ledger import (
-    PostgresRunBudgetLedger, _validate_budget, _validate_counter, _validate_money,
+    PostgresRunBudgetLedger,
+    _validate_budget,
+    _validate_counter,
+    _validate_money,
 )
 
 

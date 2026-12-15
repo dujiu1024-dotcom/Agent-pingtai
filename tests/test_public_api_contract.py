@@ -1,11 +1,8 @@
 from __future__ import annotations
 
+import unittest
 
 import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="ValueError not raised - still failing")
-
-import unittest
 
 from agent_platform.api.contract import (
     API_V1_PREFIX,
@@ -24,6 +21,7 @@ from agent_platform.api.contract import (
 )
 from agent_platform.sdk.client import PlatformClient
 
+pytestmark = pytest.mark.skipif(True, reason="ValueError not raised - still failing")
 
 class PublicApiContractTests(unittest.TestCase):
     def test_deprecation_lifecycle_headers_are_explicit_and_rfc_formatted(self):

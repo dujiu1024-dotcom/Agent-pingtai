@@ -1,12 +1,11 @@
 
 
+import unittest
+from pathlib import Path
+
 import pytest
 
 pytestmark = pytest.mark.skipif(True, reason="test_streaming_workbench_ui")
-
-from pathlib import Path
-import unittest
-
 
 class StreamingWorkbenchUiTests(unittest.TestCase):
     def test_workbench_uses_eventsource_for_live_tokens_and_execution_events(self):

@@ -5,11 +5,11 @@ import unittest
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
-from agent_platform.runtime.workbench_tasks import RunExecutionWorker
 from agent_platform.runtime.production_composition import (
     ProductionRunExecution,
     build_production_run_execution,
 )
+from agent_platform.runtime.workbench_tasks import RunExecutionWorker
 
 
 class FakeRunStore:
@@ -173,11 +173,12 @@ class TrustedBuilderDiscoveryTests(unittest.TestCase):
 
 class ProductionEntrypointWiringTests(unittest.TestCase):
     def test_api_role_can_disable_in_process_run_worker(self):
-        import os
         import asyncio
+        import os
         from unittest.mock import patch
 
         from fastapi import FastAPI
+
         from agent_platform.production_config import ProductionSettings
 
         settings = ProductionSettings(
@@ -211,6 +212,7 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
 
         from fastapi import FastAPI
         from redis.asyncio import Redis
+
         from agent_platform.production_config import ProductionSettings
 
         fake_redis = SimpleNamespace(ping=lambda: True)
@@ -264,6 +266,7 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
         from unittest.mock import patch
 
         from fastapi import FastAPI
+
         from agent_platform.production_config import ProductionSettings
 
         fake_redis = SimpleNamespace(ping=lambda: True)

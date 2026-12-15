@@ -6,7 +6,6 @@ No live server, external identity provider, or real infrastructure is required.
 from __future__ import annotations
 
 import unittest
-from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 

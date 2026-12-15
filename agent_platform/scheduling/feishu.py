@@ -110,7 +110,6 @@ def load_feishu_config(repo_root: Path | None = None) -> FeishuConfig:
     # 多 bot 支持：FEISHU_BOT=secretary/keeper 时，app_id/secret 按 bot 名定位。
     # app_id 取 config.json 的 bots[name].app_id；secret 优先 Keychain，回退 env/.env。
     bot_name = os.environ.get("FEISHU_BOT", "").strip()
-    secret_source = sources[0] if sources else ""
     if bot_name:
         prod_apps = _read_feishu_apps_config(root).get("prod") or {}
         bot = (prod_apps.get("bots") or {}).get(bot_name) or {}

@@ -1,5 +1,7 @@
 """Static contract tests for the C-29-03 Workbench replay surface."""
 
+from pathlib import Path
+
 import pytest
 
 # vite production bundle minifies React attributes and renames ids; the
@@ -9,8 +11,6 @@ pytestmark = pytest.mark.skipif(
     True, reason="vite production bundle renames/minifies tokens; "
                  "see test_platform_workbench_flow_ui.py for rationale"
 )
-
-from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 

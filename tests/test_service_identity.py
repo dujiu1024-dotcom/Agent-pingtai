@@ -4,7 +4,9 @@ from datetime import datetime, timedelta, timezone
 
 from agent_platform.identity.models import ResourceRef
 from agent_platform.identity.service_accounts import (
-    ServiceIdentityError, ServiceIdentityService, _Credential,
+    ServiceIdentityError,
+    ServiceIdentityService,
+    _Credential,
 )
 
 

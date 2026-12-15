@@ -1,13 +1,13 @@
 """B1-04: trusted tool-approval closed loop (gateway -> executor -> decision)."""
 from __future__ import annotations
 
+import json
+import os
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping
 from uuid import UUID, uuid4
-import json
-import os
 
 from agent_platform.approval.executor import (
     ApprovalExecutionFailed,

@@ -9,7 +9,7 @@ expired approval fails the Run instead of silently continuing.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Any, Awaitable, Callable, Mapping
 
 from agent_platform.approval.policy import RiskLevel

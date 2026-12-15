@@ -1,9 +1,13 @@
-from datetime import datetime, time, timezone
 import unittest
+from datetime import datetime, time, timezone
 
 from agent_platform.deployment import (
-    Deployment, DeploymentState, DeploymentStrategy, HealthSnapshot,
-    MaintenanceWindow, build_rollout_policy,
+    Deployment,
+    DeploymentState,
+    DeploymentStrategy,
+    HealthSnapshot,
+    MaintenanceWindow,
+    build_rollout_policy,
 )
 
 

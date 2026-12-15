@@ -13,7 +13,6 @@ from agent_platform.configuration.environment import load_env_files
 load_env_files()
 
 from agent_platform.production import create_production_app  # noqa: E402
-
 from deploy.local_runtime import build_run_execution  # noqa: E402
 from deploy.local_storage import LocalFileObjectStorage  # noqa: E402
 

@@ -1,12 +1,12 @@
 
 # Mark skipped: Strands MCP optional dependency not installed
-import pytest
-pytestmark = pytest.mark.skip(reason="Strands optional harness not installed")
 import asyncio
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
 
 from agent_platform.contracts import ModelTemplateRef, RunContext
 from agent_platform.models.templates import ModelTemplateRegistry
@@ -20,6 +20,7 @@ from agent_platform.runtime.protocols import (
 )
 from agent_platform.runtime.strands_agents import StrandsAgentsAdapter
 
+pytestmark = pytest.mark.skip(reason="Strands optional harness not installed")
 
 class FakeModel:
     def __init__(self, **kwargs):

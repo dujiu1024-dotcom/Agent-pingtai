@@ -34,21 +34,20 @@ from agent_platform.control_plane.postgres import (
 from agent_platform.control_plane.registry import RegistryService
 from agent_platform.identity.models import ResourceRef
 from agent_platform.identity.service import AuthorizationDenied
-from agent_platform.quotas.pricing import (
-    CatalogModelCostEstimator,
-    ModelPricingCatalog,
-    PricingCard,
-)
 from agent_platform.models.registry_resolver import RegistryModelResolver
 from agent_platform.models.runtime_router import (
     OpenAICompatibleHTTPTransport,
     OpenAICompatibleModelRouter,
     PostgresModelUsageRecorder,
 )
-from agent_platform.models.circuit_breaker import AsyncCircuitBreaker
-from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
-from agent_platform.quotas.token_estimator import TokenEstimate, TokenEstimationError
 from agent_platform.observability.run_trace import PostgresRunTraceRepository, RunTraceService
+from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
+from agent_platform.quotas.pricing import (
+    CatalogModelCostEstimator,
+    ModelPricingCatalog,
+    PricingCard,
+)
+from agent_platform.quotas.token_estimator import TokenEstimate, TokenEstimationError
 from agent_platform.runtime.langgraph_adapter import build_state_graph, postgres_checkpointer
 from agent_platform.runtime.postgres_registry_snapshot import PostgresRunSnapshotStore
 from agent_platform.runtime.production_composition import (
@@ -59,9 +58,8 @@ from agent_platform.runtime.registry_runtime import (
     RegistryRuntimeAssembler,
     RegistryRuntimeProvider,
 )
-from agent_platform.tools.registry_tools import (
-    REGISTRY_TOOL_HANDLERS, tool_schemas_for_llm,
-)
+from agent_platform.runtime.registry_snapshot import RunRegistrySnapshotService
+from agent_platform.runtime.workbench_tasks import RegistryLangGraphExecutorResolver
 from agent_platform.tools.gateway import (
     SupervisedToolGateway,
     ToolApprovalRequired,
@@ -70,8 +68,10 @@ from agent_platform.tools.gateway import (
     ToolExecutionDenied,
 )
 from agent_platform.tools.idempotency import PostgresToolEffectStore
-from agent_platform.runtime.registry_snapshot import RunRegistrySnapshotService
-from agent_platform.runtime.workbench_tasks import RegistryLangGraphExecutorResolver
+from agent_platform.tools.registry_tools import (
+    REGISTRY_TOOL_HANDLERS,
+    tool_schemas_for_llm,
+)
 
 SECRET_REF = "secret://fde/models/sensenova"
 
@@ -158,8 +158,8 @@ class _LocalSkillReviewer:
             return {"skill_id": item.item_id, "mode": "lightweight",
                     "tool_ids": definition.get("tool_ids", [])}
         raise RuntimeError(
-            f"本地部署不支持重型 Skill（需要 artifact registry）；"
-            f"用 mode=lightweight + tool_ids 即可"
+            "本地部署不支持重型 Skill（需要 artifact registry）；"
+            "用 mode=lightweight + tool_ids 即可"
         )
 
 
@@ -227,9 +227,7 @@ def _truncate_json_for_preview(obj: Any, max_chars: int = 600) -> str:
     cut = max_chars
     truncated = text[:cut]
     # 从尾往头扫，统计未闭合的引号和括号
-    in_string = False
     escape = False
-    single_quotes = 0  # 实际上 JSON 只用双引号
     depth_brace = 0
     depth_bracket = 0
     quote_open = False

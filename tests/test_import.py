@@ -6,16 +6,18 @@ import contextlib
 import io
 import json
 import sys
-import pytest
-pytestmark = pytest.mark.skipif(True, reason="Dependencies not present in this repo refactor")
 import tarfile
 import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import agency  # noqa: E402
+
+pytestmark = pytest.mark.skipif(True, reason="Dependencies not present in this repo refactor")
 
 
 def archive_with(path, name="agency.py", text="print('ok')\n"):
