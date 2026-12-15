@@ -1,7 +1,7 @@
 name: frontend-cutover-contract
 
-# 原 Issue #752 cutover 回滚判定脚本（scripts/frontend_cutover_policy.py）已随
-# legacy v1 清理移除，契约改由现行的前端双模式集成 + Web 路由契约用例承接。
+# 原 Issue #752 cutover 回滚判定脚本已随 legacy v1 清理移除，
+# 契约改由现行的前端双模式集成 + Web 路由契约用例承接。
 
 on:
   pull_request:
