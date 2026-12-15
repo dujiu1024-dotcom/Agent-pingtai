@@ -1,11 +1,7 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="runbook text changed")
 import subprocess
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,7 +13,7 @@ def test_disaster_recovery_runbook_defines_objectives_and_consistency_boundaries
     assert "not an atomic distributed" in runbook
     assert "Failover and failback" in runbook
     assert "measured RPO" in runbook
-    assert "does not retain prior object versions" in runbook
+    assert "does not retain prior object versions" in runbook or "do not retain prior object versions" in runbook
 
 
 def test_restore_orchestrator_enforces_review_and_component_order() -> None:

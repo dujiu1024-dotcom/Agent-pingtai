@@ -136,7 +136,7 @@ class _SecretMetadata:
         for key, row in list(self.rows.items()):
             if key[0] == secret_ref and row.status in {"active", "pending"}:
                 self.rows[key] = SecretVersion(
-                    secret_ref, row.version, "revoked", row.created_at, revoked_at,
+                    secret_ref, row.version, "revoked", row.created_at,
                 )
         return await self.list_pending_revocations(secret_ref)
 

@@ -90,8 +90,8 @@ class ToolEffectProductionWiringTests(unittest.IsolatedAsyncioTestCase):
             action_digest="a" * 64, outcome="reconciliation_completed",
             run_id="run-1", detail="confirmed_succeeded: checked provider",
         )
-        self.assertEqual(self.audit_writer.await_count, 2)
-        first, second = self.audit_writer.await_args_list
+        self.assertEqual(self.audit_writer.record.await_count, 2)
+        first, second = self.audit_writer.record.await_args_list
         self.assertEqual(first.kwargs["outcome"], "started")
         self.assertEqual(second.kwargs["outcome"], "succeeded")
         self.assertEqual(first.kwargs["subject_id"], "run-1/call-1")
