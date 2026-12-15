@@ -4,12 +4,31 @@ from __future__ import annotations
 
 import asyncio
 import os
+import traceback
 import unittest
 from pathlib import Path
 from uuid import uuid4
 
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
+STEP_TIMEOUT_SECONDS = float(os.environ.get("AGENT_PLATFORM_TEST_STEP_TIMEOUT", "60"))
+
+
+async def _run_bounded(awaitable, label: str, seconds: float = STEP_TIMEOUT_SECONDS):
+    """Fail fast with the suspended coroutine stacks instead of hanging until the job timeout."""
+    task = asyncio.ensure_future(awaitable)
+    _done, pending = await asyncio.wait({task}, timeout=seconds)
+    if pending:
+        stacks = "".join(
+            f"\n--- task {other.get_coro().__qualname__}\n"
+            + "".join(traceback.format_stack(frame) for frame in other.get_stack())
+            for other in asyncio.all_tasks()
+            if other is not asyncio.current_task()
+        )
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        raise AssertionError(f"{label} was blocked for more than {seconds}s:{stacks}")
+    return task.result()
 
 if DSN and REDIS_URL:
     from psycopg import AsyncConnection
@@ -110,8 +129,9 @@ class PostgresRedisWorkerRecoveryTests(unittest.IsolatedAsyncioTestCase):
             consumer_name=self.consumer_name,
             handler=handler,
         )
-        result = await restarted_worker.consume_batch(
-            count=5, block_ms=0, pending_idle_ms=0
+        result = await _run_bounded(
+            restarted_worker.consume_batch(count=5, block_ms=0, pending_idle_ms=0),
+            "restarted worker consume_batch",
         )
 
         self.assertEqual(result["processed"], 1)
@@ -128,14 +148,17 @@ class PostgresRedisWorkerRecoveryTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_concurrent_postgres_receipt_claim_has_single_winner(self):
         event_id = str(uuid4())
-        claims = await asyncio.gather(*[
-            self.receipts.claim(
-                tenant_id=self.tenant_id,
-                consumer_name=self.consumer_name,
-                event_id=event_id,
-            )
-            for _ in range(8)
-        ])
+        claims = await _run_bounded(
+            asyncio.gather(*[
+                self.receipts.claim(
+                    tenant_id=self.tenant_id,
+                    consumer_name=self.consumer_name,
+                    event_id=event_id,
+                )
+                for _ in range(8)
+            ]),
+            "concurrent receipt claims",
+        )
         winners = [claim for claim in claims if claim is not None]
         self.assertEqual(len(winners), 1)
         self.assertTrue(await self.receipts.complete(winners[0]))

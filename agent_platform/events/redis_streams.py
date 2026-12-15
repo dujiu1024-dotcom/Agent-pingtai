@@ -70,8 +70,12 @@ class RedisStreamsTransport:
     ) -> list[tuple[str, dict[str, str]]]:
         if self._client is None:
             raise RuntimeError("RedisStreamsTransport.connect() must be called first")
+        # Redis treats BLOCK 0 as "wait forever"; callers pass 0 to mean "do not
+        # block", which redis-py expresses as block=None. Passing 0 through would
+        # hang a worker (and any drain loop) forever when no new entry is pending.
+        block = None if block_ms <= 0 else block_ms
         rows = await self._client.xreadgroup(
-            group, consumer, {self._stream(tenant_id, topic): ">"}, count=count, block=block_ms,
+            group, consumer, {self._stream(tenant_id, topic): ">"}, count=count, block=block,
         )
         return [
             (message_id, fields)

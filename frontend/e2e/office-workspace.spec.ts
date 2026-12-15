@@ -58,18 +58,27 @@ test('Office 3D scene maps live Agent state and floor metadata', async ({
     }),
   )
 
-  await page.goto('/workspace/office')
+  await page.goto('/app/workspace/office')
   await expect(
-    page.getByRole('heading', { name: '智能体工作层' }),
+    page.getByRole('heading', { level: 1, name: '智能体工作层' }),
   ).toBeVisible()
   await expect(page.getByText('实时代码助手')).toBeVisible()
   await expect(page.getByText(/运行中/).first()).toBeVisible()
-  await expect(page.locator('.office-canvas canvas')).toBeVisible()
+  // 小屏（≤760px 或触屏）自动回退到可访问的二维地图，桌面与平板保留 3D 场景。
+  const width = page.viewportSize()?.width ?? 0
+  if (width > 760) {
+    await expect(page.locator('.office-canvas canvas')).toBeVisible()
+  } else {
+    await expect(page.locator('.office-2d-map')).toBeVisible()
+  }
   await expect(page.getByText('实时状态已同步')).toBeVisible()
 
-  await page.getByRole('button', { name: /03 创新与协作层/ }).click()
+  await page
+    .getByRole('group', { name: '楼层导航' })
+    .getByRole('button', { name: /^03/ })
+    .click()
   await expect(
-    page.getByRole('heading', { name: '创新与协作层' }),
+    page.getByRole('heading', { level: 1, name: '创新与协作层' }),
   ).toBeVisible()
   await expect(page.getByText('实时代码助手')).toHaveCount(0)
 })
