@@ -57,11 +57,15 @@ export function CrudListPage({ config }: { config: CrudConfig }) {
   const [file, setFile] = useState<File | null>(null)
   const [formError, setFormError] = useState('')
   // 每个 filter 对应一个 active 索引
-  const [activeFilters, setActiveFilters] = useState<Record<string, number>>(() => {
-    const init: Record<string, number> = {}
-    config.filters?.forEach((f) => { init[f.key] = 0 })
-    return init
-  })
+  const [activeFilters, setActiveFilters] = useState<Record<string, number>>(
+    () => {
+      const init: Record<string, number> = {}
+      config.filters?.forEach((f) => {
+        init[f.key] = 0
+      })
+      return init
+    },
+  )
   // 分页：客户端分页（每页 10 条）
   const PAGE_SIZE = 10
   const [page, setPage] = useState(0)
@@ -97,9 +101,14 @@ export function CrudListPage({ config }: { config: CrudConfig }) {
   // 客户端分页
   const totalPages = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE))
   const safePage = Math.min(page, totalPages - 1)
-  const pagedRows = filteredRows.slice(safePage * PAGE_SIZE, (safePage + 1) * PAGE_SIZE)
+  const pagedRows = filteredRows.slice(
+    safePage * PAGE_SIZE,
+    (safePage + 1) * PAGE_SIZE,
+  )
   // 切换 filter 时重置 page
-  useEffect(() => { setPage(0) }, [activeFilters])
+  useEffect(() => {
+    setPage(0)
+  }, [activeFilters])
   const columns = config.columns ?? (rows[0] ? Object.keys(rows[0]) : [])
   const modalOpen = creating || editing !== null
   const editingMode = editing !== null
@@ -206,7 +215,9 @@ export function CrudListPage({ config }: { config: CrudConfig }) {
             <div key={filter.key} className="crud-filter-group">
               <span className="crud-filter-label">{filter.label}</span>
               {filter.groups.map((group, idx) => {
-                const count = rows.filter((row) => group.test(row[filter.key])).length
+                const count = rows.filter((row) =>
+                  group.test(row[filter.key]),
+                ).length
                 const active = (activeFilters[filter.key] ?? 0) === idx
                 return (
                   <button
@@ -214,7 +225,10 @@ export function CrudListPage({ config }: { config: CrudConfig }) {
                     type="button"
                     className={`crud-filter-chip${active ? ' active' : ''}`}
                     onClick={() =>
-                      setActiveFilters((prev) => ({ ...prev, [filter.key]: idx }))
+                      setActiveFilters((prev) => ({
+                        ...prev,
+                        [filter.key]: idx,
+                      }))
                     }
                   >
                     {group.label}
@@ -362,9 +376,15 @@ export function CrudListPage({ config }: { config: CrudConfig }) {
                 </button>
                 {/* 页码按钮：最多显示 5 个，当前页居中 */}
                 {(() => {
-                  const start = Math.max(0, Math.min(safePage - 2, totalPages - 5))
+                  const start = Math.max(
+                    0,
+                    Math.min(safePage - 2, totalPages - 5),
+                  )
                   const end = Math.min(totalPages, start + 5)
-                  const pages = Array.from({ length: end - start }, (_, i) => start + i)
+                  const pages = Array.from(
+                    { length: end - start },
+                    (_, i) => start + i,
+                  )
                   return pages.map((p) => (
                     <button
                       key={p}
@@ -380,7 +400,9 @@ export function CrudListPage({ config }: { config: CrudConfig }) {
                   className="crud-page-btn"
                   type="button"
                   disabled={safePage >= totalPages - 1}
-                  onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+                  onClick={() =>
+                    setPage((p) => Math.min(totalPages - 1, p + 1))
+                  }
                 >
                   下一页
                 </button>

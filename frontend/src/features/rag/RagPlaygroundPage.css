@@ -6,7 +6,9 @@
 
 .rag-settings {
   display: grid;
-  grid-template-columns: minmax(200px, 1.4fr) minmax(120px, 0.7fr) minmax(120px, 0.7fr) auto;
+  grid-template-columns:
+    minmax(200px, 1.4fr) minmax(120px, 0.7fr) minmax(120px, 0.7fr)
+    auto;
   align-items: end;
   gap: 14px;
   padding: 16px 18px;

@@ -20,7 +20,11 @@ export function buildTaskRunTimelineEntries(
     .flatMap((events, index) => {
       const run = runs[index]
       if (!run) return []
-      return events.map((event) => ({ task: run.task, runId: run.runId, event }))
+      return events.map((event) => ({
+        task: run.task,
+        runId: run.runId,
+        event,
+      }))
     })
     .sort(
       (a, b) =>

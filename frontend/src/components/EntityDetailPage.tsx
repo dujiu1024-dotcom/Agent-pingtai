@@ -94,9 +94,7 @@ function DetailBody({ data }: { data: unknown }) {
                   {items.map((item, index) => (
                     <tr key={index}>
                       <td>
-                        <pre className="detail-json">
-                          {localizedJson(item)}
-                        </pre>
+                        <pre className="detail-json">{localizedJson(item)}</pre>
                       </td>
                     </tr>
                   ))}
@@ -362,9 +360,7 @@ function RegistryItemDetailPage({
 
   const disableItem = () => {
     if (
-      !window.confirm(
-        `确认停用 ${itemId}？停用后运行时不会再解析到该条目。`,
-      )
+      !window.confirm(`确认停用 ${itemId}？停用后运行时不会再解析到该条目。`)
     ) {
       return
     }
@@ -379,9 +375,7 @@ function RegistryItemDetailPage({
         <p>
           {label}：{itemId}
         </p>
-        <small>
-          保存会生成新版本，发布或回滚后运行时才会解析新版本。
-        </small>
+        <small>保存会生成新版本，发布或回滚后运行时才会解析新版本。</small>
       </div>
 
       <div className="detail-actions">
@@ -422,7 +416,9 @@ function RegistryItemDetailPage({
         />
       )}
       {active.data && (
-        <DetailFields data={active.data as unknown as Record<string, unknown>} />
+        <DetailFields
+          data={active.data as unknown as Record<string, unknown>}
+        />
       )}
 
       <h2 className="detail-section-title">
@@ -559,9 +555,9 @@ function RegistryItemDetailPage({
           {comparable && diff.data && (
             <>
               <p className="detail-empty">
-                v{diff.data.from_version}（{valueLabel(diff.data.from_status)}）→ v
-                {diff.data.to_version}（{valueLabel(diff.data.to_status)}），共{' '}
-                {diff.data.changes.length} 处变更。
+                v{diff.data.from_version}（{valueLabel(diff.data.from_status)}
+                ）→ v{diff.data.to_version}（{valueLabel(diff.data.to_status)}
+                ），共 {diff.data.changes.length} 处变更。
               </p>
               {diff.data.changes.length === 0 ? (
                 <p className="detail-empty">两个版本的定义完全一致。</p>
@@ -580,7 +576,10 @@ function RegistryItemDetailPage({
                       {diff.data.changes.map((change, index) => (
                         <tr key={`${change.path}-${change.operation}-${index}`}>
                           <td className="cell-nowrap">{change.path}</td>
-                          <td>{DIFF_OPERATIONS[change.operation] ?? change.operation}</td>
+                          <td>
+                            {DIFF_OPERATIONS[change.operation] ??
+                              change.operation}
+                          </td>
                           <td>{diffText(change.before)}</td>
                           <td>{diffText(change.after)}</td>
                         </tr>
@@ -668,11 +667,20 @@ export function DetailRoutePage({ path }: { path: string }) {
 // --------------------------------------------------------------------------- File Preview
 
 /** Simple file previewer: fetch binary blob + render by media type. */
-function FilePreview({ assetId, mediaType }: { assetId: string; mediaType?: string }) {
+function FilePreview({
+  assetId,
+  mediaType,
+}: {
+  assetId: string
+  mediaType?: string
+}) {
   const previewQuery = useQuery({
     queryKey: ['file-preview', assetId],
     queryFn: async () => {
-      return apiClient.get<Blob>(`/platform/v1/files/${encodeURIComponent(assetId)}/content`, { responseType: 'blob', etag: false })
+      return apiClient.get<Blob>(
+        `/platform/v1/files/${encodeURIComponent(assetId)}/content`,
+        { responseType: 'blob', etag: false },
+      )
     },
     retry: false,
   })
@@ -682,7 +690,11 @@ function FilePreview({ assetId, mediaType }: { assetId: string; mediaType?: stri
     return (
       <ErrorState
         title="文件内容加载失败"
-        description={previewQuery.error instanceof Error ? previewQuery.error.message : '无法预览'}
+        description={
+          previewQuery.error instanceof Error
+            ? previewQuery.error.message
+            : '无法预览'
+        }
       />
     )
 
@@ -691,7 +703,11 @@ function FilePreview({ assetId, mediaType }: { assetId: string; mediaType?: stri
   const url = URL.createObjectURL(blob)
   const kb = Math.round(blob.size / 1024)
 
-  const isText = type.startsWith('text/') || type === 'application/json' || type.endsWith('+json') || type.includes('xml')
+  const isText =
+    type.startsWith('text/') ||
+    type === 'application/json' ||
+    type.endsWith('+json') ||
+    type.includes('xml')
   const isImage = type.startsWith('image/')
   const isPdf = type === 'application/pdf'
   const isCsv = type === 'text/csv'
@@ -732,8 +748,14 @@ function FilePreview({ assetId, mediaType }: { assetId: string; mediaType?: stri
       <p>
         当前文件类型 <code>{type}</code> 暂不支持在线预览。
       </p>
-      <p>文件大小：{kb} KB · {blob.size.toLocaleString()} 字节</p>
-      <a className="btn btn-primary" href={`/api/platform/v1/files/${encodeURIComponent(assetId)}/content`} download>
+      <p>
+        文件大小：{kb} KB · {blob.size.toLocaleString()} 字节
+      </p>
+      <a
+        className="btn btn-primary"
+        href={`/api/platform/v1/files/${encodeURIComponent(assetId)}/content`}
+        download
+      >
         下载文件
       </a>
     </div>
@@ -755,7 +777,11 @@ function TextBlobView({ blob, maxBytes }: { blob: Blob; maxBytes: number }) {
   return (
     <>
       <pre className="file-preview-text">{text}</pre>
-      {truncated && <p className="file-preview-truncated">仅预览前 {(maxBytes / 1024).toFixed(0)} KB，完整内容请下载。</p>}
+      {truncated && (
+        <p className="file-preview-truncated">
+          仅预览前 {(maxBytes / 1024).toFixed(0)} KB，完整内容请下载。
+        </p>
+      )}
     </>
   )
 }
@@ -764,16 +790,26 @@ function TextBlobView({ blob, maxBytes }: { blob: Blob; maxBytes: number }) {
 export function FileDetailPage({ fileId }: { fileId: string }) {
   const metaQuery = useQuery({
     queryKey: ['entity-detail', `/platform/v1/files/${fileId}/metadata`],
-    queryFn: () => apiClient.get<Record<string, unknown>>(`/platform/v1/files/${fileId}/metadata`),
+    queryFn: () =>
+      apiClient.get<Record<string, unknown>>(
+        `/platform/v1/files/${fileId}/metadata`,
+      ),
     retry: false,
   })
 
   // 固定展示顺序，过滤掉 asset_id（文件 ID 不展示）
   const FIELD_ORDER = [
-    'filename', 'status', 'media_type', 'size_bytes',
-    'agent_id', 'owner_id',
-    'session_label', 'project_id',
-    'sha256', 'version', 'created_at',
+    'filename',
+    'status',
+    'media_type',
+    'size_bytes',
+    'agent_id',
+    'owner_id',
+    'session_label',
+    'project_id',
+    'sha256',
+    'version',
+    'created_at',
   ]
 
   const data = metaQuery.data ?? {}
@@ -782,16 +818,26 @@ export function FileDetailPage({ fileId }: { fileId: string }) {
     <section className="page-content">
       <div className="page-heading">
         <p className="eyebrow">文件详情</p>
-        <h1>{typeof data.filename === 'string' ? data.filename : '文件详情'}</h1>
+        <h1>
+          {typeof data.filename === 'string' ? data.filename : '文件详情'}
+        </h1>
         {metaQuery.data && (
           <p className="muted">
-            {String(metaQuery.data.media_type ?? '')} · {String(metaQuery.data.size_bytes ?? 0)} 字节
+            {String(metaQuery.data.media_type ?? '')} ·{' '}
+            {String(metaQuery.data.size_bytes ?? 0)} 字节
           </p>
         )}
       </div>
       {metaQuery.isPending && <LoadingState />}
       {metaQuery.isError && (
-        <ErrorState description={metaQuery.error instanceof Error ? metaQuery.error.message : '详情加载失败'} onRetry={() => void metaQuery.refetch()} />
+        <ErrorState
+          description={
+            metaQuery.error instanceof Error
+              ? metaQuery.error.message
+              : '详情加载失败'
+          }
+          onRetry={() => void metaQuery.refetch()}
+        />
       )}
       {metaQuery.data && (
         <>
@@ -814,14 +860,17 @@ export function FileDetailPage({ fileId }: { fileId: string }) {
                 }
                 if (!(key in data)) return null
                 const value = data[key]
-                if (value === null || value === undefined || value === '') return null
+                if (value === null || value === undefined || value === '')
+                  return null
                 const compound = isRecord(value) || Array.isArray(value)
                 return (
                   <div key={key} className="detail-field">
                     <dt>{fieldLabel(key)}</dt>
                     <dd>
                       {compound ? (
-                        <pre className="detail-json">{localizedJson(value)}</pre>
+                        <pre className="detail-json">
+                          {localizedJson(value)}
+                        </pre>
                       ) : (
                         displayValue(key, value)
                       )}
@@ -833,7 +882,14 @@ export function FileDetailPage({ fileId }: { fileId: string }) {
           </div>
           <div className="detail-block">
             <h2>文件预览</h2>
-            <FilePreview assetId={fileId} mediaType={typeof data.media_type === 'string' ? data.media_type : undefined} />
+            <FilePreview
+              assetId={fileId}
+              mediaType={
+                typeof data.media_type === 'string'
+                  ? data.media_type
+                  : undefined
+              }
+            />
           </div>
         </>
       )}

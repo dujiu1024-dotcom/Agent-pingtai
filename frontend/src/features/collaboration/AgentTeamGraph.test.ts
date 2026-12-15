@@ -6,9 +6,22 @@ import {
 } from './AgentTeamGraph'
 
 const agents = [
-  { item_id: 'researcher-1', definition: { name: 'Researcher', team_name: 'Research', role: 'researcher' } },
-  { item_id: 'critic-1', definition: { name: 'Critic', department: 'Research', role: 'reviewer' } },
-  { item_id: 'writer-1', definition: { name: 'Writer', team: 'Content', role: 'writer' } },
+  {
+    item_id: 'researcher-1',
+    definition: {
+      name: 'Researcher',
+      team_name: 'Research',
+      role: 'researcher',
+    },
+  },
+  {
+    item_id: 'critic-1',
+    definition: { name: 'Critic', department: 'Research', role: 'reviewer' },
+  },
+  {
+    item_id: 'writer-1',
+    definition: { name: 'Writer', team: 'Content', role: 'writer' },
+  },
   { item_id: 'unassigned-1', definition: { name: 'Unassigned' } },
 ]
 
@@ -21,16 +34,28 @@ describe('Agent team directory adapters', () => {
   })
 
   it('filters members by declared team and role', () => {
-    expect(filterAgentTeamMembers(agents, 'Research', 'all', '').map((item) => item.item_id))
-      .toEqual(['researcher-1', 'critic-1'])
-    expect(filterAgentTeamMembers(agents, 'all', 'reviewer', '').map((item) => item.item_id))
-      .toEqual(['critic-1'])
+    expect(
+      filterAgentTeamMembers(agents, 'Research', 'all', '').map(
+        (item) => item.item_id,
+      ),
+    ).toEqual(['researcher-1', 'critic-1'])
+    expect(
+      filterAgentTeamMembers(agents, 'all', 'reviewer', '').map(
+        (item) => item.item_id,
+      ),
+    ).toEqual(['critic-1'])
   })
 
   it('searches member name and identifier case-insensitively', () => {
-    expect(filterAgentTeamMembers(agents, 'all', 'all', 'WRITER').map((item) => item.item_id))
-      .toEqual(['writer-1'])
-    expect(filterAgentTeamMembers(agents, 'all', 'all', 'critic-1').map((item) => item.item_id))
-      .toEqual(['critic-1'])
+    expect(
+      filterAgentTeamMembers(agents, 'all', 'all', 'WRITER').map(
+        (item) => item.item_id,
+      ),
+    ).toEqual(['writer-1'])
+    expect(
+      filterAgentTeamMembers(agents, 'all', 'all', 'critic-1').map(
+        (item) => item.item_id,
+      ),
+    ).toEqual(['critic-1'])
   })
 })

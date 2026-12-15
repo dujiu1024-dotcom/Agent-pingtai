@@ -50,7 +50,9 @@ export function Pagination({
         </button>
         {pages.map((p, i) =>
           p === '…' ? (
-            <span key={`e${i}`} className="pagination-ellipsis">…</span>
+            <span key={`e${i}`} className="pagination-ellipsis">
+              …
+            </span>
           ) : (
             <button
               key={p}
@@ -78,7 +80,9 @@ export function Pagination({
             onChange={(e) => onPageSizeChange(Number(e.target.value))}
           >
             {pageSizeOptions.map((n) => (
-              <option key={n} value={n}>{n} 条/页</option>
+              <option key={n} value={n}>
+                {n} 条/页
+              </option>
             ))}
           </select>
         )}

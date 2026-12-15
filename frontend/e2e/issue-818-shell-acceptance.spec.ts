@@ -40,9 +40,10 @@ test.describe('Issue #818 navigation, top bar and route guard', () => {
     await expect(homeLink).toHaveAttribute('aria-current', 'page')
     await expect(homeLink).toHaveCSS('color', 'rgb(47, 106, 240)')
     await navigation.getByRole('link', { name: '成本分摊' }).hover()
-    await expect(
-      navigation.getByRole('link', { name: '成本分摊' }),
-    ).toHaveCSS('color', 'rgb(47, 106, 240)')
+    await expect(navigation.getByRole('link', { name: '成本分摊' })).toHaveCSS(
+      'color',
+      'rgb(47, 106, 240)',
+    )
 
     await navigation.getByRole('link', { name: '3D 办公室' }).click()
     await expect(page).toHaveURL(/\/app\/workspace\/office$/)
@@ -62,13 +63,9 @@ test.describe('Issue #818 navigation, top bar and route guard', () => {
     await stubBootstrap(page)
     await page.goto('/app/workspace/overview')
 
-    await expect(
-      page.getByRole('link', { name: '打开全局搜索' }),
-    ).toBeVisible()
+    await expect(page.getByRole('link', { name: '打开全局搜索' })).toBeVisible()
     await expect(page.getByText('搜索 Agent、任务、文档…')).toBeVisible()
-    await expect(
-      page.getByRole('link', { name: '打开通知中心' }),
-    ).toBeVisible()
+    await expect(page.getByRole('link', { name: '打开通知中心' })).toBeVisible()
     await expect(page.locator('.topbar .avatar')).toBeVisible()
 
     await page.getByRole('button', { name: '折叠导航' }).click()
@@ -76,9 +73,7 @@ test.describe('Issue #818 navigation, top bar and route guard', () => {
       page.getByRole('status').filter({ hasText: '已收起侧边栏（演示）' }),
     ).toBeVisible()
     await page.getByRole('button', { name: '展开导航' }).click()
-    await expect(
-      page.getByText('已收起侧边栏（演示）'),
-    ).toHaveCount(0)
+    await expect(page.getByText('已收起侧边栏（演示）')).toHaveCount(0)
   })
 
   test('redirects no-auth login and initialization routes to the workspace', async ({

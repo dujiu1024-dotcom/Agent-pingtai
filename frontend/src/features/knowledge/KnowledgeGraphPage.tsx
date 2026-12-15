@@ -124,7 +124,9 @@ export function KnowledgeGraphPage() {
   const jobsQuery = useQuery({
     queryKey: ['graph', 'extractions'],
     queryFn: () =>
-      apiClient.get<{ items: ExtractionJob[] }>('/platform/v1/graph/extractions?limit=1'),
+      apiClient.get<{ items: ExtractionJob[] }>(
+        '/platform/v1/graph/extractions?limit=1',
+      ),
     refetchInterval: 5000,
     retry: false,
   })
@@ -162,7 +164,9 @@ export function KnowledgeGraphPage() {
     queryFn: () => {
       const params = new URLSearchParams({ q: submitted, limit: '50' })
       if (entityType) params.set('entity_type', entityType)
-      return apiClient.get<EntityResponse>(`/platform/v1/graph/entities?${params}`)
+      return apiClient.get<EntityResponse>(
+        `/platform/v1/graph/entities?${params}`,
+      )
     },
     retry: false,
   })
@@ -182,11 +186,13 @@ export function KnowledgeGraphPage() {
     enabled: Boolean(selectedId),
     queryFn: () =>
       apiClient.get<NeighborResponse>(
-        `/platform/v1/graph/entities/${encodeURIComponent(selectedId)}/neighbors?${new URLSearchParams({
-          direction: 'both',
-          depth: '1',
-          limit: '24',
-        })}`,
+        `/platform/v1/graph/entities/${encodeURIComponent(selectedId)}/neighbors?${new URLSearchParams(
+          {
+            direction: 'both',
+            depth: '1',
+            limit: '24',
+          },
+        )}`,
       ),
     retry: false,
   })
@@ -200,20 +206,26 @@ export function KnowledgeGraphPage() {
   }
 
   const entities = entitiesQuery.data?.items ?? []
-  const selected = entities.find((entity) => entity.entity_id === selectedId) ?? null
+  const selected =
+    entities.find((entity) => entity.entity_id === selectedId) ?? null
   const neighbors = neighborsQuery.data
   const graphEntities = neighbors?.entities ?? (selected ? [selected] : [])
   const graphRelations = neighbors?.relations ?? []
-  const names = new Map(graphEntities.map((entity) => [entity.entity_id, entity.name]))
+  const names = new Map(
+    graphEntities.map((entity) => [entity.entity_id, entity.name]),
+  )
 
   const positions = new Map<string, { x: number; y: number }>()
   const centerId = selected?.entity_id ?? graphEntities[0]?.entity_id
   if (centerId) {
     positions.set(centerId, { x: 330, y: 210 })
-    const others = graphEntities.filter((entity) => entity.entity_id !== centerId)
+    const others = graphEntities.filter(
+      (entity) => entity.entity_id !== centerId,
+    )
     const radius = Math.max(120, Math.min(170, 40 + others.length * 9))
     others.forEach((entity, index) => {
-      const angle = (index / Math.max(1, others.length)) * Math.PI * 2 - Math.PI / 2
+      const angle =
+        (index / Math.max(1, others.length)) * Math.PI * 2 - Math.PI / 2
       positions.set(entity.entity_id, {
         x: 330 + radius * Math.cos(angle),
         y: 210 + radius * Math.sin(angle),
@@ -242,7 +254,9 @@ export function KnowledgeGraphPage() {
               抽取文档数
               <select
                 value={extractLimit}
-                onChange={(event) => setExtractLimit(Number(event.target.value))}
+                onChange={(event) =>
+                  setExtractLimit(Number(event.target.value))
+                }
               >
                 <option value={5}>最近 5 篇</option>
                 <option value={10}>最近 10 篇</option>
@@ -259,16 +273,30 @@ export function KnowledgeGraphPage() {
             </button>
           </div>
         </div>
-        {extractError && <p className="graph-extract-error" role="alert">{extractError}</p>}
-        {extractMessage && <p className="graph-extract-success" role="status">{extractMessage}</p>}
+        {extractError && (
+          <p className="graph-extract-error" role="alert">
+            {extractError}
+          </p>
+        )}
+        {extractMessage && (
+          <p className="graph-extract-success" role="status">
+            {extractMessage}
+          </p>
+        )}
         {latestJob && (
           <div className={`graph-job status-${latestJob.status}`}>
-            <span className="graph-job-status">{JOB_STATUS[latestJob.status]}</span>
-            <span>进度 {latestJob.processed} / {latestJob.total}</span>
+            <span className="graph-job-status">
+              {JOB_STATUS[latestJob.status]}
+            </span>
+            <span>
+              进度 {latestJob.processed} / {latestJob.total}
+            </span>
             <span>实体 {latestJob.entity_count}</span>
             <span>关系 {latestJob.relation_count}</span>
             {latestJob.skipped > 0 && <span>跳过 {latestJob.skipped}</span>}
-            {latestJob.error && <span className="graph-job-error">{latestJob.error}</span>}
+            {latestJob.error && (
+              <span className="graph-job-error">{latestJob.error}</span>
+            )}
           </div>
         )}
       </section>
@@ -285,7 +313,10 @@ export function KnowledgeGraphPage() {
         </label>
         <label>
           实体类型
-          <select value={entityType} onChange={(event) => setEntityType(event.target.value)}>
+          <select
+            value={entityType}
+            onChange={(event) => setEntityType(event.target.value)}
+          >
             {ENTITY_TYPES.map(([value, label]) => (
               <option key={value || 'all'} value={value}>
                 {label}
@@ -293,7 +324,11 @@ export function KnowledgeGraphPage() {
             ))}
           </select>
         </label>
-        <button className="button-primary" type="submit" disabled={!query.trim()}>
+        <button
+          className="button-primary"
+          type="submit"
+          disabled={!query.trim()}
+        >
           检索实体
         </button>
       </form>
@@ -305,7 +340,9 @@ export function KnowledgeGraphPage() {
         />
       )}
 
-      {submitted && entitiesQuery.isPending && <LoadingState label="正在检索实体" />}
+      {submitted && entitiesQuery.isPending && (
+        <LoadingState label="正在检索实体" />
+      )}
 
       {submitted && entitiesQuery.isError && (
         <ErrorState
@@ -325,11 +362,36 @@ export function KnowledgeGraphPage() {
       {submitted && entities.length > 0 && (
         <>
           <div className="graph-metrics">
-            <article><span>实体数</span><strong>{metricsQuery.data?.entity_count ?? entities.length}</strong></article>
-            <article><span>关系数</span><strong>{metricsQuery.data?.relation_count ?? '—'}</strong></article>
-            <article><span>孤立实体</span><strong>{metricsQuery.data ? `${metricsQuery.data.isolated_entity_count}（${(metricsQuery.data.isolated_entity_ratio * 100).toFixed(1)}%）` : '—'}</strong></article>
-            <article><span>关系密度</span><strong>{metricsQuery.data ? metricsQuery.data.relation_density.toFixed(3) : '—'}</strong></article>
-            <article><span>连通子图</span><strong>{metricsQuery.data?.active_subgraph_count ?? '—'}</strong></article>
+            <article>
+              <span>实体数</span>
+              <strong>
+                {metricsQuery.data?.entity_count ?? entities.length}
+              </strong>
+            </article>
+            <article>
+              <span>关系数</span>
+              <strong>{metricsQuery.data?.relation_count ?? '—'}</strong>
+            </article>
+            <article>
+              <span>孤立实体</span>
+              <strong>
+                {metricsQuery.data
+                  ? `${metricsQuery.data.isolated_entity_count}（${(metricsQuery.data.isolated_entity_ratio * 100).toFixed(1)}%）`
+                  : '—'}
+              </strong>
+            </article>
+            <article>
+              <span>关系密度</span>
+              <strong>
+                {metricsQuery.data
+                  ? metricsQuery.data.relation_density.toFixed(3)
+                  : '—'}
+              </strong>
+            </article>
+            <article>
+              <span>连通子图</span>
+              <strong>{metricsQuery.data?.active_subgraph_count ?? '—'}</strong>
+            </article>
           </div>
 
           <div className="graph-layout">
@@ -343,12 +405,17 @@ export function KnowledgeGraphPage() {
                   <li key={entity.entity_id}>
                     <button
                       type="button"
-                      className={entity.entity_id === selectedId ? 'active' : ''}
+                      className={
+                        entity.entity_id === selectedId ? 'active' : ''
+                      }
                       onClick={() => setSelectedId(entity.entity_id)}
                     >
                       <span
                         className="graph-dot"
-                        style={{ background: ENTITY_COLORS[entity.entity_type] ?? '#94a3b8' }}
+                        style={{
+                          background:
+                            ENTITY_COLORS[entity.entity_type] ?? '#94a3b8',
+                        }}
                       />
                       <span className="graph-entity-copy">
                         <strong>{entity.name}</strong>
@@ -362,7 +429,10 @@ export function KnowledgeGraphPage() {
 
             <section className="graph-canvas-card">
               {!selected ? (
-                <EmptyState title="选择一个实体" description="从左侧选择实体，查看它的一跳邻居与关系。" />
+                <EmptyState
+                  title="选择一个实体"
+                  description="从左侧选择实体，查看它的一跳邻居与关系。"
+                />
               ) : neighborsQuery.isPending ? (
                 <LoadingState label="正在读取关系" />
               ) : neighborsQuery.isError ? (
@@ -376,11 +446,21 @@ export function KnowledgeGraphPage() {
                   <header className="graph-canvas-heading">
                     <div>
                       <h2>{selected.name}</h2>
-                      <p>{valueLabel(selected.entity_type)} · 一跳邻居 {Math.max(0, graphEntities.length - 1)} 个</p>
+                      <p>
+                        {valueLabel(selected.entity_type)} · 一跳邻居{' '}
+                        {Math.max(0, graphEntities.length - 1)} 个
+                      </p>
                     </div>
-                    {neighbors?.truncated && <span className="graph-truncated">结果已截断</span>}
+                    {neighbors?.truncated && (
+                      <span className="graph-truncated">结果已截断</span>
+                    )}
                   </header>
-                  <svg className="graph-canvas" viewBox="0 0 660 420" role="img" aria-label="实体关系图">
+                  <svg
+                    className="graph-canvas"
+                    viewBox="0 0 660 420"
+                    role="img"
+                    aria-label="实体关系图"
+                  >
                     {graphRelations.map((relation) => {
                       const from = positions.get(relation.source_entity_id)
                       const to = positions.get(relation.target_entity_id)
@@ -407,7 +487,9 @@ export function KnowledgeGraphPage() {
                             cx={point.x}
                             cy={point.y}
                             r={isCenter ? 16 : 11}
-                            fill={ENTITY_COLORS[entity.entity_type] ?? '#94a3b8'}
+                            fill={
+                              ENTITY_COLORS[entity.entity_type] ?? '#94a3b8'
+                            }
                             stroke={isCenter ? '#1f2a44' : '#fff'}
                             strokeWidth={isCenter ? 3 : 2}
                           />
@@ -439,8 +521,12 @@ export function KnowledgeGraphPage() {
                           {graphRelations.map((relation) => (
                             <tr key={relation.relation_id}>
                               <td>{valueLabel(relation.relation_type)}</td>
-                              <td>{names.get(relation.source_entity_id) ?? '—'}</td>
-                              <td>{names.get(relation.target_entity_id) ?? '—'}</td>
+                              <td>
+                                {names.get(relation.source_entity_id) ?? '—'}
+                              </td>
+                              <td>
+                                {names.get(relation.target_entity_id) ?? '—'}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -450,7 +536,12 @@ export function KnowledgeGraphPage() {
 
                   <details className="graph-attributes">
                     <summary>查看实体属性与来源</summary>
-                    <pre>{localizedJson({ attributes: selected.attributes, source_ref: selected.source_ref })}</pre>
+                    <pre>
+                      {localizedJson({
+                        attributes: selected.attributes,
+                        source_ref: selected.source_ref,
+                      })}
+                    </pre>
                   </details>
                 </>
               )}

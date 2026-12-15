@@ -364,7 +364,11 @@ export function valueLabel(value: unknown): string {
 
 export function eventLabel(eventType: unknown): string {
   if (typeof eventType !== 'string') return valueLabel(eventType)
-  return EVENT_LABELS[eventType] ?? EVENT_LABELS[eventType.toLowerCase()] ?? eventType
+  return (
+    EVENT_LABELS[eventType] ??
+    EVENT_LABELS[eventType.toLowerCase()] ??
+    eventType
+  )
 }
 
 export function formatDateTime(value: unknown): string {

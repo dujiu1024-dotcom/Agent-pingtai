@@ -124,7 +124,11 @@ function tokenize(md: string): Block[] {
     // ATX 标题
     const heading = /^(#{1,4})\s+(.+?)\s*#*\s*$/.exec(line)
     if (heading) {
-      blocks.push({ kind: 'heading', level: heading[1].length, content: heading[2] })
+      blocks.push({
+        kind: 'heading',
+        level: heading[1].length,
+        content: heading[2],
+      })
       i++
       continue
     }
@@ -303,7 +307,10 @@ function renderBlock(block: Block, idx: number): ReactNode {
                 <tr key={j}>
                   {row.map((cell, k) => (
                     <td key={k}>
-                      <InlineText text={cell} keyPrefix={`td${idx}-${j}-${k}`} />
+                      <InlineText
+                        text={cell}
+                        keyPrefix={`td${idx}-${j}-${k}`}
+                      />
                     </td>
                   ))}
                 </tr>

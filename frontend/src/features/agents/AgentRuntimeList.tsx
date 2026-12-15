@@ -53,7 +53,8 @@ export function AgentRuntimeList() {
       if (!task.agent_id) continue
       const current = latest.get(task.agent_id)
       const taskTime = Date.parse(task.updated_at ?? task.created_at ?? '') || 0
-      const currentTime = Date.parse(current?.updated_at ?? current?.created_at ?? '') || 0
+      const currentTime =
+        Date.parse(current?.updated_at ?? current?.created_at ?? '') || 0
       if (!current || taskTime > currentTime) latest.set(task.agent_id, task)
     }
     return latest
@@ -74,7 +75,10 @@ export function AgentRuntimeList() {
       <div className="page-heading">
         <p className="eyebrow">智能体运营 · #808</p>
         <h1>Agent 运行态</h1>
-        <p>基于租户隔离的 Agent Registry 与 Workbench Task 数据展示状态和最近执行记录。</p>
+        <p>
+          基于租户隔离的 Agent Registry 与 Workbench Task
+          数据展示状态和最近执行记录。
+        </p>
       </div>
 
       <div className="task-toolbar">
@@ -84,27 +88,37 @@ export function AgentRuntimeList() {
           value={filter}
           onChange={(event) => setFilter(event.target.value)}
         />
-        <span className="detail-empty">Registry 30 秒刷新 · 最近任务 15 秒刷新</span>
+        <span className="detail-empty">
+          Registry 30 秒刷新 · 最近任务 15 秒刷新
+        </span>
       </div>
 
       {agents.isPending && <LoadingState label="正在加载 Agent Registry" />}
       {agents.isError && (
         <ErrorState
           title="Agent Registry 加载失败"
-          description={agents.error instanceof Error ? agents.error.message : '请求失败'}
+          description={
+            agents.error instanceof Error ? agents.error.message : '请求失败'
+          }
           onRetry={() => void agents.refetch()}
         />
       )}
       {agents.data && tasks.isError && (
         <ErrorState
           title="最近 Run 数据不可用"
-          description={tasks.error instanceof Error ? tasks.error.message : 'Workbench Task 请求失败'}
+          description={
+            tasks.error instanceof Error
+              ? tasks.error.message
+              : 'Workbench Task 请求失败'
+          }
           onRetry={() => void tasks.refetch()}
         />
       )}
       {agents.data && visibleAgents.length === 0 && (
         <p className="detail-empty">
-          {agents.data.length === 0 ? '当前租户没有 Agent Registry 记录。' : '没有匹配的 Agent。'}
+          {agents.data.length === 0
+            ? '当前租户没有 Agent Registry 记录。'
+            : '没有匹配的 Agent。'}
         </p>
       )}
       {agents.data && visibleAgents.length > 0 && (
@@ -126,23 +140,33 @@ export function AgentRuntimeList() {
                 return (
                   <tr key={agent.item_id}>
                     <td>
-                      <Link to={`/operations/agents/${encodeURIComponent(agent.item_id)}`}>
+                      <Link
+                        to={`/operations/agents/${encodeURIComponent(agent.item_id)}`}
+                      >
                         {agent.definition?.name || agent.item_id}
                       </Link>
-                      <small className="cell-secondary">{agent.item_id} · v{agent.version}</small>
+                      <small className="cell-secondary">
+                        {agent.item_id} · v{agent.version}
+                      </small>
                     </td>
                     <td>
-                      <span className={`registry-status registry-status--${agent.status}`}>
+                      <span
+                        className={`registry-status registry-status--${agent.status}`}
+                      >
                         {valueLabel(agent.status)}
                       </span>
                     </td>
                     <td>
                       <span className="status-badge badge-default">未知</span>
-                      <small className="cell-secondary">后端未提供 Agent 健康探针</small>
+                      <small className="cell-secondary">
+                        后端未提供 Agent 健康探针
+                      </small>
                     </td>
                     <td>
                       {latest?.run_id ? (
-                        <Link to={`/operations/runs/${encodeURIComponent(latest.run_id)}`}>
+                        <Link
+                          to={`/operations/runs/${encodeURIComponent(latest.run_id)}`}
+                        >
                           {latest.run_id}
                         </Link>
                       ) : (
@@ -150,7 +174,9 @@ export function AgentRuntimeList() {
                       )}
                     </td>
                     <td>{latest ? valueLabel(latest.status) : '暂无任务'}</td>
-                    <td>{dateLabel(latest?.updated_at ?? latest?.created_at)}</td>
+                    <td>
+                      {dateLabel(latest?.updated_at ?? latest?.created_at)}
+                    </td>
                   </tr>
                 )
               })}

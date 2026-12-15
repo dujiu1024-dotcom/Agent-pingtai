@@ -62,7 +62,11 @@ const boolText = (value: unknown) =>
 const resultRow = (label: string, value: unknown) => (
   <div key={label}>
     <dt>{label}</dt>
-    <dd>{value === null || value === undefined || value === '' ? '—' : String(value)}</dd>
+    <dd>
+      {value === null || value === undefined || value === ''
+        ? '—'
+        : String(value)}
+    </dd>
   </div>
 )
 
@@ -176,11 +180,27 @@ export function ExtensionPublishersPage() {
         扩展发布者当前仅支持按键登记与撤销，不提供密钥列表查询。
       </p>
 
-      <nav className="panel-tabs" role="tablist" aria-label="扩展发布者操作分区">
-        <button type="button" role="tab" aria-selected={tab === 'register'} className={tab === 'register' ? 'panel-tab active' : 'panel-tab'} onClick={() => setTab('register')}>
+      <nav
+        className="panel-tabs"
+        role="tablist"
+        aria-label="扩展发布者操作分区"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'register'}
+          className={tab === 'register' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => setTab('register')}
+        >
           登记 / 轮换密钥
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'revoke'} className={tab === 'revoke' ? 'panel-tab active' : 'panel-tab'} onClick={() => setTab('revoke')}>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'revoke'}
+          className={tab === 'revoke' ? 'panel-tab active' : 'panel-tab'}
+          onClick={() => setTab('revoke')}
+        >
           撤销密钥
         </button>
       </nav>
@@ -189,7 +209,9 @@ export function ExtensionPublishersPage() {
         <section className="publishers-card">
           <header>
             <h2>登记或轮换密钥</h2>
-            <p>公钥仅用于提交，不会在页面上回显；填写撤销密钥 ID 时按轮换处理。</p>
+            <p>
+              公钥仅用于提交，不会在页面上回显；填写撤销密钥 ID 时按轮换处理。
+            </p>
           </header>
           <form
             className="publishers-form"
@@ -267,7 +289,8 @@ export function ExtensionPublishersPage() {
               </label>
             </div>
             <p className="publishers-hint">
-              撤销密钥 ID 不为空时，服务端会先登记新密钥再撤销列出的旧密钥；新密钥不能撤销自身。
+              撤销密钥 ID
+              不为空时，服务端会先登记新密钥再撤销列出的旧密钥；新密钥不能撤销自身。
             </p>
             <div className="publishers-actions">
               <button
@@ -289,76 +312,76 @@ export function ExtensionPublishersPage() {
               <h2>撤销密钥</h2>
               <p>按扩展 ID 与密钥 ID 撤销已登记的发布者密钥。</p>
             </header>
-          <form
-            className="publishers-form"
-            onSubmit={(event) => void submitRevoke(event)}
-          >
-            <label>
-              扩展 ID
-              <input
-                value={targetExtensionId}
-                onChange={(event) => setTargetExtensionId(event.target.value)}
-                placeholder="例如 sample-extension"
-                autoComplete="off"
-              />
-            </label>
-            <label>
-              密钥 ID
-              <input
-                value={targetKeyId}
-                onChange={(event) => setTargetKeyId(event.target.value)}
-                placeholder="例如 key-2026-01"
-                autoComplete="off"
-              />
-            </label>
-            <div className="publishers-actions">
-              <button
-                className="button-primary"
-                type="submit"
-                disabled={busy !== null}
-              >
-                {busy === 'revoke' ? '撤销中…' : '撤销密钥'}
-              </button>
-            </div>
-          </form>
-        </section>
+            <form
+              className="publishers-form"
+              onSubmit={(event) => void submitRevoke(event)}
+            >
+              <label>
+                扩展 ID
+                <input
+                  value={targetExtensionId}
+                  onChange={(event) => setTargetExtensionId(event.target.value)}
+                  placeholder="例如 sample-extension"
+                  autoComplete="off"
+                />
+              </label>
+              <label>
+                密钥 ID
+                <input
+                  value={targetKeyId}
+                  onChange={(event) => setTargetKeyId(event.target.value)}
+                  placeholder="例如 key-2026-01"
+                  autoComplete="off"
+                />
+              </label>
+              <div className="publishers-actions">
+                <button
+                  className="button-primary"
+                  type="submit"
+                  disabled={busy !== null}
+                >
+                  {busy === 'revoke' ? '撤销中…' : '撤销密钥'}
+                </button>
+              </div>
+            </form>
+          </section>
 
           <section className="publishers-card">
             <header>
               <h2>最近操作结果</h2>
               <p>展示服务端返回的键信息，不包含公钥正文。</p>
             </header>
-        {busy !== null ? (
-          <LoadingState label="正在提交" />
-        ) : error ? (
-          <ErrorState title="操作失败" description={error} />
-        ) : !result ? (
-          <EmptyState
-            title="尚未执行操作"
-            description="提交登记、轮换或撤销后，这里会显示服务端返回的结果。"
-          />
-        ) : (
-          <dl className="publishers-result">
-            {result.kind === 'register' ? (
-              <>
-                {resultRow('租户 ID', result.data.tenant_id)}
-                {resultRow('扩展 ID', result.data.extension_id)}
-                {resultRow('发布者 ID', result.data.publisher_id)}
-                {resultRow('密钥 ID', result.data.key_id)}
-                {resultRow('生效时间', unixTime(result.data.not_before))}
-                {resultRow('过期时间', unixTime(result.data.expires_at))}
-                {resultRow('已撤销', boolText(result.data.revoked))}
-              </>
+            {busy !== null ? (
+              <LoadingState label="正在提交" />
+            ) : error ? (
+              <ErrorState title="操作失败" description={error} />
+            ) : !result ? (
+              <EmptyState
+                title="尚未执行操作"
+                description="提交登记、轮换或撤销后，这里会显示服务端返回的结果。"
+              />
             ) : (
-              <>
-                {resultRow('扩展 ID', result.data.extension_id)}
-                {resultRow('密钥 ID', result.data.key_id)}
-                {resultRow('撤销结果', boolText(result.data.revoked))}
-              </>
+              <dl className="publishers-result">
+                {result.kind === 'register' ? (
+                  <>
+                    {resultRow('租户 ID', result.data.tenant_id)}
+                    {resultRow('扩展 ID', result.data.extension_id)}
+                    {resultRow('发布者 ID', result.data.publisher_id)}
+                    {resultRow('密钥 ID', result.data.key_id)}
+                    {resultRow('生效时间', unixTime(result.data.not_before))}
+                    {resultRow('过期时间', unixTime(result.data.expires_at))}
+                    {resultRow('已撤销', boolText(result.data.revoked))}
+                  </>
+                ) : (
+                  <>
+                    {resultRow('扩展 ID', result.data.extension_id)}
+                    {resultRow('密钥 ID', result.data.key_id)}
+                    {resultRow('撤销结果', boolText(result.data.revoked))}
+                  </>
+                )}
+              </dl>
             )}
-          </dl>
-        )}
-      </section>
+          </section>
         </>
       )}
     </section>

@@ -2,7 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { apiClient } from '@/lib/api'
 
-type OfficeAgent = { name: string; title: string; desc: string; command: string }
+type OfficeAgent = {
+  name: string
+  title: string
+  desc: string
+  command: string
+}
 type OfficeTask = { owner: string; db_status: string; state: string }
 type OfficeState = {
   generated_at: string
@@ -14,31 +19,92 @@ type OfficeState = {
 type OfficeResponse = { ok: boolean; data: OfficeState }
 type AgentStatus = { label: string; active: boolean; color: string }
 
-const COLORS = { primary: '#2f6af0', text: '#1c2540', muted: '#6b7794', bg: '#aebbd8' }
+const COLORS = {
+  primary: '#2f6af0',
+  text: '#1c2540',
+  muted: '#6b7794',
+  bg: '#aebbd8',
+}
 const DESKS = Array.from({ length: 21 }, (_, index) => ({
   id: index,
   x: -6 + (index % 7) * 2,
   z: -3.4 + Math.floor(index / 7) * 3.4,
 }))
 const ZONES = [
-  { id: 'focus', title: '专注工位', x: -5.1, z: -3.1, w: 5.7, d: 3.1, color: '#eaf0fb' },
-  { id: 'studio', title: '团队工作室', x: 1.8, z: -3.1, w: 7.2, d: 3.1, color: '#e7f0f3' },
-  { id: 'meeting', title: '协作会议区', x: -5.1, z: 3.2, w: 5.7, d: 3.1, color: '#f2edf9' },
-  { id: 'knowledge', title: '知识中心', x: 1.2, z: 3.2, w: 4.1, d: 3.1, color: '#f6f0e8' },
-  { id: 'ops', title: '运营中枢', x: 6.4, z: 3.2, w: 2.4, d: 3.1, color: '#eaf2ed' },
+  {
+    id: 'focus',
+    title: '专注工位',
+    x: -5.1,
+    z: -3.1,
+    w: 5.7,
+    d: 3.1,
+    color: '#eaf0fb',
+  },
+  {
+    id: 'studio',
+    title: '团队工作室',
+    x: 1.8,
+    z: -3.1,
+    w: 7.2,
+    d: 3.1,
+    color: '#e7f0f3',
+  },
+  {
+    id: 'meeting',
+    title: '协作会议区',
+    x: -5.1,
+    z: 3.2,
+    w: 5.7,
+    d: 3.1,
+    color: '#f2edf9',
+  },
+  {
+    id: 'knowledge',
+    title: '知识中心',
+    x: 1.2,
+    z: 3.2,
+    w: 4.1,
+    d: 3.1,
+    color: '#f6f0e8',
+  },
+  {
+    id: 'ops',
+    title: '运营中枢',
+    x: 6.4,
+    z: 3.2,
+    w: 2.4,
+    d: 3.1,
+    color: '#eaf2ed',
+  },
 ]
-const statusFor = (agent: OfficeAgent, state: OfficeState | null): AgentStatus => {
+const statusFor = (
+  agent: OfficeAgent,
+  state: OfficeState | null,
+): AgentStatus => {
   if (!state) return { label: '状态未知', active: false, color: '#9aa9c2' }
-  if (state.llm.running.includes(agent.name)) return { label: '运行中', active: true, color: '#36ad78' }
+  if (state.llm.running.includes(agent.name))
+    return { label: '运行中', active: true, color: '#36ad78' }
   const task = state.tasks.find((item) => item.owner === agent.name)
-  if (task?.db_status === 'todo') return { label: '排队中', active: false, color: '#d9a34e' }
-  if (task?.db_status === 'blocked') return { label: '异常', active: false, color: '#d86d78' }
-  if (task?.db_status === 'done') return { label: '已完成', active: false, color: '#6b7794' }
-  if (task?.db_status === 'doing') return { label: '执行中', active: true, color: '#36ad78' }
+  if (task?.db_status === 'todo')
+    return { label: '排队中', active: false, color: '#d9a34e' }
+  if (task?.db_status === 'blocked')
+    return { label: '异常', active: false, color: '#d86d78' }
+  if (task?.db_status === 'done')
+    return { label: '已完成', active: false, color: '#6b7794' }
+  if (task?.db_status === 'doing')
+    return { label: '执行中', active: true, color: '#36ad78' }
   return { label: '暂无活动任务', active: false, color: '#9aa9c2' }
 }
 
-function AgentFigure({ agent, index, state }: { agent: OfficeAgent; index: number; state: OfficeState | null }) {
+function AgentFigure({
+  agent,
+  index,
+  state,
+}: {
+  agent: OfficeAgent
+  index: number
+  state: OfficeState | null
+}) {
   const headRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const phase = useMemo(() => index * 1.731, [index])
@@ -52,11 +118,24 @@ function AgentFigure({ agent, index, state }: { agent: OfficeAgent; index: numbe
       const t = (now - startedAt) / 1000
       const k = status.active ? 1 : 0.72
       if (headRef.current) {
-        const angle = (Math.sin(t * 0.7 + phase) * 2 + Math.sin(t * 0.23 + phase * 2) * 3.2) * k
-        headRef.current.style.transform = 'rotate(' + angle + 'deg) translateY(' + Math.sin(t * 1.9 + phase) * 0.5 + 'px)'
+        const angle =
+          (Math.sin(t * 0.7 + phase) * 2 +
+            Math.sin(t * 0.23 + phase * 2) * 3.2) *
+          k
+        headRef.current.style.transform =
+          'rotate(' +
+          angle +
+          'deg) translateY(' +
+          Math.sin(t * 1.9 + phase) * 0.5 +
+          'px)'
       }
       if (bodyRef.current) {
-        bodyRef.current.style.transform = 'translateY(' + Math.sin(t * 1.6 + phase) * 0.7 + 'px) scaleY(' + (1 + Math.sin(t * 1.6 + phase) * 0.009) + ')'
+        bodyRef.current.style.transform =
+          'translateY(' +
+          Math.sin(t * 1.6 + phase) * 0.7 +
+          'px) scaleY(' +
+          (1 + Math.sin(t * 1.6 + phase) * 0.009) +
+          ')'
       }
       frame = window.requestAnimationFrame(animate)
     }
@@ -67,14 +146,30 @@ function AgentFigure({ agent, index, state }: { agent: OfficeAgent; index: numbe
   const left = 50 + desk.x * 3.25
   const top = 48 + desk.z * 3.2
   return (
-    <div className="office-agent" style={{ left: left + '%', top: top + '%', zIndex: 20 + Math.round((desk.z + 5) * 10) }}>
+    <div
+      className="office-agent"
+      style={{
+        left: left + '%',
+        top: top + '%',
+        zIndex: 20 + Math.round((desk.z + 5) * 10),
+      }}
+    >
       <div className="office-agent-shadow" />
       <div ref={bodyRef} className="office-agent-body">
-        <div className="office-agent-torso" style={{ background: status.active ? '#5c8cf5' : '#9aa9c2' }} />
-        <div className="office-agent-legs"><i /><i /></div>
+        <div
+          className="office-agent-torso"
+          style={{ background: status.active ? '#5c8cf5' : '#9aa9c2' }}
+        />
+        <div className="office-agent-legs">
+          <i />
+          <i />
+        </div>
       </div>
       <div ref={headRef} className="office-agent-head">
-        <div className="office-agent-face"><i /><i /></div>
+        <div className="office-agent-face">
+          <i />
+          <i />
+        </div>
         <div className="office-agent-hair" />
       </div>
       <div className="office-agent-label">
@@ -90,36 +185,67 @@ function OfficeScene({ state }: { state: OfficeState | null }) {
     <div className="office-scene">
       <div className="office-floor" />
       {ZONES.map((zone) => (
-        <div key={zone.id} className="office-zone" style={{
-          left: 'calc(50% + ' + zone.x * 3.15 + '%)', top: 'calc(50% + ' + zone.z * 3.1 + '%)',
-          width: zone.w * 5.2 + '%', height: zone.d * 5.3 + '%', background: zone.color,
-        }}>
+        <div
+          key={zone.id}
+          className="office-zone"
+          style={{
+            left: 'calc(50% + ' + zone.x * 3.15 + '%)',
+            top: 'calc(50% + ' + zone.z * 3.1 + '%)',
+            width: zone.w * 5.2 + '%',
+            height: zone.d * 5.3 + '%',
+            background: zone.color,
+          }}
+        >
           <span>{zone.title}</span>
         </div>
       ))}
       {DESKS.map((desk) => (
-        <div key={desk.id} className="office-desk" style={{
-          left: 'calc(50% + ' + desk.x * 3.25 + '%)', top: 'calc(50% + ' + desk.z * 3.2 + '%)',
-        }}>
-          <div className="office-desk-top"><i /></div>
-          <div className="office-desk-leg a" /><div className="office-desk-leg b" />
+        <div
+          key={desk.id}
+          className="office-desk"
+          style={{
+            left: 'calc(50% + ' + desk.x * 3.25 + '%)',
+            top: 'calc(50% + ' + desk.z * 3.2 + '%)',
+          }}
+        >
+          <div className="office-desk-top">
+            <i />
+          </div>
+          <div className="office-desk-leg a" />
+          <div className="office-desk-leg b" />
           <div className="office-monitor" />
         </div>
       ))}
       {(state?.agents ?? []).slice(0, DESKS.length).map((agent, index) => (
-        <AgentFigure key={agent.name} agent={agent} index={index} state={state} />
+        <AgentFigure
+          key={agent.name}
+          agent={agent}
+          index={index}
+          state={state}
+        />
       ))}
-      {!state?.agents.length && <div className="office-empty">等待服务端 Agent 状态数据</div>}
+      {!state?.agents.length && (
+        <div className="office-empty">等待服务端 Agent 状态数据</div>
+      )}
     </div>
   )
 }
 
 const shellStyle: CSSProperties = {
-  position: 'absolute', left: 205, top: 90, width: 1306, height: 890,
-  overflow: 'hidden', borderRadius: 18, background: 'rgba(255,255,255,.9)',
+  position: 'absolute',
+  left: 205,
+  top: 90,
+  width: 1306,
+  height: 890,
+  overflow: 'hidden',
+  borderRadius: 18,
+  background: 'rgba(255,255,255,.9)',
   border: '1px solid rgba(255,255,255,.95)',
-  boxShadow: '0 18px 36px -12px rgba(50,80,170,.34), 0 2px 6px rgba(50,80,170,.08)',
-  color: COLORS.text, display: 'flex', flexDirection: 'column',
+  boxShadow:
+    '0 18px 36px -12px rgba(50,80,170,.34), 0 2px 6px rgba(50,80,170,.08)',
+  color: COLORS.text,
+  display: 'flex',
+  flexDirection: 'column',
 }
 
 const css = `
@@ -179,45 +305,96 @@ export function OfficePage() {
     let active = true
     const load = async () => {
       try {
-        const response = await apiClient.get<OfficeResponse>('/platform/v1/office/state', { etag: false, timeoutMs: 12000 })
+        const response = await apiClient.get<OfficeResponse>(
+          '/platform/v1/office/state',
+          { etag: false, timeoutMs: 12000 },
+        )
         if (!active) return
         setState(response.data)
         setError(null)
         setUpdatedAt(response.data.generated_at)
       } catch (reason) {
-        if (active) setError(reason instanceof Error ? reason.message : 'Office 状态读取失败')
+        if (active)
+          setError(
+            reason instanceof Error ? reason.message : 'Office 状态读取失败',
+          )
       }
     }
     void load()
     const timer = window.setInterval(() => void load(), 10000)
-    return () => { active = false; window.clearInterval(timer) }
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
   }, [])
 
   const runningCount = state?.llm.running.length ?? 0
   return (
-    <main style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: COLORS.bg, fontFamily: '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif' }}>
+    <main
+      style={{
+        position: 'fixed',
+        inset: 0,
+        overflow: 'hidden',
+        background: COLORS.bg,
+        fontFamily:
+          '-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif',
+      }}
+    >
       <style>{css}</style>
-      <div id="cv" style={{
-        position: 'absolute', left: 0, top: 0, width: 1536, height: 1024, overflow: 'hidden',
-        transformOrigin: '0 0', transform: 'translate(' + (viewport.width - 1536 * scale) / 2 + 'px,' + (viewport.height - 1024 * scale) / 2 + 'px) scale(' + scale + ')',
-        background: COLORS.bg, color: COLORS.text,
-      }}>
+      <div
+        id="cv"
+        style={{
+          position: 'absolute',
+          left: 0,
+          top: 0,
+          width: 1536,
+          height: 1024,
+          overflow: 'hidden',
+          transformOrigin: '0 0',
+          transform:
+            'translate(' +
+            (viewport.width - 1536 * scale) / 2 +
+            'px,' +
+            (viewport.height - 1024 * scale) / 2 +
+            'px) scale(' +
+            scale +
+            ')',
+          background: COLORS.bg,
+          color: COLORS.text,
+        }}
+      >
         <section id="off" style={shellStyle}>
           <header className="office-header">
-            <div><div className="office-eyebrow">AGENT OFFICE / 3D</div><strong className="office-title">智能体数字办公室</strong></div>
+            <div>
+              <div className="office-eyebrow">AGENT OFFICE / 3D</div>
+              <strong className="office-title">智能体数字办公室</strong>
+            </div>
             <div className="office-meta">
-              <span>{state?.agents.length ?? '—'} 个 Agent</span><span>{runningCount} 个运行中</span>
+              <span>{state?.agents.length ?? '—'} 个 Agent</span>
+              <span>{runningCount} 个运行中</span>
               <span className="office-pill">实时状态穿透</span>
             </div>
           </header>
           <div id="pw">
-            <div id="stage"><OfficeScene state={state} /></div>
-            <div className="office-hint">CSS 3D 空间 · 拖动视角区域以浏览工位 · Agent 持续微动画</div>
-            {error && <div className="office-error" role="status">实时状态暂不可用：{error}。场景保留，Agent 状态不使用模拟数据。</div>}
+            <div id="stage">
+              <OfficeScene state={state} />
+            </div>
+            <div className="office-hint">
+              CSS 3D 空间 · 拖动视角区域以浏览工位 · Agent 持续微动画
+            </div>
+            {error && (
+              <div className="office-error" role="status">
+                实时状态暂不可用：{error}。场景保留，Agent 状态不使用模拟数据。
+              </div>
+            )}
           </div>
           <footer className="office-footer">
             <span>空间布局 · 5 个功能区域 · 21 个工位</span>
-            <span>{updatedAt ? '数据更新时间：' + new Date(updatedAt).toLocaleTimeString() : '等待 Office 状态数据'}</span>
+            <span>
+              {updatedAt
+                ? '数据更新时间：' + new Date(updatedAt).toLocaleTimeString()
+                : '等待 Office 状态数据'}
+            </span>
           </footer>
         </section>
       </div>

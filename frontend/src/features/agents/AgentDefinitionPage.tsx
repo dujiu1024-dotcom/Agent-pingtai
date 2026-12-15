@@ -55,7 +55,9 @@ function toDefinition(item: RegistryItem | undefined): AgentDefinition {
     ),
     tool_refs: splitList(definition.tool_ids ?? definition.tool_refs),
     skill_refs: splitList(definition.skill_ids ?? definition.skill_refs),
-    workflow_refs: splitList(definition.workflow_ids ?? definition.workflow_refs),
+    workflow_refs: splitList(
+      definition.workflow_ids ?? definition.workflow_refs,
+    ),
   }
 }
 
@@ -83,7 +85,8 @@ export function AgentDefinitionPage() {
     retry: false,
   })
 
-  const { toolNames, skillNames, workflowNames, modelTemplateNames } = useRegistryCaches()
+  const { toolNames, skillNames, workflowNames, modelTemplateNames } =
+    useRegistryCaches()
 
   const active = useQuery({
     queryKey: ['registry', 'agent', agentId, 'active'],
@@ -183,7 +186,9 @@ export function AgentDefinitionPage() {
         <div className="page-heading">
           <p className="eyebrow">注册表</p>
           <h1>Agent 定义</h1>
-          <p>Agent 定义由服务端 Registry 管理，保存即产生新版本，发布后才会生效。</p>
+          <p>
+            Agent 定义由服务端 Registry 管理，保存即产生新版本，发布后才会生效。
+          </p>
         </div>
         <form
           className="inline-form"
@@ -246,7 +251,10 @@ export function AgentDefinitionPage() {
                       <td>
                         {tools.length > 0 ? (
                           tools.map((t) => (
-                            <span key={t} className="registry-badge registry-badge--tool">
+                            <span
+                              key={t}
+                              className="registry-badge registry-badge--tool"
+                            >
                               {toolNames[t] ?? t}
                             </span>
                           ))
@@ -257,7 +265,10 @@ export function AgentDefinitionPage() {
                       <td>
                         {skills.length > 0 ? (
                           skills.map((s) => (
-                            <span key={s} className="registry-badge registry-badge--skill">
+                            <span
+                              key={s}
+                              className="registry-badge registry-badge--skill"
+                            >
                               {skillNames[s] ?? s}
                             </span>
                           ))
@@ -267,11 +278,15 @@ export function AgentDefinitionPage() {
                       </td>
                       <td>v{item.version}</td>
                       <td>
-                        <span className={`registry-status registry-status--${item.status}`}>
+                        <span
+                          className={`registry-status registry-status--${item.status}`}
+                        >
                           {valueLabel(item.status)}
                         </span>
                       </td>
-                      <td>{new Date(item.created_at).toLocaleString('zh-CN')}</td>
+                      <td>
+                        {new Date(item.created_at).toLocaleString('zh-CN')}
+                      </td>
                     </tr>
                   )
                 })}
@@ -299,11 +314,16 @@ export function AgentDefinitionPage() {
     <section className="page-content">
       <div className="page-heading">
         <p className="eyebrow">注册表 · Agent</p>
-        <h1>{active.data?.definition.name ? String(active.data.definition.name) : agentId}</h1>
+        <h1>
+          {active.data?.definition.name
+            ? String(active.data.definition.name)
+            : agentId}
+        </h1>
         <p>Agent ID：{agentId}</p>
         {active.data && (
           <small>
-            当前生效版本 v{active.data.version} · {valueLabel(active.data.status)}
+            当前生效版本 v{active.data.version} ·{' '}
+            {valueLabel(active.data.status)}
           </small>
         )}
       </div>
@@ -337,11 +357,12 @@ export function AgentDefinitionPage() {
             }
             placeholder="model_template 的 item_id"
           />
-          {form.model_template_ref && modelTemplateNames[form.model_template_ref] && (
-            <small className="field-hint">
-              中文名：{modelTemplateNames[form.model_template_ref]}
-            </small>
-          )}
+          {form.model_template_ref &&
+            modelTemplateNames[form.model_template_ref] && (
+              <small className="field-hint">
+                中文名：{modelTemplateNames[form.model_template_ref]}
+              </small>
+            )}
         </label>
         <label className="editor-field editor-field--wide">
           <span>描述</span>
@@ -372,7 +393,9 @@ export function AgentDefinitionPage() {
           />
           {form.tool_refs && (
             <small className="field-hint">
-              {toLists(form.tool_refs).map((id) => toolNames[id] ?? id).join('、')}
+              {toLists(form.tool_refs)
+                .map((id) => toolNames[id] ?? id)
+                .join('、')}
             </small>
           )}
         </label>
@@ -386,7 +409,9 @@ export function AgentDefinitionPage() {
           />
           {form.skill_refs && (
             <small className="field-hint">
-              {toLists(form.skill_refs).map((id) => skillNames[id] ?? id).join('、')}
+              {toLists(form.skill_refs)
+                .map((id) => skillNames[id] ?? id)
+                .join('、')}
             </small>
           )}
         </label>
@@ -400,7 +425,9 @@ export function AgentDefinitionPage() {
           />
           {form.workflow_refs && (
             <small className="field-hint">
-              {toLists(form.workflow_refs).map((id) => workflowNames[id] ?? id).join('、')}
+              {toLists(form.workflow_refs)
+                .map((id) => workflowNames[id] ?? id)
+                .join('、')}
             </small>
           )}
         </label>
@@ -433,7 +460,9 @@ export function AgentDefinitionPage() {
         </button>
         {mutationError && (
           <span className="auth-error" role="alert">
-            {mutationError instanceof Error ? mutationError.message : '操作失败'}
+            {mutationError instanceof Error
+              ? mutationError.message
+              : '操作失败'}
           </span>
         )}
       </div>

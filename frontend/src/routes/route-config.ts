@@ -97,7 +97,8 @@ export const pageRoutes: PageRoute[] = [
     pageId: 'OPS-AGENTS',
     title: 'Agent 运行态',
     section: '智能体运营',
-    description: 'Agent Registry 运行态列表，展示发布状态、版本与可用的运行信息。',
+    description:
+      'Agent Registry 运行态列表，展示发布状态、版本与可用的运行信息。',
     owner: '#808',
   },
   {
@@ -298,7 +299,8 @@ export const pageRoutes: PageRoute[] = [
     pageId: 'SYS-SETTINGS',
     title: '系统设置',
     section: '平台管理',
-    description: '查看服务端启动配置、租户配额与平台资源统计；只读且仅权限模式开放。',
+    description:
+      '查看服务端启动配置、租户配额与平台资源统计；只读且仅权限模式开放。',
     owner: '#812',
     authOnly: true,
   },
@@ -725,8 +727,11 @@ export interface BreadcrumbItem {
 function matchesRoutePattern(pattern: string, pathname: string): boolean {
   const expected = pattern.split('/').filter(Boolean)
   const actual = pathname.split('/').filter(Boolean)
-  return expected.length === actual.length && expected.every(
-    (segment, index) => segment.startsWith(':') || segment === actual[index],
+  return (
+    expected.length === actual.length &&
+    expected.every(
+      (segment, index) => segment.startsWith(':') || segment === actual[index],
+    )
   )
 }
 
@@ -741,8 +746,12 @@ export function getRouteBreadcrumbs(pathname: string): BreadcrumbItem[] {
   const subpage = findSubPage(section, route?.parentPath ?? pathname)
   if (!section) return route ? [{ label: route.title }] : []
 
-  const crumbs: BreadcrumbItem[] = [{ label: section.label, path: section.path }]
-  const currentLabel = route?.parentPath ? route.title : subpage?.label ?? route?.title
+  const crumbs: BreadcrumbItem[] = [
+    { label: section.label, path: section.path },
+  ]
+  const currentLabel = route?.parentPath
+    ? route.title
+    : (subpage?.label ?? route?.title)
   if (currentLabel && (currentLabel !== section.label || route?.parentPath)) {
     if (route?.parentPath) {
       const parent = [...pageRoutes, ...globalRoutes].find(
@@ -751,9 +760,13 @@ export function getRouteBreadcrumbs(pathname: string): BreadcrumbItem[] {
       if (parent) crumbs.push({ label: parent.title, path: parent.path })
     }
     const entityId = route?.entityIdParam
-      ? decodeURIComponent(pathname.split('/').filter(Boolean).slice(-1)[0] ?? '')
+      ? decodeURIComponent(
+          pathname.split('/').filter(Boolean).slice(-1)[0] ?? '',
+        )
       : ''
-    crumbs.push({ label: entityId ? `${currentLabel} · ${entityId}` : currentLabel })
+    crumbs.push({
+      label: entityId ? `${currentLabel} · ${entityId}` : currentLabel,
+    })
   }
   return crumbs
 }

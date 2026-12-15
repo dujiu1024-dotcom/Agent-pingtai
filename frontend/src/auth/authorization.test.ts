@@ -16,7 +16,9 @@ describe('frontend permission policy', () => {
   })
 
   it('supports all/any permission checks', () => {
-    expect(hasAllPermissions(subject, ['task.run', 'platform.rbac.read'])).toBe(true)
+    expect(hasAllPermissions(subject, ['task.run', 'platform.rbac.read'])).toBe(
+      true,
+    )
     expect(hasAllPermissions(subject, ['task.run', 'task.delete'])).toBe(false)
     expect(hasAnyPermission(subject, ['task.delete', 'task.run'])).toBe(true)
     expect(hasAnyPermission(subject, [])).toBe(true)

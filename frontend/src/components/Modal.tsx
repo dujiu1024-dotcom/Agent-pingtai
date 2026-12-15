@@ -45,9 +45,7 @@ export function Modal({
         : null
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    panelRef.current
-      ?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)
-      ?.focus()
+    panelRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus()
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose()

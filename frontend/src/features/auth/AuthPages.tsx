@@ -99,7 +99,11 @@ export function LoginPage() {
               onChange={(event) => setPassword(event.target.value)}
             />
           </label>
-          {error && <p className="auth-error" role="alert">{error}</p>}
+          {error && (
+            <p className="auth-error" role="alert">
+              {error}
+            </p>
+          )}
           <button className="auth-submit" type="submit" disabled={busy}>
             {busy ? '正在验证…' : '登录'}
           </button>
@@ -124,7 +128,9 @@ export function AdminInitPage() {
   const [confirmation, setConfirmation] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [initializedTenant, setInitializedTenant] = useState<string | null>(null)
+  const [initializedTenant, setInitializedTenant] = useState<string | null>(
+    null,
+  )
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -189,7 +195,10 @@ export function AdminInitPage() {
         {initializedTenant ? (
           <div className="auth-notice" role="status">
             <strong>管理员初始化成功</strong>
-            <p>租户 {initializedTenant} 已创建。请使用刚设置的邮箱、租户 ID 和密码登录。</p>
+            <p>
+              租户 {initializedTenant} 已创建。请使用刚设置的邮箱、租户 ID
+              和密码登录。
+            </p>
             <Link className="auth-submit auth-submit-link" to="/auth/login">
               前往登录
             </Link>
@@ -262,14 +271,19 @@ export function AdminInitPage() {
                 onChange={(event) => setConfirmation(event.target.value)}
               />
             </label>
-            {error && <p className="auth-error" role="alert">{error}</p>}
+            {error && (
+              <p className="auth-error" role="alert">
+                {error}
+              </p>
+            )}
             <button className="auth-submit" type="submit" disabled={busy}>
               {busy ? '正在创建管理员…' : '创建首位管理员'}
             </button>
           </form>
         )}
         <p className="auth-footnote">
-          密码仅通过当前平台 API 提交，不写入浏览器存储。平台是否已初始化由服务端事务校验。
+          密码仅通过当前平台 API
+          提交，不写入浏览器存储。平台是否已初始化由服务端事务校验。
         </p>
         {!initializedTenant && (
           <Link className="auth-back-link" to="/auth/login">

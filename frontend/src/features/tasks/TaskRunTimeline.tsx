@@ -60,15 +60,12 @@ export function TaskRunTimeline() {
   const filtered = useMemo(
     () =>
       entries.filter(
-        (entry) =>
-          filterRunEvents([entry.event], eventType, search).length > 0,
+        (entry) => filterRunEvents([entry.event], eventType, search).length > 0,
       ),
     [entries, eventType, search],
   )
   const eventTypes = [
-    ...new Set(
-      entries.map(({ event }) => event.event_type ?? event.type),
-    ),
+    ...new Set(entries.map(({ event }) => event.event_type ?? event.type)),
   ].sort()
   const loading =
     tasksQuery.isPending || eventQueries.some((query) => query.isPending)
@@ -97,19 +94,13 @@ export function TaskRunTimeline() {
         <div>
           <p className="eyebrow">工作空间 / 任务运营</p>
           <h1>Run 事件时间线</h1>
-          <p>
-            按真实 Run 事件发生时间汇总任务执行过程；不生成模拟事件或进度。
-          </p>
+          <p>按真实 Run 事件发生时间汇总任务执行过程；不生成模拟事件或进度。</p>
         </div>
         <Link className="button-secondary" to="/workspace/tasks">
           返回任务中心
         </Link>
       </div>
-      <div
-        className="task-toolbar"
-        role="search"
-        aria-label="筛选 Run 事件"
-      >
+      <div className="task-toolbar" role="search" aria-label="筛选 Run 事件">
         <select
           aria-label="按事件类型筛选"
           value={eventType}

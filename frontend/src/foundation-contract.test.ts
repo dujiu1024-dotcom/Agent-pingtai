@@ -40,10 +40,8 @@ describe('P-UI-001 frontend foundation contracts', () => {
     ])
     expect(findNavigationSection('/workspace/tasks/42')?.id).toBe('tasks')
     expect(
-      findSubPage(
-        findNavigationSection('/workspace/tasks'),
-        '/workspace/tasks',
-      )?.label,
+      findSubPage(findNavigationSection('/workspace/tasks'), '/workspace/tasks')
+        ?.label,
     ).toBe('任务列表')
     expect(isCanonicalRouteSetValid()).toBe(true)
   })
@@ -51,11 +49,17 @@ describe('P-UI-001 frontend foundation contracts', () => {
   it('keeps authentication-only navigation conditional on server auth mode', () => {
     const noAuth = getNavigationSections(false)
     const auth = getNavigationSections(true)
-    const noAuthAdmin = noAuth.find((section) => section.id === 'administration')
+    const noAuthAdmin = noAuth.find(
+      (section) => section.id === 'administration',
+    )
     const authAdmin = auth.find((section) => section.id === 'administration')
 
-    expect(noAuthAdmin?.subpages.some((page) => page.path === '/admin/access-control')).toBe(false)
-    expect(authAdmin?.subpages.some((page) => page.path === '/admin/access-control')).toBe(true)
+    expect(
+      noAuthAdmin?.subpages.some((page) => page.path === '/admin/rbac'),
+    ).toBe(false)
+    expect(
+      authAdmin?.subpages.some((page) => page.path === '/admin/rbac'),
+    ).toBe(true)
   })
 
   it('keeps shared loading, empty, error and fatal boundary states accessible', () => {

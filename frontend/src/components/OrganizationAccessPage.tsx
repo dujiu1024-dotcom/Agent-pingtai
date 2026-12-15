@@ -36,9 +36,12 @@ function renderCell(key: string, value: unknown): string {
 
 function SectionTable({ section }: { section: AdminSection }) {
   const [page, setPage] = useState(1)
-  const columns = section.rows.length > 0
-    ? Object.keys(section.rows[0]).filter((column) => !HIDDEN_COLUMNS.has(column))
-    : []
+  const columns =
+    section.rows.length > 0
+      ? Object.keys(section.rows[0]).filter(
+          (column) => !HIDDEN_COLUMNS.has(column),
+        )
+      : []
   if (columns.length === 0) return <p className="detail-empty">没有记录。</p>
   const totalPages = Math.max(1, Math.ceil(section.rows.length / PAGE_SIZE))
   const currentPage = Math.min(page, totalPages)
@@ -103,8 +106,7 @@ export function OrganizationAccessPage({ page }: OrganizationAccessPageProps) {
     : '/platform/v1/admin/access-control'
   const query = useQuery({
     queryKey: ['admin', page],
-    queryFn: () =>
-      apiClient.get<{ items: AdminSection[] }>(apiPath),
+    queryFn: () => apiClient.get<{ items: AdminSection[] }>(apiPath),
     retry: false,
   })
   const sections = query.data?.items ?? []
@@ -133,16 +135,17 @@ export function OrganizationAccessPage({ page }: OrganizationAccessPageProps) {
         <p className="detail-empty">当前租户暂无相关记录。</p>
       )}
       {(() => {
-        const tabs = (organization
-          ? [
-              { id: 'tenants', label: '租户' },
-              { id: 'users', label: '成员账号' },
-            ]
-          : [
-              { id: 'roles', label: '角色' },
-              { id: 'role_bindings', label: '角色绑定' },
-              { id: 'role_permissions', label: '角色权限' },
-            ]
+        const tabs = (
+          organization
+            ? [
+                { id: 'tenants', label: '租户' },
+                { id: 'users', label: '成员账号' },
+              ]
+            : [
+                { id: 'roles', label: '角色' },
+                { id: 'role_bindings', label: '角色绑定' },
+                { id: 'role_permissions', label: '角色权限' },
+              ]
         )
           .map((tab) => ({
             ...tab,
@@ -163,11 +166,15 @@ export function OrganizationAccessPage({ page }: OrganizationAccessPageProps) {
                   type="button"
                   role="tab"
                   aria-selected={tab.id === currentId}
-                  className={tab.id === currentId ? 'admin-tab active' : 'admin-tab'}
+                  className={
+                    tab.id === currentId ? 'admin-tab active' : 'admin-tab'
+                  }
                   onClick={() => setActiveTab(tab.id)}
                 >
                   {tab.label}
-                  <span className="admin-tab-count">{tab.data?.count ?? 0}</span>
+                  <span className="admin-tab-count">
+                    {tab.data?.count ?? 0}
+                  </span>
                 </button>
               ))}
             </nav>

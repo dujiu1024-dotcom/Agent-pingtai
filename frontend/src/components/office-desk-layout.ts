@@ -28,13 +28,19 @@ export function getOfficeDeskPosition(
   if (!match) return undefined
 
   const deskNumber = Number(match[1])
-  if (!Number.isInteger(deskNumber) || deskNumber < 1 || deskNumber > DESK_COUNT) {
+  if (
+    !Number.isInteger(deskNumber) ||
+    deskNumber < 1 ||
+    deskNumber > DESK_COUNT
+  ) {
     return undefined
   }
 
   const index = deskNumber - 1
+  // 以厘米精度收口，避免 2.35 步长累加产生 6.900000000000001 这类浮点噪声。
+  const round = (value: number) => Math.round(value * 100) / 100
   return {
-    x: FIRST_DESK_X + (index % COLUMN_COUNT) * DESK_X_STEP,
-    z: FIRST_DESK_Z + Math.floor(index / COLUMN_COUNT) * DESK_Z_STEP,
+    x: round(FIRST_DESK_X + (index % COLUMN_COUNT) * DESK_X_STEP),
+    z: round(FIRST_DESK_Z + Math.floor(index / COLUMN_COUNT) * DESK_Z_STEP),
   }
 }

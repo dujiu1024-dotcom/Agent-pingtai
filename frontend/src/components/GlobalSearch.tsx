@@ -62,9 +62,10 @@ export function GlobalSearch() {
           onRetry={() => void query.refetch()}
         />
       )}
-      {!query.isPending && !query.isError && term.trim().length >= 2 && items.length === 0 && (
-        <p className="detail-empty">没有匹配结果。</p>
-      )}
+      {!query.isPending &&
+        !query.isError &&
+        term.trim().length >= 2 &&
+        items.length === 0 && <p className="detail-empty">没有匹配结果。</p>}
       {items.length > 0 && (
         <ul className="search-results">
           {items.map((item) => (

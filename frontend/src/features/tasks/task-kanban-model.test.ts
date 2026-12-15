@@ -14,13 +14,21 @@ const tasks: Task[] = [
 describe('reorderKanbanTaskIds', () => {
   it('moves a card before its target within the same status column', () => {
     expect(reorderKanbanTaskIds(tasks, 'todo', 'todo-c', 'todo-a')).toEqual([
-      'doing-a', 'done-a', 'todo-c', 'todo-a', 'todo-b',
+      'doing-a',
+      'done-a',
+      'todo-c',
+      'todo-a',
+      'todo-b',
     ])
   })
 
   it('moves a card after removing its original position', () => {
     expect(reorderKanbanTaskIds(tasks, 'todo', 'todo-a', 'todo-c')).toEqual([
-      'doing-a', 'done-a', 'todo-b', 'todo-c', 'todo-a',
+      'doing-a',
+      'done-a',
+      'todo-b',
+      'todo-c',
+      'todo-a',
     ])
   })
 

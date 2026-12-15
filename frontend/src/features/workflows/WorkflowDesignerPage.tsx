@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
@@ -6,7 +5,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ErrorState, LoadingState } from '@/components/States'
 import { apiClient } from '@/lib/api/api-client'
 import { valueLabel } from '@/lib/i18n/labels'
-import { WorkflowGraphEditor, type WorkflowEdge, type WorkflowNode } from './WorkflowGraphEditor'
+import {
+  WorkflowGraphEditor,
+  type WorkflowEdge,
+  type WorkflowNode,
+} from './WorkflowGraphEditor'
 import './workflow-designer.css'
 
 const WORKFLOW_LABELS: Record<string, string> = {
@@ -14,8 +17,7 @@ const WORKFLOW_LABELS: Record<string, string> = {
   'router-dispatch': '主管路由工作流',
 }
 
-const workflowLabel = (itemId: string) =>
-  WORKFLOW_LABELS[itemId] ?? itemId
+const workflowLabel = (itemId: string) => WORKFLOW_LABELS[itemId] ?? itemId
 
 interface RegistryItem {
   kind: string
@@ -57,7 +59,7 @@ function toDefinition(item: RegistryItem | undefined): WorkflowDefinition {
 function safeArray<T>(value: string): T[] {
   try {
     const parsed: unknown = JSON.parse(value || '[]')
-    return Array.isArray(parsed) ? parsed as T[] : []
+    return Array.isArray(parsed) ? (parsed as T[]) : []
   } catch {
     return []
   }
@@ -102,12 +104,13 @@ export function WorkflowDesignerPage() {
   const listKey = ['registry', 'workflow']
   const [newItemId, setNewItemId] = useState('')
   const [form, setForm] = useState<WorkflowDefinition>(EMPTY)
-  const [compareVersion, setCompareVersion] = useState<number | null>(null)
 
   const list = useQuery({
     queryKey: listKey,
     queryFn: () =>
-      apiClient.get<{ items: RegistryItem[] }>('/platform/v1/registry/workflow'),
+      apiClient.get<{ items: RegistryItem[] }>(
+        '/platform/v1/registry/workflow',
+      ),
     retry: false,
   })
   const active = useQuery({
@@ -129,15 +132,6 @@ export function WorkflowDesignerPage() {
     retry: false,
   })
 
-  const _diff = useQuery({
-    queryKey: ['registry', 'workflow', workflowId, 'diff', compareVersion, active.data?.version],
-    queryFn: () => apiClient.get<Record<string, unknown>>(
-      `/platform/v1/registry/workflow/${workflowId}/diff/${compareVersion}/${active.data?.version}`,
-    ),
-    enabled: Boolean(workflowId && compareVersion && active.data && compareVersion !== active.data.version),
-    retry: false,
-  })
-
   useEffect(() => {
     if (!workflowId) {
       setForm(EMPTY)
@@ -156,7 +150,10 @@ export function WorkflowDesignerPage() {
   const save = useMutation({
     mutationFn: async (publish: boolean) => {
       if (!workflowId) throw new Error('缺少工作流 ID')
-      if (publish) throw new Error('当前后端仅提供 Registry 发布接口，未提供 LangGraph StateGraph 编译/诊断 API；为避免发布未编译定义，请先保存草稿。此版本不会伪报编译成功。')
+      if (publish)
+        throw new Error(
+          '当前后端仅提供 Registry 发布接口，未提供 LangGraph StateGraph 编译/诊断 API；为避免发布未编译定义，请先保存草稿。此版本不会伪报编译成功。',
+        )
       const definition = {
         name: form.name || workflowId,
         description: form.description,
@@ -288,7 +285,8 @@ export function WorkflowDesignerPage() {
         <p>工作流 ID：{workflowId}</p>
         {active.data && (
           <small>
-            当前生效版本 v{active.data.version} · {valueLabel(active.data.status)}
+            当前生效版本 v{active.data.version} ·{' '}
+            {valueLabel(active.data.status)}
           </small>
         )}
       </div>
@@ -304,48 +302,57 @@ export function WorkflowDesignerPage() {
       <WorkflowGraphEditor
         nodes={workflowNodes(form.nodes)}
         edges={workflowEdges(form.edges)}
-        onNodesChange={(nodes) => setForm((current) => ({ ...current, nodes: pretty(nodes) }))}
-        onEdgesChange={(edges) => setForm((current) => ({ ...current, edges: pretty(edges) }))}
+        onNodesChange={(nodes) =>
+          setForm((current) => ({ ...current, nodes: pretty(nodes) }))
+        }
+        onEdgesChange={(edges) =>
+          setForm((current) => ({ ...current, edges: pretty(edges) }))
+        }
       />
 
-      <details className="workflow-advanced-json"><summary>高级 JSON 定义（可选）</summary><div className="editor-grid">
-        <label className="editor-field">
-          <span>名称</span>
-          <input
-            value={form.name}
-            onChange={(event) => setForm({ ...form, name: event.target.value })}
-          />
-        </label>
-        <label className="editor-field">
-          <span>描述</span>
-          <input
-            value={form.description}
-            onChange={(event) =>
-              setForm({ ...form, description: event.target.value })
-            }
-          />
-        </label>
-        <label className="editor-field editor-field--wide">
-          <span>节点（JSON 数组）</span>
-          <textarea
-            rows={8}
-            value={form.nodes}
-            onChange={(event) =>
-              setForm({ ...form, nodes: event.target.value })
-            }
-          />
-        </label>
-        <label className="editor-field editor-field--wide">
-          <span>连线（JSON 数组）</span>
-          <textarea
-            rows={6}
-            value={form.edges}
-            onChange={(event) =>
-              setForm({ ...form, edges: event.target.value })
-            }
-          />
-        </label>
-      </div></details>
+      <details className="workflow-advanced-json">
+        <summary>高级 JSON 定义（可选）</summary>
+        <div className="editor-grid">
+          <label className="editor-field">
+            <span>名称</span>
+            <input
+              value={form.name}
+              onChange={(event) =>
+                setForm({ ...form, name: event.target.value })
+              }
+            />
+          </label>
+          <label className="editor-field">
+            <span>描述</span>
+            <input
+              value={form.description}
+              onChange={(event) =>
+                setForm({ ...form, description: event.target.value })
+              }
+            />
+          </label>
+          <label className="editor-field editor-field--wide">
+            <span>节点（JSON 数组）</span>
+            <textarea
+              rows={8}
+              value={form.nodes}
+              onChange={(event) =>
+                setForm({ ...form, nodes: event.target.value })
+              }
+            />
+          </label>
+          <label className="editor-field editor-field--wide">
+            <span>连线（JSON 数组）</span>
+            <textarea
+              rows={6}
+              value={form.edges}
+              onChange={(event) =>
+                setForm({ ...form, edges: event.target.value })
+              }
+            />
+          </label>
+        </div>
+      </details>
 
       <div className="detail-actions">
         <button
@@ -375,7 +382,9 @@ export function WorkflowDesignerPage() {
         </button>
         {mutationError && (
           <span className="auth-error" role="alert">
-            {mutationError instanceof Error ? mutationError.message : '操作失败'}
+            {mutationError instanceof Error
+              ? mutationError.message
+              : '操作失败'}
           </span>
         )}
       </div>
@@ -416,18 +425,13 @@ export function WorkflowDesignerPage() {
                       </button>
                     )}
                     {active.data && item.version !== active.data.version && (
-                      <>
-                        <button className="text-link" type="button" onClick={() => setCompareVersion(item.version)}>
-                          与当前版本比较
-                        </button>
-                        <button
-                          className="text-link"
-                          type="button"
-                          onClick={() => rollback.mutate(item.version)}
-                        >
-                          回滚到此版本
-                        </button>
-                      </>
+                      <button
+                        className="text-link"
+                        type="button"
+                        onClick={() => rollback.mutate(item.version)}
+                      >
+                        回滚到此版本
+                      </button>
                     )}
                   </td>
                 </tr>

@@ -12,10 +12,7 @@ const bootstrapUrl = '**/api/platform/v1/bootstrap'
 const businessRoutes = [...pageRoutes, ...detailRoutes, ...globalRoutes]
 const appPath = (path: string) => `/app${path}`
 
-async function stubBootstrap(
-  page: Page,
-  authEnabled: boolean,
-) {
+async function stubBootstrap(page: Page, authEnabled: boolean) {
   await page.route(bootstrapUrl, async (route) => {
     await route.fulfill({
       status: 200,

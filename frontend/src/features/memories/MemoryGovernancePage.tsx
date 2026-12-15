@@ -96,20 +96,27 @@ export function MemoryGovernancePage() {
   const [selections, setSelections] = useState<Record<string, string>>({})
   const [searchKeyword, setSearchKeyword] = useState('')
   const [searchScope, setSearchScope] = useState('')
-  const [submittedSearch, setSubmittedSearch] = useState({ keyword: '', scope: '' })
+  const [submittedSearch, setSubmittedSearch] = useState({
+    keyword: '',
+    scope: '',
+  })
   const [exportScope, setExportScope] = useState('')
 
   const candidatesQuery = useQuery({
     queryKey: ['memory-governance', 'candidates'],
     queryFn: () =>
-      apiClient.get<{ items: MemoryCandidate[] }>('/platform/v1/memories/candidates'),
+      apiClient.get<{ items: MemoryCandidate[] }>(
+        '/platform/v1/memories/candidates',
+      ),
     retry: false,
   })
 
   const activeQuery = useQuery({
     queryKey: ['memory-governance', 'active'],
     queryFn: () =>
-      apiClient.get<{ items: MemoryRecord[] }>('/platform/v1/memories?limit=200'),
+      apiClient.get<{ items: MemoryRecord[] }>(
+        '/platform/v1/memories?limit=200',
+      ),
     enabled: tab === 'search',
     retry: false,
   })
@@ -164,7 +171,10 @@ export function MemoryGovernancePage() {
   })
 
   const resolveMutation = useMutation({
-    mutationFn: (payload: { conflict_key: string; selected_memory_id: string }) =>
+    mutationFn: (payload: {
+      conflict_key: string
+      selected_memory_id: string
+    }) =>
       apiClient.post<{ memory_id: string; status: string; version: number }>(
         '/platform/v1/memories/conflicts/resolve',
         payload,
@@ -188,9 +198,12 @@ export function MemoryGovernancePage() {
       const all = data.items ?? []
       const items = scope ? all.filter((item) => item.scope === scope) : all
       const suffix = scope || 'all'
-      downloadJson(`memories-${suffix}-${new Date().toISOString().slice(0, 10)}.json`, {
-        items,
-      })
+      downloadJson(
+        `memories-${suffix}-${new Date().toISOString().slice(0, 10)}.json`,
+        {
+          items,
+        },
+      )
       return items.length
     },
     onMutate: () => {
@@ -232,11 +245,15 @@ export function MemoryGovernancePage() {
   const activeItems = useMemo(() => {
     const keyword = submittedSearch.keyword.toLowerCase()
     return (activeQuery.data?.items ?? []).filter((item) => {
-      if (submittedSearch.scope && item.scope !== submittedSearch.scope) return false
+      if (submittedSearch.scope && item.scope !== submittedSearch.scope)
+        return false
       if (!keyword) return true
-      return [item.content, item.source_ref, item.scope_id, item.memory_id].some(
-        (value) => (value ?? '').toLowerCase().includes(keyword),
-      )
+      return [
+        item.content,
+        item.source_ref,
+        item.scope_id,
+        item.memory_id,
+      ].some((value) => (value ?? '').toLowerCase().includes(keyword))
     })
   }, [activeQuery.data, submittedSearch])
 
@@ -272,7 +289,9 @@ export function MemoryGovernancePage() {
         <div>
           <p className="eyebrow">智能体运营 / 记忆治理</p>
           <h1>记忆治理</h1>
-          <p>审核记忆候选、解决冲突、检索生效记忆并按范围导出；所有写入以服务端返回版本为准。</p>
+          <p>
+            审核记忆候选、解决冲突、检索生效记忆并按范围导出；所有写入以服务端返回版本为准。
+          </p>
         </div>
         <button
           className="button-secondary"
@@ -285,12 +304,14 @@ export function MemoryGovernancePage() {
       </div>
 
       <nav className="panel-tabs" role="tablist" aria-label="记忆治理分区">
-        {([
-          ['candidates', '候选记忆', pendingCandidates.length],
-          ['conflicts', '冲突', conflictGroups.length],
-          ['search', '检索', activeItems.length],
-          ['export', '导出', 0],
-        ] as const).map(([id, label, count]) => (
+        {(
+          [
+            ['candidates', '候选记忆', pendingCandidates.length],
+            ['conflicts', '冲突', conflictGroups.length],
+            ['search', '检索', activeItems.length],
+            ['export', '导出', 0],
+          ] as const
+        ).map(([id, label, count]) => (
           <button
             key={id}
             type="button"
@@ -300,7 +321,9 @@ export function MemoryGovernancePage() {
             onClick={() => setTab(id)}
           >
             {label}
-            {id !== 'export' && <span className="panel-tab-count">{count}</span>}
+            {id !== 'export' && (
+              <span className="panel-tab-count">{count}</span>
+            )}
           </button>
         ))}
       </nav>
@@ -321,7 +344,9 @@ export function MemoryGovernancePage() {
           <header>
             <div>
               <h2>待确认记忆候选</h2>
-              <p>确认后候选进入生效状态；拒绝将删除该候选。确认与拒绝均走服务端权限校验。</p>
+              <p>
+                确认后候选进入生效状态；拒绝将删除该候选。确认与拒绝均走服务端权限校验。
+              </p>
             </div>
             <span>{pendingCandidates.length} 条</span>
           </header>
@@ -368,15 +393,23 @@ export function MemoryGovernancePage() {
                           <button
                             className="button-primary"
                             type="button"
-                            disabled={confirmMutation.isPending || rejectMutation.isPending}
-                            onClick={() => confirmMutation.mutate(item.memory_id)}
+                            disabled={
+                              confirmMutation.isPending ||
+                              rejectMutation.isPending
+                            }
+                            onClick={() =>
+                              confirmMutation.mutate(item.memory_id)
+                            }
                           >
                             确认
                           </button>
                           <button
                             className="button-secondary"
                             type="button"
-                            disabled={confirmMutation.isPending || rejectMutation.isPending}
+                            disabled={
+                              confirmMutation.isPending ||
+                              rejectMutation.isPending
+                            }
                             onClick={() => rejectCandidate(item)}
                           >
                             拒绝
@@ -397,7 +430,10 @@ export function MemoryGovernancePage() {
           <header>
             <div>
               <h2>记忆冲突</h2>
-              <p>同一冲突键下的候选需要选定保留记录；解决接口只接受冲突键与选中记忆 ID。</p>
+              <p>
+                同一冲突键下的候选需要选定保留记录；解决接口只接受冲突键与选中记忆
+                ID。
+              </p>
             </div>
             <span>{conflictGroups.length} 组</span>
           </header>
@@ -426,9 +462,7 @@ export function MemoryGovernancePage() {
                     <button
                       className="button-primary"
                       type="button"
-                      disabled={
-                        !group.conflictKey || resolveMutation.isPending
-                      }
+                      disabled={!group.conflictKey || resolveMutation.isPending}
                       onClick={() => resolveGroup(group)}
                     >
                       解决冲突
@@ -436,7 +470,8 @@ export function MemoryGovernancePage() {
                   </header>
                   {!group.conflictKey && (
                     <p className="mg-inline-warning">
-                      该组记录缺少 conflict_key，无法调用解决接口，请检查记忆生成来源。
+                      该组记录缺少
+                      conflict_key，无法调用解决接口，请检查记忆生成来源。
                     </p>
                   )}
                   <ul className="mg-candidates">
@@ -447,8 +482,8 @@ export function MemoryGovernancePage() {
                             type="radio"
                             name={`conflict-${group.key}`}
                             checked={
-                              (selections[group.key] ?? group.items[0]?.memory_id) ===
-                              item.memory_id
+                              (selections[group.key] ??
+                                group.items[0]?.memory_id) === item.memory_id
                             }
                             onChange={() =>
                               setSelections((previous) => ({
@@ -460,15 +495,19 @@ export function MemoryGovernancePage() {
                           <span className="mg-candidate-copy">
                             <strong>{item.content || '—'}</strong>
                             <small>
-                              {valueLabel(item.scope)} · {item.scope_id || '—'} · 置信度{' '}
-                              {confidenceText(item.confidence)} · 来源 {item.source_ref || '—'}
+                              {valueLabel(item.scope)} · {item.scope_id || '—'}{' '}
+                              · 置信度 {confidenceText(item.confidence)} · 来源{' '}
+                              {item.source_ref || '—'}
                             </small>
                           </span>
                         </label>
                       </li>
                     ))}
                   </ul>
-                  <p className="mg-hint">记忆 ID：{group.items.map((item) => item.memory_id).join(' / ')}</p>
+                  <p className="mg-hint">
+                    记忆 ID：
+                    {group.items.map((item) => item.memory_id).join(' / ')}
+                  </p>
                   <details className="mg-details">
                     <summary>查看原始记录</summary>
                     <pre>{localizedJson(group.items)}</pre>
@@ -485,7 +524,9 @@ export function MemoryGovernancePage() {
           <header>
             <div>
               <h2>检索生效记忆</h2>
-              <p>服务端返回当前账号可见的生效记忆；关键词与范围在当前结果内筛选。</p>
+              <p>
+                服务端返回当前账号可见的生效记忆；关键词与范围在当前结果内筛选。
+              </p>
             </div>
             <span>{activeItems.length} 条</span>
           </header>
@@ -552,7 +593,11 @@ export function MemoryGovernancePage() {
                       <td>{item.scope_id || '—'}</td>
                       <td>{confidenceText(item.confidence)}</td>
                       <td>{statusLabel(item.status)}</td>
-                      <td>{item.expires_at ? formatDateTime(item.expires_at) : '—'}</td>
+                      <td>
+                        {item.expires_at
+                          ? formatDateTime(item.expires_at)
+                          : '—'}
+                      </td>
                       <td className="mg-source">{item.source_ref || '—'}</td>
                       <td>
                         <button
@@ -607,7 +652,8 @@ export function MemoryGovernancePage() {
             </button>
           </div>
           <p className="mg-hint">
-            下载内容与 GET /platform/v1/memories/export 返回结构一致（items 数组），不会在前端补造字段。
+            下载内容与 GET /platform/v1/memories/export 返回结构一致（items
+            数组），不会在前端补造字段。
           </p>
         </section>
       )}

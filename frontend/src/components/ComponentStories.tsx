@@ -27,8 +27,9 @@ const rows = [
 
 export function ComponentStories() {
   const [modalOpen, setModalOpen] = useState(false)
-  const [density, setDensity] =
-    useState<'comfortable' | 'standard' | 'compact'>('standard')
+  const [density, setDensity] = useState<
+    'comfortable' | 'standard' | 'compact'
+  >('standard')
 
   return (
     <section className="ui-stories" aria-labelledby="ui-stories-title">
@@ -41,10 +42,7 @@ export function ComponentStories() {
         <span className="ui-stories__version">UI Kit · 1.0</span>
       </header>
       <div className="ui-stories__grid">
-        <Card
-          title="Button"
-          description="语义化变体、尺寸、禁用与加载状态"
-        >
+        <Card title="Button" description="语义化变体、尺寸、禁用与加载状态">
           <div className="ui-stories__row">
             <Button leadingIcon={<Plus size={15} />}>主要操作</Button>
             <Button variant="secondary">次要操作</Button>
@@ -58,10 +56,7 @@ export function ComponentStories() {
             <Button size="lg">大尺寸</Button>
           </div>
         </Card>
-        <Card
-          title="Card"
-          description="标题、说明、操作区与内边距规范"
-        >
+        <Card title="Card" description="标题、说明、操作区与内边距规范">
           <div className="ui-stories__nested-card">
             <strong>Agent 运行概览</strong>
             <span>最近 24 小时</span>
@@ -75,23 +70,21 @@ export function ComponentStories() {
         >
           <div className="ui-stories__density">
             <span>表格密度</span>
-            {(['comfortable', 'standard', 'compact'] as const).map(
-              (value) => (
-                <Button
-                  key={value}
-                  size="sm"
-                  variant={density === value ? 'tertiary' : 'ghost'}
-                  aria-pressed={density === value}
-                  onClick={() => setDensity(value)}
-                >
-                  {value === 'comfortable'
-                    ? '舒适'
-                    : value === 'standard'
-                      ? '标准'
-                      : '紧凑'}
-                </Button>
-              ),
-            )}
+            {(['comfortable', 'standard', 'compact'] as const).map((value) => (
+              <Button
+                key={value}
+                size="sm"
+                variant={density === value ? 'tertiary' : 'ghost'}
+                aria-pressed={density === value}
+                onClick={() => setDensity(value)}
+              >
+                {value === 'comfortable'
+                  ? '舒适'
+                  : value === 'standard'
+                    ? '标准'
+                    : '紧凑'}
+              </Button>
+            ))}
           </div>
           <Table
             columns={[
@@ -120,10 +113,7 @@ export function ComponentStories() {
             description="本地交互演示，不会调用后端接口。"
             footer={
               <>
-                <Button
-                  variant="secondary"
-                  onClick={() => setModalOpen(false)}
-                >
+                <Button variant="secondary" onClick={() => setModalOpen(false)}>
                   取消
                 </Button>
                 <Button

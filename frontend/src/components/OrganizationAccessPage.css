@@ -183,7 +183,9 @@
   color: #5a6685;
   font-size: 13px;
   cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease;
 }
 
 .admin-tab:hover {

@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { getRoutingEmptyState, parseModelDefinition } from './ModelsManagementPage'
+import {
+  getRoutingEmptyState,
+  parseModelDefinition,
+} from './ModelsManagementPage'
 
 describe('model management definition validation', () => {
   it('accepts a JSON object with secret references', () => {
-    expect(parseModelDefinition('{"name":"provider-a","secret_ref":"vault://models/a"}')).toEqual({
+    expect(
+      parseModelDefinition(
+        '{"name":"provider-a","secret_ref":"vault://models/a"}',
+      ),
+    ).toEqual({
       name: 'provider-a',
       secret_ref: 'vault://models/a',
     })
@@ -16,15 +23,18 @@ describe('model management definition validation', () => {
   })
 
   it('rejects secret material at any nesting level', () => {
-    expect(() => parseModelDefinition('{"auth":{"api_key":"plain-text"}}')).toThrow('不允许保存密钥明文')
-    expect(() => parseModelDefinition('{"clientSecret":"plain-text"}')).toThrow('不允许保存密钥明文')
+    expect(() =>
+      parseModelDefinition('{"auth":{"api_key":"plain-text"}}'),
+    ).toThrow('不允许保存密钥明文')
+    expect(() => parseModelDefinition('{"clientSecret":"plain-text"}')).toThrow(
+      '不允许保存密钥明文',
+    )
   })
 
   it('rejects malformed JSON', () => {
     expect(() => parseModelDefinition('{invalid')).toThrow()
   })
 })
-
 
 describe('model routing empty state', () => {
   it('explains shared-instance behavior when auth is disabled', () => {

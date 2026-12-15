@@ -43,7 +43,7 @@ describe('Blackboard SSE reconnect', () => {
         sources.push(source)
         return source
       },
-      onStatus: status => statuses.push(status),
+      onStatus: (status) => statuses.push(status),
       onUpdate: () => undefined,
     })
 
@@ -76,7 +76,7 @@ describe('Blackboard SSE reconnect', () => {
         return source
       },
       onStatus: () => undefined,
-      onUpdate: event => updates.push(event.data),
+      onUpdate: (event) => updates.push(event.data),
     })
 
     sources[0].emit('blackboard_update', 'first')
