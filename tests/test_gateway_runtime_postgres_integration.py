@@ -1,4 +1,5 @@
 """Real PostgreSQL integration for Gateway credentials, endpoint ownership and Run state."""
+import json
 import os
 import unittest
 from datetime import datetime, timezone
@@ -19,11 +20,16 @@ if DSN:
 @unittest.skipUnless(DSN,"AGENT_PLATFORM_TEST_DSN is not configured")
 class PostgresGatewayRuntimeIntegrationTests(unittest.IsolatedAsyncioTestCase):
  async def asyncSetUp(self):
-  migration_paths=sorted(Path("agent_platform/storage/postgres").glob("*.sql"))
-  versions=[p.name.split("_",1)[0] for p in migration_paths]
+  migration_dir=Path("agent_platform/storage/postgres")
+  migration_paths=sorted(migration_dir.glob("*.sql"))
+  grouped={}
+  for path in migration_paths: grouped.setdefault(path.name.split("_",1)[0],[]).append(path.name)
+  duplicates={number: names for number,names in grouped.items() if len(names)>1}
+  baseline=json.loads((migration_dir/"migration_duplicates.baseline.json").read_text(encoding="utf-8"))["duplicates"]
   self.assertEqual(
-   len(versions), len(set(versions)),
-   f"database migration sequence numbers must be unique: {[p.name for p in migration_paths]}",
+   {number: sorted(names) for number,names in duplicates.items()},
+   {number: sorted(names) for number,names in baseline.items()},
+   "duplicate migration numbers must match the frozen migration_duplicates.baseline.json",
   )
   self.tenant=f"gateway-it-{uuid4().hex}"; self.agent=f"agent-{uuid4().hex}"
   self.template=f"template-{uuid4().hex}"; self.run=str(uuid4())

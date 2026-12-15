@@ -21,7 +21,7 @@ async function verifyArtifact(root) {
   }
 
   const html = await readFile(indexPath, 'utf8')
-  if (!/<html[\\s>]/i.test(html) || !/<div[^>]+id=["']root["']/i.test(html)) {
+  if (!/<html[\s>]/i.test(html) || !/<div[^>]+id=["']root["']/i.test(html)) {
     fail(`invalid Vite application entry: ${indexPath}`)
   }
 

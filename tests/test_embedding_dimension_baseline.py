@@ -56,6 +56,19 @@ class EmbeddingDimensionBaselineTests(unittest.TestCase):
         self.assertIn("knowledge_embeddings_cosine_1024_idx", migration)
         self.assertIn("knowledge_embeddings_cosine_1536_idx", migration)
 
+    def test_index_compatibility_migration_keeps_historical_name_replayable(self):
+        directory = Path(__file__).resolve().parents[1] / "agent_platform" / "storage" / "postgres"
+        migration = (
+            directory / "113_knowledge_embedding_cosine_index_compat.sql"
+        ).read_text(encoding="utf-8")
+        self.assertIn("DROP INDEX IF EXISTS idx_knowledge_embeddings_cosine", migration)
+        self.assertIn("CREATE INDEX idx_knowledge_embeddings_cosine", migration)
+        self.assertIn("(embedding::vector(1024)) vector_cosine_ops", migration)
+        self.assertIn("WHERE dimensions = 1024", migration)
+        # Replaying historical migrations must not require rewriting stored vectors.
+        self.assertNotIn("ALTER COLUMN embedding TYPE", migration)
+        self.assertNotIn("DELETE FROM knowledge_embeddings", migration)
+
 
 if __name__ == "__main__":
     unittest.main()

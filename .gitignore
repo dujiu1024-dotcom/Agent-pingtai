@@ -41,11 +41,13 @@ coverage.json
 # 前端依赖与冗余构建产物（实际构建输出为 agent_platform/web/static）
 frontend/node_modules/
 frontend/dist/
+/agent_platform/web/static-parallel/
 .git-sync.lock
 backups/
 
 # 测试运行报告
 frontend/playwright-report/
+frontend/test-results/
 
 # 服务运行时数据
 deploy/service/logs/

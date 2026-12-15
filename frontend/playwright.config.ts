@@ -1,5 +1,12 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Unset CI variables are usually injected as empty strings, which would win over
+// the local defaults below and produce "Cannot navigate to invalid URL".
+const configuredBaseUrl =
+  process.env.PLAYWRIGHT_BASE_URL?.trim() ||
+  process.env.PLATFORM_E2E_BASE_URL?.trim() ||
+  ''
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -7,10 +14,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
-    baseURL:
-      process.env.PLAYWRIGHT_BASE_URL ??
-      process.env.PLATFORM_E2E_BASE_URL ??
-      'http://127.0.0.1:4173',
+    baseURL: configuredBaseUrl || 'http://127.0.0.1:4173',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
@@ -36,7 +40,7 @@ export default defineConfig({
       },
     },
   ],
-  ...(process.env.PLAYWRIGHT_BASE_URL || process.env.PLATFORM_E2E_BASE_URL
+  ...(configuredBaseUrl
     ? {}
     : {
         webServer: {
