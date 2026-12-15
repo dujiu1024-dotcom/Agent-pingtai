@@ -165,7 +165,7 @@ class LangGraphRunExecutorTests(unittest.IsolatedAsyncioTestCase):
     return True
    async def heartbeat(self,tenant_id,run_id,worker_id,*,lease_seconds):
     return False
-   async def release_lease(self,tenant_id,run_id,worker_id):
+   async def release_lease(self,tenant_id,run_id,worker_id,*,lease_token=None):
     return True
   class BlockingGraph(FakeGraph):
    async def ainvoke(self,payload,*,config):
@@ -234,7 +234,7 @@ class LangGraphRunExecutorTests(unittest.IsolatedAsyncioTestCase):
   class LeaseExpiringStore(InMemoryRunStateStore):
    async def heartbeat(self,tenant_id,run_id,worker_id,*,lease_seconds):
     return False
-   async def release_lease(self,tenant_id,run_id,worker_id):
+   async def release_lease(self,tenant_id,run_id,worker_id,*,lease_token=None):
     return True
   class BlockingGraph(FakeGraph):
    async def ainvoke(self,payload,*,config):

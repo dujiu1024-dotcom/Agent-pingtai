@@ -43,13 +43,13 @@ def _client(
 
     @app.middleware("http")
     async def attach_principal(request, call_next):
-        request.state.__dict__["identity.principal"] = Principal(
+        setattr(request.state, "identity.principal", Principal(
             user_id="user-1",
             tenant_id="tenant-a",
             session_id="session-1",
             email="user@example.test",
             display_name="Test User",
-        )
+        ))
         return await call_next(request)
 
     return TestClient(app, raise_server_exceptions=raise_server_exceptions)

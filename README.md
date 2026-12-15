@@ -107,8 +107,20 @@ python3 console.py --port 9000  # 换端口
 ## 单元测试
 
 ```bash
-python3 -m unittest discover -s tests -t . -v
+# 完整套件（CI 使用同一条命令）
+python -m pytest -q
 ```
+
+测试入口统一为 pytest：`unittest discover` 已废弃，CI 各 job 与本文命令一致。首次运行先装依赖：
+
+```bash
+# 有平台依赖的环境（与 CI 一致）
+python -m pip install -r requirements-platform.txt -r requirements-knowledge-parsers.txt -r requirements-harness-strands.txt -r requirements-test.txt
+# 只有标准库的环境：只能收集纯标准库用例，其余模块因缺少 fastapi/psycopg/redis 等会在收集期报错
+python -m pip install -r requirements-test.txt
+```
+
+没有平台依赖时，可用 `python -m pytest -q tests/test_identity.py` 这类显式子集验证纯标准库用例；跳过与失败原因以 pytest 输出为准，不以 `--ignore` 静默隐藏。
 
 ---
 

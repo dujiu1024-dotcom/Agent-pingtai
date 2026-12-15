@@ -29,5 +29,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Install test runner
+        run: python -m pip install -r requirements-test.txt
       - name: Validate rollback decision contract
-        run: python -m unittest tests.test_frontend_cutover_policy -v
+        run: python -m pytest tests/test_frontend_cutover_policy.py -v

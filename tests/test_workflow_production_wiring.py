@@ -17,7 +17,7 @@ class WorkflowProductionResolverTests(unittest.TestCase):
             self.assertIsNone(load_trusted_workflow_compiler_resolver())
 
     def test_exactly_one_trusted_resolver_entry_point_is_loaded(self):
-        resolver = object()
+        resolver = lambda: None  # noqa: E731 - must be callable for the entry-point contract
         entry = Mock(name="workflow-compiler-entry")
         entry.name = "resolver"
         entry.load.return_value = resolver

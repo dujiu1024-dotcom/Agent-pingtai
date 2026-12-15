@@ -1,0 +1,5 @@
+# Test runner dependencies. Install together with requirements-platform.txt:
+#   python -m pip install -r requirements-platform.txt -r requirements-test.txt
+# 无平台依赖时可只装本文件，跑纯标准库子集（见 README「单元测试」）。
+pytest>=8,<10
+pytest-asyncio>=0.24,<2

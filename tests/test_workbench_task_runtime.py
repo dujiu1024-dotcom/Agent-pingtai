@@ -1,14 +1,18 @@
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
 import unittest
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from agent_platform.control_plane.registry import InMemoryRegistryRepository, RegistryService
-from agent_platform.runtime.lifecycle import InMemoryRunStateStore, RunLifecycleManager, RunStatus
-from agent_platform.runtime.registry_snapshot import InMemoryRunSnapshotStore, RunRegistrySnapshotService
 from agent_platform.runtime.execution import LangGraphRunExecutor
+from agent_platform.runtime.lifecycle import InMemoryRunStateStore, RunLifecycleManager, RunStatus
+from agent_platform.runtime.registry_snapshot import (
+    InMemoryRunSnapshotStore,
+    RunRegistrySnapshotService,
+)
 from agent_platform.runtime.workbench_tasks import (
     RegistryBackedTaskCenterService,
     RegistryLangGraphExecutorResolver,
@@ -161,12 +165,12 @@ class TaskRunStore(InMemoryRunStateStore):
                     RunStatus.QUEUED, RunStatus.INTERRUPTED, RunStatus.CANCELLING,
                 }
             ):
-                rows.append(current)
+                rows.append(replace(current, lease_token=1))
             if len(rows) >= limit:
                 break
         return rows
 
-    async def release_lease(self, tenant_id, run_id, worker_id):
+    async def release_lease(self, tenant_id, run_id, worker_id, *, lease_token=None):
         return True
 
 

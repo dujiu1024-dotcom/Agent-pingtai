@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "migrate_postgres.sh"
@@ -71,6 +71,7 @@ class PostgresMigrationScriptTests(unittest.TestCase):
             self.assertLess(include, ledger)
             self.assertLess(ledger, commit)
 
+    @unittest.skipUnless(shutil.which("psql"), "psql is required to run the migration shell script")
     def test_rejects_unexpected_migration_filename(self):
         with tempfile.TemporaryDirectory() as tmp:
             migrations = Path(tmp) / "migrations"
