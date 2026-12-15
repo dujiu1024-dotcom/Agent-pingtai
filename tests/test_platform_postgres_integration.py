@@ -661,8 +661,17 @@ class PostgresPlatformIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retried["status"], "queued")
         self.assertEqual(retried["priority"], 800)
         self.assertEqual(str(retried["retry_of_run_id"]), original_run_id)
+        # The task list view only exposes the snapshot digest; the pinned
+        # entries themselves stay in platform_runs and must be copied verbatim.
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT registry_snapshot FROM platform_runs
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (self.tenant_id, retried_run_id),
+            )
+            retried_snapshot = (await cur.fetchone())["registry_snapshot"]
         self.assertEqual(
-            retried["registry_snapshot"],
+            retried_snapshot,
             [{"kind": "agent", "item_id": "retry-agent", "version": 2}],
         )
 
@@ -1701,8 +1710,10 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ), [])
         lifecycle = RunLifecycleManager(store)
         await lifecycle.start(self.tenant_id, run_id)
+        worker_a_token = first_claim[0].lease_token
         self.assertTrue(await store.heartbeat(
-            self.tenant_id, run_id, "worker-a", lease_seconds=30,
+            self.tenant_id, run_id, "worker-a",
+            lease_token=worker_a_token, lease_seconds=30,
         ))
 
         async with await self.connect() as conn:
@@ -1719,14 +1730,18 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row.run_id for row in replacement_claim], [run_id])
         self.assertEqual(replacement_claim[0].status, RunStatus.RUNNING)
         self.assertFalse(await store.heartbeat(
-            self.tenant_id, run_id, "worker-a", lease_seconds=30,
+            self.tenant_id, run_id, "worker-a",
+            lease_token=worker_a_token, lease_seconds=30,
         ))
+        worker_b_token = replacement_claim[0].lease_token
         self.assertTrue(await store.heartbeat(
-            self.tenant_id, run_id, "worker-b", lease_seconds=30,
+            self.tenant_id, run_id, "worker-b",
+            lease_token=worker_b_token, lease_seconds=30,
         ))
 
         self.assertEqual(await store.record_workbench_failure(
             self.tenant_id, run_id, "worker-b", error="transient worker failure",
+            lease_token=worker_b_token,
         ), "interrupted")
         retry_claim = await store.claim_workbench_tasks(
             "worker-c", limit=1, lease_seconds=30,
@@ -1735,6 +1750,7 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retry_claim[0].status, RunStatus.INTERRUPTED)
         self.assertEqual(await store.record_workbench_failure(
             self.tenant_id, run_id, "worker-c", error="retry budget exhausted",
+            lease_token=retry_claim[0].lease_token,
         ), "failed")
 
         async with await self.connect() as conn:

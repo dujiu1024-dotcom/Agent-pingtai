@@ -221,7 +221,9 @@ class A2003RealServicesAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("webhook.delivery.attempt", actions)
         self.assertIn("webhook.delivery", actions)
         self.assertTrue(all(event["tenant_id"] == self.tenant_id for event in audit))
-        self.assertNotIn(signing_secret, json.dumps(audit))
+        # Audit rows carry native datetime values from psycopg; serialise them
+        # with str so the whole payload is still scanned for the raw secret.
+        self.assertNotIn(signing_secret, json.dumps(audit, default=str))
 
 
 if __name__ == "__main__":

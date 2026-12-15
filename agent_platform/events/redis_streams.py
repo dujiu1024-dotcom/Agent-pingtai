@@ -64,6 +64,16 @@ class RedisStreamsTransport:
             if "BUSYGROUP" not in str(exc):
                 raise
 
+    @staticmethod
+    def _missing_group(exc: Exception) -> bool:
+        """True when Redis reports a vanished stream/consumer group (NOGROUP).
+
+        Redis is disposable: the stream key and its groups disappear when the
+        key is deleted or evicted. Callers reconcile against the durable
+        PostgreSQL Outbox, so a missing group degrades to an empty batch.
+        """
+        return "NOGROUP" in str(exc)
+
     async def read_group(
         self, *, tenant_id: str, topic: str, group: str, consumer: str,
         count: int = 20, block_ms: int = 5_000,
@@ -74,9 +84,14 @@ class RedisStreamsTransport:
         # block", which redis-py expresses as block=None. Passing 0 through would
         # hang a worker (and any drain loop) forever when no new entry is pending.
         block = None if block_ms <= 0 else block_ms
-        rows = await self._client.xreadgroup(
-            group, consumer, {self._stream(tenant_id, topic): ">"}, count=count, block=block,
-        )
+        try:
+            rows = await self._client.xreadgroup(
+                group, consumer, {self._stream(tenant_id, topic): ">"}, count=count, block=block,
+            )
+        except Exception as exc:
+            if self._missing_group(exc):
+                return []
+            raise
         return [
             (message_id, fields)
             for _stream_name, messages in rows
@@ -107,10 +122,15 @@ class RedisStreamsTransport:
             raise RuntimeError("RedisStreamsTransport.connect() must be called first")
         if min_idle_ms < 0 or count < 1 or count > 500:
             raise ValueError("min_idle_ms must be >= 0 and count must be between 1 and 500")
-        result = await self._client.xautoclaim(
-            self._stream(tenant_id, topic), group, consumer,
-            min_idle_time=min_idle_ms, start_id=start_id, count=count,
-        )
+        try:
+            result = await self._client.xautoclaim(
+                self._stream(tenant_id, topic), group, consumer,
+                min_idle_time=min_idle_ms, start_id=start_id, count=count,
+            )
+        except Exception as exc:
+            if self._missing_group(exc):
+                return [], []
+            raise
         messages = result[1] if len(result) > 1 else []
         deleted_ids = result[2] if len(result) > 2 else []
         return (
@@ -123,7 +143,14 @@ class RedisStreamsTransport:
     ) -> int:
         if self._client is None:
             raise RuntimeError("RedisStreamsTransport.connect() must be called first")
-        return int(await self._client.xack(self._stream(tenant_id, topic), group, message_id))
+        try:
+            return int(await self._client.xack(
+                self._stream(tenant_id, topic), group, message_id
+            ))
+        except Exception as exc:
+            if self._missing_group(exc):
+                return 0
+            raise
 
     async def dead_letter(
         self, *, tenant_id: str, topic: str, group: str, message_id: str,

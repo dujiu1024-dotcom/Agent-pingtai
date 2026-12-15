@@ -38,7 +38,9 @@ if DSN and REDIS_URL:
 class RedisOutboxLossRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tenant_id = f"outbox-loss-{uuid4().hex}"
-        self.topic = "integration.redis-loss-replay"
+        # The production Blackboard path emits its Outbox rows on this topic;
+        # the unique stream prefix keeps the recovery stream isolated.
+        self.topic = "blackboard.entry_proposed"
         self.stream_prefix = f"platform-outbox-loss-{uuid4().hex}"
         self.entry_id = str(uuid4())
 

@@ -175,6 +175,35 @@ class PostgresMemoryRepository:
             for row in rows
         ]
 
+    async def list_versions_as_of(
+        self, tenant_id: str, as_of: Any, limit: int = 5000,
+    ) -> Sequence[MemoryRecord]:
+        """Latest immutable version of each memory as recorded at ``as_of``.
+
+        Time-travel recall must read the version history instead of the live
+        row, otherwise any correction makes the whole past disappear.
+        """
+        conn = await self._connect()
+        async with conn:
+            cursor = await conn.execute(
+                """SELECT DISTINCT ON (memory_id) *
+                   FROM platform_memory_versions
+                   WHERE tenant_id = %s AND recorded_at <= %s
+                   ORDER BY memory_id, version DESC
+                   LIMIT %s""",
+                (tenant_id, as_of, limit),
+            )
+            rows = await cursor.fetchall()
+        return [
+            self._record({
+                **row,
+                "created_at": row["recorded_at"],
+                "updated_at": row["recorded_at"],
+                "deleted_at": None,
+            })
+            for row in rows
+        ]
+
     async def delete(self, tenant_id: str, memory_id: str, at: Any) -> bool:
         conn = await self._connect()
         async with conn:

@@ -310,6 +310,11 @@ class RedisStreamsIntegrationTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await transport._client.xlen(stream), 1)
             await transport._client.delete(stream)
             self.assertEqual(await transport._client.exists(stream), 0)
+            # Deleting the key drops the consumer group too. Recreate it before
+            # the replay so the recovered entry is observable by the consumer.
+            await transport.ensure_group(
+                tenant_id=tenant_id, topic=topic, group="recovery-group"
+            )
 
             replay_store = PostgresOutboxReplayStore(connect)
             replayed = await replay_store.requeue_published(

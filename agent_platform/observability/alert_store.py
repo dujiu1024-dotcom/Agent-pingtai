@@ -95,11 +95,14 @@ class PostgresAlertEventStore:
                          WHEN delivery_attempts >= delivery_max_attempts THEN 'dead'
                          ELSE 'failed' END,
                        delivered_at=CASE WHEN %s THEN %s ELSE delivered_at END,
-                       next_delivery_at=CASE WHEN %s OR delivery_attempts >= delivery_max_attempts THEN NULL
+                       -- next_delivery_at stays NOT NULL: terminal rows carry the
+                       -- terminal timestamp and are excluded from claim_pending
+                       -- by delivery_status, so they are never redelivered.
+                       next_delivery_at=CASE WHEN %s OR delivery_attempts >= delivery_max_attempts THEN %s
                          ELSE %s + (LEAST(3600,5 * power(2,GREATEST(delivery_attempts - 1,0))) * interval '1 second') END,
                        last_delivery_error=%s,delivery_claimed_at=NULL
                    WHERE event_id=%s AND delivery_status='sending'""",
-                (success, success, now, success, now,
+                (success, success, now, success, now, now,
                  None if success else (error or "notification delivery failed")[:1000], event_id),
             )
 

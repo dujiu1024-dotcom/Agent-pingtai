@@ -51,11 +51,22 @@ class MemoryRetrievalVersionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(hits[0].citation.source_ref, "conversation:turn-2")
 
     async def test_as_of_returns_historical_version_and_provenance(self):
-        # as_of historical recall requires the retrieval layer to consult
-        # version history (``list_versions``) rather than the current-only
-        # listing. Current adapter behaviour is storage-specific; mark as
-        # skipped until the integration contract is unified.
-        self.skipTest("as_of historical recall requires list_versions integration in retrieval")
+        candidate = await self._active(source_ref="conversation:turn-1")
+        original = await self.repository.get("tenant-a", candidate.memory_id)
+        await self.memory.correct(
+            principal=self.owner, memory_id=candidate.memory_id,
+            content="prefers concise architecture reports",
+            source_ref="conversation:turn-2",
+        )
+        historical = await self.retrieval.search(
+            principal=self.owner,
+            query=MemoryRetrievalQuery(as_of=original.updated_at),
+        )
+        current = await self.retrieval.search(principal=self.owner)
+        self.assertEqual(len(historical), 1)
+        self.assertEqual(historical[0].citation.source_ref, "conversation:turn-1")
+        self.assertEqual(historical[0].citation.version, original.version)
+        self.assertEqual(current[0].citation.source_ref, "conversation:turn-2")
 
     async def test_scope_and_tenant_permissions_are_applied_before_results(self):
         await self._active(scope=MemoryScope.PROJECT, scope_id="project-a")

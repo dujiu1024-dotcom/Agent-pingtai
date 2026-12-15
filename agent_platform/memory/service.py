@@ -82,6 +82,7 @@ class MemoryRepository(Protocol):
     async def list(self,tenant_id: str,limit: int=1000)->Sequence[MemoryRecord]:...
     async def delete(self,tenant_id: str,memory_id: str,at: datetime)->bool:...
     async def list_versions(self,tenant_id: str,memory_id: str)->Sequence[MemoryRecord]:...
+    async def list_versions_as_of(self,tenant_id: str,as_of: datetime,limit: int=5000)->Sequence[MemoryRecord]:...
 class InMemoryMemoryRepository:
     def __init__(self)->None:
         self.records:dict[tuple[str,str],MemoryRecord]={}
@@ -107,6 +108,17 @@ class InMemoryMemoryRepository:
                 entry = replace(entry, status=final_status)
             result.append(entry)
         return tuple(result)
+    async def list_versions_as_of(self,tenant_id: str,as_of: datetime,limit: int=5000)->Sequence[MemoryRecord]:
+        """Latest immutable version per memory at ``as_of`` (recorded-time semantics)."""
+        result: list[MemoryRecord] = []
+        for (version_tenant,_memory_id),versions in self.versions.items():
+            if version_tenant!=tenant_id:continue
+            eligible=[r for r in versions if r.updated_at<=as_of]
+            if not eligible:continue
+            latest=max(eligible,key=lambda r:(r.version,r.updated_at))
+            result.append(replace(latest,created_at=latest.updated_at,updated_at=latest.updated_at))
+        result.sort(key=lambda r:(r.updated_at,r.candidate.memory_id),reverse=True)
+        return tuple(result[:limit])
     async def list(self,tenant_id: str,limit: int=1000)->Sequence[MemoryRecord]:return [r for (t,_),r in self.records.items() if t==tenant_id][:limit]
     async def delete(self,tenant_id: str,memory_id: str,at: datetime)->bool:
         key=(tenant_id,memory_id); rec=self.records.get(key)

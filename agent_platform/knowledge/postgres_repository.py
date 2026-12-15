@@ -475,6 +475,9 @@ class PostgresKnowledgeRepository:
                 )
                 # Remove derived vectors in the same transaction as source chunks.
                 await conn.execute("DELETE FROM knowledge_embeddings WHERE tenant_id=%s AND chunk_id IN (SELECT chunk_id FROM knowledge_chunks WHERE tenant_id=%s AND document_id=%s)",(tenant_id,tenant_id,document_id))
+                # Chunk ACLs are derived grants on the chunks being removed; leaving
+                # them behind would orphan grants that a future chunk could inherit.
+                await conn.execute("DELETE FROM knowledge_chunk_acl WHERE tenant_id=%s AND chunk_id IN (SELECT chunk_id FROM knowledge_chunks WHERE tenant_id=%s AND document_id=%s)",(tenant_id,tenant_id,document_id))
                 await conn.execute("DELETE FROM knowledge_chunks WHERE tenant_id=%s AND document_id=%s",(tenant_id,document_id))
                 await conn.execute("DELETE FROM knowledge_document_acl WHERE tenant_id=%s AND document_id=%s",(tenant_id,document_id))
                 return True
