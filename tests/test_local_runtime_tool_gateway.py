@@ -165,7 +165,7 @@ class LocalRuntimeGatewayBehaviourTests(unittest.IsolatedAsyncioTestCase):
             arguments=arguments or {},
             tenant_id="tenant-a",
             actor_id="actor-1",
-            actor_roles=local_runtime.RUN_TOOL_ACTOR_ROLES,
+            actor_roles=("member",),
             run_id="run-1",
             agent_id="agent-1",
             call_id=call_id,
@@ -270,14 +270,14 @@ class LocalRuntimeGatewayBehaviourTests(unittest.IsolatedAsyncioTestCase):
         )
         first = await gateway.call_resolved(
             tenant_id="tenant-a", actor_id="actor-1",
-            actor_roles=local_runtime.RUN_TOOL_ACTOR_ROLES,
+            actor_roles=("member",),
             tool_name="send_message", arguments={"target": "customer-1"},
             approval_id="approval-1", run_id="run-1", agent_id="agent-1",
             call_id="call-stable",
         )
         second = await gateway.call_resolved(
             tenant_id="tenant-a", actor_id="actor-1",
-            actor_roles=local_runtime.RUN_TOOL_ACTOR_ROLES,
+            actor_roles=("member",),
             tool_name="send_message", arguments={"target": "customer-1"},
             approval_id="approval-1", run_id="run-1", agent_id="agent-1",
             call_id="call-stable",
@@ -360,7 +360,7 @@ class LocalRuntimeGatewayDurableBoundaryTests(unittest.IsolatedAsyncioTestCase):
         )
         request = dict(
             tenant_id=self.tenant_id, actor_id="actor-1",
-            actor_roles=local_runtime.RUN_TOOL_ACTOR_ROLES,
+            actor_roles=("member",),
             tool_name="send_message", arguments={"target": "customer-1"},
             approval_id="approval-1", run_id=self.run_id, agent_id=self.agent_id,
             call_id="call-durable",

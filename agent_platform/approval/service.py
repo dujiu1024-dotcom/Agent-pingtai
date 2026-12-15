@@ -1,12 +1,14 @@
 """Tenant-scoped human approval lifecycle for supervised tool execution."""
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 from uuid import UUID, uuid4
 
 from agent_platform.approval.policy import ActionRequest, RiskLevel
+from agent_platform.observability.redaction import redact_payload, redact_text
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,11 @@ class ApprovalRecord:
     status: str
     expires_at: datetime
     policy_version: str = "1"
+    task_id: str | None = None
+    call_id: str | None = None
+    # Parameters are used to write a redacted audit summary when the trusted
+    # executor creates an approval; they are never returned by the HTTP API.
+    parameters: Mapping[str, Any] | None = None
 
 
 class ApprovalRepository:
@@ -32,6 +39,7 @@ class ApprovalRepository:
     async def decide(self, tenant_id: str, approval_id: str, *, approver_id: str,
                      approved: bool, now: datetime) -> bool: ...
     async def revoke(self, tenant_id: str, approval_id: str, *, actor_id: str, now: datetime, allow_admin: bool = False) -> bool: ...
+    async def find_by_call(self, tenant_id: str, run_id: str, call_id: str) -> ApprovalRecord | None: ...
 
 
 class ApprovalService:
@@ -47,6 +55,7 @@ class ApprovalService:
     async def request(self, *, tenant_id: str, actor_id: str, action: str,
                       resource: str, parameters: dict[str, Any],
                       risk_level: RiskLevel, run_id: str | None = None,
+                      task_id: str | None = None, call_id: str | None = None,
                       ttl: timedelta = timedelta(minutes=15)) -> ApprovalRecord:
         if risk_level < RiskLevel.EXTERNAL_OR_IRREVERSIBLE:
             raise ValueError("approval is only valid for high-risk actions")
@@ -54,6 +63,8 @@ class ApprovalService:
             raise ValueError("approval TTL must be greater than zero and at most 24 hours")
         if not tenant_id or not actor_id or not action or not resource:
             raise ValueError("tenant, actor, action and resource are required")
+        if call_id is not None and not call_id.strip():
+            raise ValueError("call_id must not be blank when provided")
         request = ActionRequest(action=action, resource=resource,
                                 parameters=parameters, actor_id=actor_id)
         record = ApprovalRecord(
@@ -61,7 +72,8 @@ class ApprovalService:
             action=action, resource=resource, risk_level=int(risk_level),
             action_hash=request.digest(), requested_by=actor_id,
             decided_by=None, status="pending", expires_at=self.clock() + ttl,
-            policy_version=self.policy_version,
+            policy_version=self.policy_version, task_id=task_id, call_id=call_id,
+            parameters=dict(parameters),
         )
         await self.repository.create(record)
         return record
@@ -129,7 +141,15 @@ class ApprovalService:
         if not approver_id:
             raise ValueError("approver is required")
         record = await self.repository.get(tenant_id, approval_id)
-        if record is None or record.status != "pending":
+        if record is None:
+            return False
+        target = "approved" if approved else "rejected"
+        # Retries of the same decision by the same approver are idempotent so
+        # the workbench can safely repeat a request after a network timeout.
+        # A different decision (or a different approver) conflicts.
+        if record.status == target and record.decided_by == approver_id:
+            return True
+        if record.status != "pending":
             return False
         if record.requested_by == approver_id:
             raise PermissionError("requester cannot approve their own action")
@@ -155,6 +175,8 @@ class PostgresApprovalRepository:
             requested_by=row["requested_by"], decided_by=row["decided_by"],
             status=row["status"], expires_at=row["expires_at"],
             policy_version=row.get("policy_version", "1"),
+            task_id=str(row["task_id"]) if row.get("task_id") else None,
+            call_id=row.get("call_id"),
         )
 
     async def create(self, record: ApprovalRecord) -> None:
@@ -164,13 +186,26 @@ class PostgresApprovalRepository:
                 await connection.execute(
                     """INSERT INTO platform_approvals
                     (tenant_id,approval_id,run_id,action,resource,risk_level,action_hash,
-                     requested_by,status,expires_at,policy_version)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s)""",
+                     requested_by,status,expires_at,policy_version,task_id,call_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s)
+                    ON CONFLICT (tenant_id,run_id,call_id) WHERE call_id IS NOT NULL
+                    DO NOTHING""",
                     (record.tenant_id, UUID(record.approval_id),
                      UUID(record.run_id) if record.run_id else None,
                      record.action, record.resource, record.risk_level,
                      record.action_hash, record.requested_by, record.expires_at,
-                     record.policy_version),
+                     record.policy_version,
+                     UUID(record.task_id) if record.task_id else None,
+                     record.call_id),
+                )
+                safe_parameters = json.dumps(
+                    redact_payload(dict(record.parameters or {}), max_text_chars=200),
+                    ensure_ascii=False, sort_keys=True,
+                )
+                detail = redact_text(
+                    f"risk_level={record.risk_level};action={record.action};"
+                    f"parameters={safe_parameters}",
+                    max_chars=2000,
                 )
                 await connection.execute(
                     """INSERT INTO platform_tool_audit
@@ -178,9 +213,24 @@ class PostgresApprovalRepository:
                        VALUES (%s,%s,'approval.request',%s,%s,'started',%s,%s)""",
                     (record.tenant_id,record.requested_by,
                      f"approval:{record.approval_id}",record.action_hash,
-                     f"risk_level={record.risk_level};action={record.action}",
-                     record.run_id),
+                     detail, record.run_id),
                 )
+
+    async def find_by_call(
+        self, tenant_id: str, run_id: str, call_id: str,
+    ) -> ApprovalRecord | None:
+        if not run_id or not call_id:
+            return None
+        connection = await self._connect()
+        async with connection:
+            cursor = await connection.execute(
+                """SELECT * FROM platform_approvals
+                   WHERE tenant_id=%s AND run_id=%s AND call_id=%s
+                   ORDER BY created_at DESC LIMIT 1""",
+                (tenant_id, UUID(run_id), call_id),
+            )
+            row = await cursor.fetchone()
+        return self._record(row) if row else None
 
     async def get(self, tenant_id: str, approval_id: str) -> ApprovalRecord | None:
         connection = await self._connect()

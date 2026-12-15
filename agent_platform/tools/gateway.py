@@ -24,10 +24,29 @@ class ToolExecutionDenied(PermissionError):
     """Raised when a tool is unknown, unauthorized, or not approved."""
 
 
+class ToolApprovalRequired(ToolExecutionDenied):
+    """Raised for an L2 action that needs a server-created human approval.
+
+    The Gateway only reports what the trusted policy requires. Creating the
+    approval, pausing the task/Run and retrying after a decision belong to the
+    trusted executor; nothing here is derived from model output.
+    """
+
+    def __init__(
+        self, *, tool_name: str, resource: str, action_digest: str,
+        policy_version: str, reason: str,
+    ) -> None:
+        super().__init__(reason)
+        self.tool_name = tool_name
+        self.resource = resource
+        self.action_digest = action_digest
+        self.policy_version = policy_version
+
+
 class ApprovalVerifier(Protocol):
     async def consume(
         self, *, tenant_id: str, approval_id: str, action_digest: str,
-        policy_version: str = "1",
+        policy_version: str = "1", run_id: str | None = None,
     ) -> bool:
         """Atomically validate and consume a one-time approval."""
         ...
@@ -190,8 +209,12 @@ class SupervisedToolGateway:
         if definition is None:
             raise ToolExecutionDenied("tool is not registered")
 
-        if definition.allowed_roles and not set(actor_roles).intersection(
+        # A registry-declared "*" role means "any authenticated actor of this
+        # tenant"; other declarations stay an exact intersection check.
+        if (
             definition.allowed_roles
+            and "*" not in definition.allowed_roles
+            and not set(actor_roles).intersection(definition.allowed_roles)
         ):
             raise ToolExecutionDenied("actor role is not allowed to call this tool")
 
@@ -336,6 +359,20 @@ class SupervisedToolGateway:
                 agent_id=agent_id,
                 detail=decision.reason,
             )
+            # L2 only: hand the trusted executor a typed request it can turn
+            # into a durable approval. L3 keeps its human-executes-directly
+            # semantics and stays a plain denial.
+            if (
+                decision.requires_approval
+                and definition.risk == RiskLevel.EXTERNAL_OR_IRREVERSIBLE
+            ):
+                raise ToolApprovalRequired(
+                    tool_name=tool_name,
+                    resource=resource,
+                    action_digest=request.digest(),
+                    policy_version=definition.policy_version,
+                    reason=decision.reason,
+                )
             raise ToolExecutionDenied(decision.reason)
 
         # Write-ahead audit: if this fails, the handler is never invoked.

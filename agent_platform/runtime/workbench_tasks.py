@@ -1106,6 +1106,11 @@ class RunExecutionWorker:
                         await lifecycle.finish(tenant_id, run_id, RunStatus.CANCELLED)
                     finally:
                         reset_worker_lease_token(token_context)
+                elif current and current.status == RunStatus.PAUSED:
+                    # A deliberate pause (for example waiting for a human tool
+                    # approval) must survive the exception that stopped the
+                    # current graph step. It is resumed by an explicit API call.
+                    return "skipped"
                 elif current and current.status not in {
                     RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.CANCELLED, RunStatus.TIMED_OUT,
                 }:

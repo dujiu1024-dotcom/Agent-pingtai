@@ -33,7 +33,7 @@ TERMINAL={RunStatus.SUCCEEDED,RunStatus.FAILED,RunStatus.CANCELLED,RunStatus.TIM
 _ALLOWED={
  RunStatus.QUEUED:{RunStatus.RUNNING,RunStatus.CANCELLED,RunStatus.FAILED},
  RunStatus.RUNNING:{RunStatus.PAUSED,RunStatus.CANCELLING,RunStatus.SUCCEEDED,RunStatus.FAILED,RunStatus.TIMED_OUT,RunStatus.INTERRUPTED},
- RunStatus.PAUSED:{RunStatus.RUNNING,RunStatus.CANCELLED,RunStatus.INTERRUPTED},
+ RunStatus.PAUSED:{RunStatus.RUNNING,RunStatus.FAILED,RunStatus.CANCELLED,RunStatus.INTERRUPTED},
  RunStatus.CANCELLING:{RunStatus.CANCELLED,RunStatus.FAILED,RunStatus.TIMED_OUT},
  RunStatus.INTERRUPTED:{RunStatus.RUNNING,RunStatus.CANCELLED,RunStatus.FAILED},
  RunStatus.SUCCEEDED:set(),RunStatus.FAILED:set(),RunStatus.CANCELLED:set(),RunStatus.TIMED_OUT:set()}
@@ -137,7 +137,13 @@ class RunLifecycleManager:
   # A RUNNING Run may belong to another process. Keep CANCELLING durable;
   # its lease owner confirms cancellation after execution stops.
   return updated
- async def pause(self,tenant_id:str,run_id:str,*,checkpoint_ref:str,reason:str="human intervention requested")->RunSnapshot:
+ async def pause(self,tenant_id:str,run_id:str,*,checkpoint_ref:str,reason:str="human intervention requested",cancel_tasks:bool=True)->RunSnapshot:
+  """Pause a RUNNING Run.
+
+  ``cancel_tasks=False`` is used by the approval coordinator: the caller is the
+  currently executing graph task, so cancelling it here would replace the
+  deliberate ``RunPausedForApproval`` signal with a task cancellation.
+  """
   if not checkpoint_ref.strip():raise ValueError("pause requires a durable checkpoint")
   old=await self.store.get(tenant_id,run_id)
   if old is None:raise KeyError("Run not found")
@@ -148,8 +154,9 @@ class RunLifecycleManager:
    lease_token=_CURRENT_WORKER_LEASE_TOKEN.get() or 0,
   ),expected_version=old.version)
   await self.tools.cancel_run(run_id,tenant_id=tenant_id)
-  async with self._lock: task=self._tasks.get((tenant_id,run_id))
-  if task is not None:task.cancel()
+  if cancel_tasks:
+   async with self._lock: task=self._tasks.get((tenant_id,run_id))
+   if task is not None:task.cancel()
   return updated
  async def request_resume(self,tenant_id:str,run_id:str)->RunSnapshot:
   old=await self.store.get(tenant_id,run_id)
