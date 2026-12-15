@@ -1,7 +1,8 @@
 """Build Gateway tool definitions from published tenant registry entries.
 
 Executable handlers and authorization callbacks always come from trusted host
-composition. Registry content can select metadata and risk classification only.
+composition. Registry content can select metadata and may raise the risk
+classification, but the trusted risk is a floor it can never lower.
 """
 from __future__ import annotations
 
@@ -50,6 +51,10 @@ def build_tool_definitions(
         risk = _RISK_LEVELS.get(risk_name) if isinstance(risk_name, str) else None
         if risk is None:
             raise RegistryError(f"tool {item.item_id} has an invalid risk_level")
+        # B1-05 layer ③: registry content may raise the trusted classification
+        # but never lower it — otherwise a tenant could republish an irreversible
+        # ledger/identity tool as read_only and skip human approval entirely.
+        risk = max(trusted.risk, risk)
         schema = definition.get("input_schema")
         if not isinstance(schema, dict):
             raise RegistryError(f"tool {item.item_id} must declare a JSON Schema object")
