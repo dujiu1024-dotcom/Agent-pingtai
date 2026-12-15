@@ -1,0 +1,89 @@
+name: migration-fingerprint
+
+# B1-06 gate: every SQL migration carries a SHA-256 sidecar, and historical
+# duplicate migration numbers may only shrink. Kept as its own workflow so the
+# main ci.yml stays untouched.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migration-fingerprint-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fingerprint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      MIGRATIONS: agent_platform/storage/postgres
+      BASELINE: agent_platform/storage/postgres/migration_duplicates.baseline.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate sidecars and frozen duplicate baseline
+        run: |
+          python scripts/validate_migrations.py \
+            --directory "$MIGRATIONS" \
+            --duplicate-baseline "$BASELINE" > /tmp/migration-report.json
+          python - <<'PY'
+          import json
+          report = json.load(open("/tmp/migration-report.json", encoding="utf-8"))
+          assert report["valid"], report["issues"][:5]
+          assert report["migration_count"] == report["verified_checksum_count"], report
+          assert report["duplicate_group_count"] == report["accepted_duplicate_group_count"], report
+          assert report["duplicate_baseline_group_count"] <= 26, report["duplicate_baseline_group_count"]
+          print("migrations:", report["migration_count"], "duplicate groups:", report["duplicate_group_count"])
+          PY
+
+      - name: Gate unit tests
+        run: python -m unittest tests.test_migration_fingerprint_baseline -v
+
+      - name: Negative check - a migration without a sidecar must fail
+        run: |
+          work="$(mktemp -d)"
+          cp "$MIGRATIONS"/*.sql "$work"/
+          cp "$MIGRATIONS"/*.sha256 "$work"/
+          printf 'SELECT 1;\n' > "$work/999_sidecar_gate_probe.sql"
+          if python scripts/validate_migrations.py --directory "$work" \
+               --duplicate-baseline "$BASELINE" > /tmp/no-sidecar.json; then
+            echo "::error::validate_migrations accepted a migration without a .sha256 sidecar"
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          report = json.load(open("/tmp/no-sidecar.json", encoding="utf-8"))
+          codes = {issue["code"] for issue in report["issues"]}
+          assert "missing_checksum" in codes, report["issues"]
+          print("missing sidecar detected:", sorted(codes))
+          PY
+
+      - name: Negative check - a new duplicate migration number must fail
+        run: |
+          work="$(mktemp -d)"
+          cp "$MIGRATIONS"/*.sql "$MIGRATIONS"/*.sha256 "$work"/
+          source_file="$(ls "$work"/100_*.sql | head -1)"
+          probe="$work/$(basename "$source_file" .sql | sed 's/$/_probe/').sql"
+          cp "$source_file" "$probe"
+          printf '%s  %s\n' "$(sha256sum "$probe" | cut -d' ' -f1)" "$(basename "$probe")" > "$probe.sha256"
+          if python scripts/validate_migrations.py --directory "$work" \
+               --duplicate-baseline "$BASELINE" > /tmp/dup-probe.json; then
+            echo "::error::validate_migrations accepted a brand-new duplicate migration number"
+            exit 1
+          fi
+          python - <<'PY'
+          import json
+          report = json.load(open("/tmp/dup-probe.json", encoding="utf-8"))
+          codes = {issue["code"] for issue in report["issues"]}
+          assert "duplicate_number_new" in codes, report["issues"]
+          print("new duplicate detected:", sorted(codes))
+          PY
