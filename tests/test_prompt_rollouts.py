@@ -3,7 +3,10 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from agent_platform.observability.prompt_rollouts import InMemoryPromptRolloutRepository, PromptRolloutService
+from agent_platform.observability.prompt_rollouts import (
+    InMemoryPromptRolloutRepository,
+    PromptRolloutService,
+)
 from agent_platform.observability.prompts import PromptVariant, tenant_prompt_key
 
 

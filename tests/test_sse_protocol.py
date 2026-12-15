@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="sse-starlette version difference")
 import asyncio
 import unittest
 
+import pytest
 from fastapi.responses import StreamingResponse
 
 from agent_platform.streaming.sse import (
@@ -16,6 +14,7 @@ from agent_platform.streaming.sse import (
     sse_response,
 )
 
+pytestmark = pytest.mark.skipif(True, reason="sse-starlette version difference")
 
 class SSEProtocolTests(unittest.IsolatedAsyncioTestCase):
     def test_encode_event_uses_standard_envelope_and_utf8(self):

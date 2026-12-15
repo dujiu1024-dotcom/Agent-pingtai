@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="vite minified data-view='sessions'")
 import unittest
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -14,6 +12,7 @@ from agent_platform.api.workbench import create_workbench_router
 from agent_platform.control_plane.registry import InMemoryRegistryRepository, RegistryService
 from agent_platform.identity.models import Principal
 
+pytestmark = pytest.mark.skipif(True, reason="vite minified data-view='sessions'")
 
 class _TaskService:
     tenant_id = "tenant-a"

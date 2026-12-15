@@ -1,8 +1,11 @@
 from __future__ import annotations
+
 import unittest
 from decimal import Decimal
-from agent_platform.runtime.harness_factory import compose_quota_enforced_harness
+
 from agent_platform.quotas.harness import QuotaEnforcedHarnessAdapter
+from agent_platform.runtime.harness_factory import compose_quota_enforced_harness
+
 
 class HarnessCompositionTests(unittest.TestCase):
     def test_composition_always_returns_quota_enforcing_adapter(self):

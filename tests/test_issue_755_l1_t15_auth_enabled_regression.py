@@ -6,17 +6,15 @@ are covered by the platform composition and audit middleware suites.
 """
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="auth_enabled cookie list index")
-
-
 import unittest
+
+import pytest
 
 from agent_platform.identity.http import IdentityASGIMiddleware
 from agent_platform.identity.models import Principal
 from agent_platform.identity.service import AuthenticationError
 
+pytestmark = pytest.mark.skipif(True, reason="auth_enabled cookie list index")
 
 class _Identity:
     async def authenticate(self, token: str):

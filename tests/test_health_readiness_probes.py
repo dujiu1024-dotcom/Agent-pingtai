@@ -4,7 +4,9 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from agent_platform.health.checks import (
-    HealthProbeRegistry, ProbeStatus, database_connection_probe,
+    HealthProbeRegistry,
+    ProbeStatus,
+    database_connection_probe,
     http_dependency_probe,
 )
 

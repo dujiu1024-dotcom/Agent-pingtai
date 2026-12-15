@@ -6,10 +6,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.api.localization import create_locale_preferences_router
-from agent_platform.identity.models import Principal
 from agent_platform.i18n.preferences import (
-    InMemoryLocalePreferenceStore, TenantLocalePreferenceService,
+    InMemoryLocalePreferenceStore,
+    TenantLocalePreferenceService,
 )
+from agent_platform.identity.models import Principal
 
 
 class FakeAudit:

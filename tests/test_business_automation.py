@@ -6,9 +6,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.business_automation import (
-    ConnectorCapability, InMemoryWorkflowDefinitionRepository, WorkflowDefinitionError,
-    WorkflowEdge, WorkflowNode, connector_capability_catalog,
-    create_business_automation_router, validate_workflow_graph,
+    ConnectorCapability,
+    InMemoryWorkflowDefinitionRepository,
+    WorkflowDefinitionError,
+    WorkflowEdge,
+    WorkflowNode,
+    connector_capability_catalog,
+    create_business_automation_router,
+    validate_workflow_graph,
 )
 from agent_platform.identity.models import Principal
 

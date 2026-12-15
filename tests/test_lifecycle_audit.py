@@ -4,7 +4,9 @@ import unittest
 from uuid import uuid4
 
 from agent_platform.data_governance.lifecycle_audit import (
-    LifecycleAuditEvent, LifecycleAuditService, evidence_digest,
+    LifecycleAuditEvent,
+    LifecycleAuditService,
+    evidence_digest,
 )
 
 

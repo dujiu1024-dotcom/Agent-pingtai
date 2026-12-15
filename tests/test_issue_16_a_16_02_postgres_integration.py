@@ -15,10 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
 
-DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
-
-from agent_platform.observability.alerts import AlertEvent
 from agent_platform.observability.alert_store import PostgresAlertEventStore
+from agent_platform.observability.alerts import AlertEvent
 from agent_platform.observability.evaluation import EvalCase, EvalDataset, EvalReport, EvalResult
 from agent_platform.observability.evaluation_store import PostgresEvaluationRepository
 from agent_platform.observability.prompt_rollouts import (
@@ -28,6 +26,8 @@ from agent_platform.observability.prompt_rollouts import (
 )
 from agent_platform.observability.prompt_store import PostgresPromptRegistry
 from agent_platform.observability.prompts import tenant_prompt_key
+
+DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 
 if DSN:
     from psycopg import AsyncConnection

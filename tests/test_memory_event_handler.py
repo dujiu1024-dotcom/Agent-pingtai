@@ -4,7 +4,9 @@ import unittest
 from types import SimpleNamespace
 
 from agent_platform.control_plane.sessions_assets import (
-    ConversationMessage, ConversationSession, MessageRole,
+    ConversationMessage,
+    ConversationSession,
+    MessageRole,
 )
 from agent_platform.events.consumer import EventEnvelope
 from agent_platform.memory.event_handler import (
@@ -13,7 +15,6 @@ from agent_platform.memory.event_handler import (
     memory_principal_resolver_from_identity,
 )
 from agent_platform.memory.service import MemoryPrincipal
-
 
 TENANT = "tenant-a"
 ACTOR = "user-a"

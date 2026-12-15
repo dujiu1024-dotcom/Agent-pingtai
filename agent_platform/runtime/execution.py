@@ -7,11 +7,11 @@ from uuid import uuid4
 
 from agent_platform.observability.trace_spans import trace_span
 from agent_platform.runtime.lifecycle import (
+    _CURRENT_WORKER_LEASE_TOKEN,
     RunLifecycleManager,
     RunSnapshot,
     RunStatus,
     WorkerLeaseLost,
-    _CURRENT_WORKER_LEASE_TOKEN,
 )
 
 

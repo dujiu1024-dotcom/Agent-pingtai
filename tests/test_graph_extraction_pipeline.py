@@ -3,8 +3,12 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.graph.pipeline import (
-    GraphCandidateStatus, GraphExtractionDraft, GraphExtractionPipeline,
-    GraphPrincipal, GraphSourceRecord, InMemoryGraphCandidateRepository,
+    GraphCandidateStatus,
+    GraphExtractionDraft,
+    GraphExtractionPipeline,
+    GraphPrincipal,
+    GraphSourceRecord,
+    InMemoryGraphCandidateRepository,
 )
 from agent_platform.graph.schema import GraphEntity, GraphSourceDomain, default_graph_schema
 

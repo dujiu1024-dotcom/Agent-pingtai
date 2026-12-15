@@ -6,13 +6,16 @@ import zipfile
 
 from agent_platform.control_plane.registry import InMemoryRegistryRepository, RegistryService
 from agent_platform.control_plane.skill_dependency_review import (
-    InMemorySkillDependencyReviewStore, SkillDependencyReviewer, SkillDependencyReviewError,
+    InMemorySkillDependencyReviewStore,
+    SkillDependencyReviewer,
+    SkillDependencyReviewError,
 )
 from agent_platform.control_plane.skill_registry import (
-    InMemoryAgentSkillStore, SkillPackageError, SkillPackageRegistry,
+    InMemoryAgentSkillStore,
+    SkillPackageError,
+    SkillPackageRegistry,
     parse_skill_package_manifest,
 )
-
 
 MANIFEST = """name: report-summarizer
 version: 1.2.0

@@ -2,7 +2,12 @@ from __future__ import annotations
 
 import unittest
 
-from agent_platform.knowledge.chunking import CLEANING_VERSION, clean_document_text, chunk_document, sha256_text
+from agent_platform.knowledge.chunking import (
+    CLEANING_VERSION,
+    chunk_document,
+    clean_document_text,
+    sha256_text,
+)
 from agent_platform.knowledge.contracts import Document, KnowledgePrincipal
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository
 from agent_platform.knowledge.service import KnowledgeService

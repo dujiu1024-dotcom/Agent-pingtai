@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.knowledge.catalog import (
-    InMemoryKnowledgeCatalog,
     IndexStatus,
+    InMemoryKnowledgeCatalog,
     KnowledgeCollection,
     KnowledgeIndex,
 )

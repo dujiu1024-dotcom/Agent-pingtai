@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import unittest
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient

@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import unittest
-
 from datetime import datetime, timedelta, timezone
 
 from agent_platform.observability.alert_worker import (
-    AlertDispatchWorker, AlertRuleEvaluationWorker,
+    AlertDispatchWorker,
+    AlertRuleEvaluationWorker,
 )
 from agent_platform.observability.alerts import AlertManager, AlertRule
 
@@ -98,7 +98,9 @@ class AlertRuleEvaluationWorkerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_worker_applies_inhibition_and_persists_on_call_assignment(self):
         from agent_platform.observability.alert_policy import (
-            AlertInhibitionRule, AlertPolicyEngine, OnCallRotation,
+            AlertInhibitionRule,
+            AlertPolicyEngine,
+            OnCallRotation,
         )
         now = datetime(2026, 11, 16, 12, 0, tzinfo=timezone.utc)
         manager = AlertManager((

@@ -12,9 +12,17 @@ DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 if DSN:
     from psycopg import AsyncConnection
     from psycopg.rows import dict_row
-    from agent_platform.quotas import Budget, BudgetExceeded, PostgresQuotaStore, QuotaReservationGroupService, QuotaScope, RunBudgetInheritanceService
-    from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
+
+    from agent_platform.quotas import (
+        Budget,
+        BudgetExceeded,
+        PostgresQuotaStore,
+        QuotaReservationGroupService,
+        QuotaScope,
+        RunBudgetInheritanceService,
+    )
     from agent_platform.quotas.run_ledger import PostgresRunBudgetLedger
+    from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
 
 
 @unittest.skipUnless(DSN, "AGENT_PLATFORM_TEST_DSN is not configured")

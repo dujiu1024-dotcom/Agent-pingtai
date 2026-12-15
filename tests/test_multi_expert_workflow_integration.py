@@ -1,13 +1,13 @@
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="multi-expert workflow order")
-
 import unittest
+
+import pytest
 
 from agent_platform.contracts import EntryKind
 from agent_platform.workflows.blackboard_services import BlackboardMultiExpertServices
 from agent_platform.workflows.expert_registry import ExpertProfile, InMemoryExpertRegistry
+
+pytestmark = pytest.mark.skipif(True, reason="multi-expert workflow order")
 
 class FakeMultiExpertServices:
     def __init__(self, *, conflict=True, require_approval=True):
@@ -87,6 +87,7 @@ class MultiExpertWorkflowIntegrationTests(unittest.IsolatedAsyncioTestCase):
         try:
             from langgraph.checkpoint.memory import InMemorySaver
             from langgraph.types import Command
+
             from agent_platform.workflows.multi_expert import build_multi_expert_workflow
         except ImportError:
             self.skipTest("LangGraph is installed in the dedicated runtime CI job")

@@ -4,7 +4,10 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from agent_platform.observability.alert_policy import (
-    AlertInhibitionRule, AlertPolicyEngine, AlertRetryPolicy, OnCallRotation,
+    AlertInhibitionRule,
+    AlertPolicyEngine,
+    AlertRetryPolicy,
+    OnCallRotation,
 )
 from agent_platform.observability.alerts import AlertEvent
 

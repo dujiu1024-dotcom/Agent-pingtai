@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import unittest
 
-from agent_platform.extensions.manifest import ExtensionManifest
 from agent_platform.extensions.dependency_graph import resolve_install_order, uninstall_impact
+from agent_platform.extensions.manifest import ExtensionManifest
 
 
 def manifest(extension_id, dependencies=()):

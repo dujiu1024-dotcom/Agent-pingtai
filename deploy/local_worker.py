@@ -12,7 +12,6 @@ import asyncio
 import logging
 
 from agent_platform.worker import run_worker
-
 from deploy.local_app import app as local_app
 
 logging.basicConfig(

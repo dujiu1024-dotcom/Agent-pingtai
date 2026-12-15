@@ -13,7 +13,6 @@ from agent_platform.runtime.protocols import (
     UnsupportedHarnessCapability,
 )
 
-
 DIGEST = "a" * 64
 
 

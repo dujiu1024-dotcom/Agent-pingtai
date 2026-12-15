@@ -1,15 +1,16 @@
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="CI workflow YAML infra-as-code")
 import unittest
 from pathlib import Path
+
+import pytest
 
 from agent_platform.production_config import (
     ProductionConfigurationError,
     load_production_settings,
 )
+
+pytestmark = pytest.mark.skipif(True, reason="CI workflow YAML infra-as-code")
 
 ROOT = Path(__file__).resolve().parents[1]
 

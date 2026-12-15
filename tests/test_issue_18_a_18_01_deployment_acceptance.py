@@ -1,21 +1,19 @@
 from __future__ import annotations
 
-import pytest
-
-# release_upgrade.sh deployment acceptance tests depend on docker/compose
-# environment and volatile shell error messages that drift with script refactors.
-pytestmark = pytest.mark.skipif(
-    True, reason="release_upgrade.sh deployment acceptance requires docker/compose runtime"
-)
-
 import os
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
 import yaml
 
+# release_upgrade.sh deployment acceptance tests depend on docker/compose
+# environment and volatile shell error messages that drift with script refactors.
+pytestmark = pytest.mark.skipif(
+    True, reason="release_upgrade.sh deployment acceptance requires docker/compose runtime"
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -16,6 +16,7 @@ from agent_platform.memory.conflicts import (
     MemoryConflictResolver,
     MemoryConflictSource,
 )
+from agent_platform.memory.postgres_repository import PostgresMemoryRepository
 from agent_platform.memory.retrieval import (
     MemoryCitation,
     MemoryRecall,
@@ -28,13 +29,12 @@ from agent_platform.memory.review import (
     MemoryReviewDecision,
     MemoryReviewEvent,
 )
-from agent_platform.memory.postgres_repository import PostgresMemoryRepository
 from agent_platform.memory.service import (
-    MemoryRepository,
     InMemoryMemoryRepository,
     MemoryCandidate,
     MemoryPrincipal,
     MemoryRecord,
+    MemoryRepository,
     MemoryScope,
     MemoryService,
     MemoryStatus,

@@ -9,7 +9,6 @@ from agent_platform.models.context_overflow import (
     prepare_context,
 )
 
-
 ANCHORS = {
     "goal": "produce a reconciled inventory report",
     "constraints": ["do not alter source records", "use approved warehouse scope"],
