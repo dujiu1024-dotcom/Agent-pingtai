@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import inspect
 import json
+import logging
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
@@ -19,6 +20,7 @@ from uuid import UUID, uuid4
 
 from agent_platform.control_plane.agent_routing import FALLBACK_REASONS, ROUTING_REASONS
 from agent_platform.control_plane.registry import RegistryService
+from agent_platform.observability.redaction import redact_text
 from agent_platform.quotas.service import BudgetExceeded
 from agent_platform.runtime.execution import LangGraphRunExecutor
 from agent_platform.runtime.lifecycle import (
@@ -29,9 +31,17 @@ from agent_platform.runtime.lifecycle import (
     set_worker_lease_token,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class WorkbenchTaskError(ValueError):
     """Invalid task request or Agent runtime configuration."""
+
+
+def _exception_text(exc: BaseException) -> str:
+    """保留异常类型与脱敏后的消息，供 last_error / 通知 / 日志共用。"""
+    message = redact_text(str(exc) or exc.__class__.__name__, max_chars=400)
+    return f"{type(exc).__name__}: {message}"[:500]
 
 
 def _env_seconds(name: str, default: float, *, minimum: float = 1.0) -> float:
@@ -1202,8 +1212,11 @@ class RunExecutionWorker:
                 current = await self.run_store.get(tenant_id, run_id)
                 return "cancelled" if current and current.status == RunStatus.CANCELLED else "skipped"
             except Exception as exc:
-                import traceback
-                traceback.print_exc(file=__import__("sys").stderr)
+                error_text = _exception_text(exc)
+                logger.exception(
+                    "workbench task failed tenant=%s run=%s task=%s error=%s",
+                    tenant_id, run_id, task_id, error_text,
+                )
                 lifecycle = await self._resolve(self.lifecycle_resolver, tenant_id)
                 current = await self.run_store.get(tenant_id, run_id)
                 if current and current.status == RunStatus.CANCELLING:
@@ -1226,13 +1239,13 @@ class RunExecutionWorker:
                     if callable(record_failure):
                         await record_failure(
                             tenant_id, run_id, self.worker_id,
-                            error=f"workbench worker failed: {str(exc)[:400]}",
+                            error=error_text,
                             lease_token=snapshot.lease_token,
                         )
                     else:
                         await lifecycle.finish(
                             tenant_id, run_id, RunStatus.FAILED,
-                            error=f"workbench worker failed: {str(exc)[:400]}",
+                            error=error_text,
                         )
                 return "failed"
             finally:

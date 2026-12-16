@@ -480,7 +480,8 @@ class PostgresRunStateStore(RunStateStore):
     _zombie AS (
       UPDATE platform_runs SET
         status='failed',
-        last_error='运行已终止：重试次数已用尽，未能正常收尾',
+        -- 保留 worker/execute 已经落库的真实异常；只有从未记录时才用通用原因。
+        last_error=COALESCE(NULLIF(btrim(last_error), ''), %s),
         dead_lettered_at=now(),
         dead_letter_reason='exhausted_attempts_never_finalized',
         finished_at=now(),
@@ -489,6 +490,16 @@ class PostgresRunStateStore(RunStateStore):
         AND COALESCE(worker_attempts,0) >= COALESCE(max_worker_attempts,5)
         AND status IN ('queued','interrupted','running','cancelling')
         AND (lease_expires_at IS NULL OR lease_expires_at<=now())
+      RETURNING tenant_id,run_id,task_id,created_by,last_error
+    ),
+    _zombie_events AS (
+      INSERT INTO platform_task_events
+        (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
+      SELECT tenant_id,gen_random_uuid(),task_id,run_id,'task.failed',created_by,
+        jsonb_build_object('status','failed','last_error',last_error,'source','zombie_sweep')
+      FROM _zombie WHERE task_id IS NOT NULL
+      ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
+      RETURNING 1
     ),
     candidates AS (
     SELECT tenant_id,run_id FROM platform_runs
@@ -511,7 +522,9 @@ class PostgresRunStateStore(RunStateStore):
     )
     SELECT tenant_id,run_id,status,version,checkpoint_ref,last_error,updated_at,lease_token
     FROM claimed ORDER BY priority DESC,run_id ASC""",
-    (tenant_id,tenant_id,tenant_id,tenant_id,limit,worker_id,lease_seconds))
+    (tenant_id,tenant_id,
+     '运行已终止：重试次数已用尽，未能正常收尾',
+     tenant_id,tenant_id,limit,worker_id,lease_seconds))
    return [self._snapshot(row) for row in await cur.fetchall()]
 
  async def acquire_lease(self,tenant_id:str,run_id:str,worker_id:str,*,lease_seconds:int=60)->bool:
@@ -565,7 +578,7 @@ class PostgresRunStateStore(RunStateStore):
     WHERE tenant_id=%s AND run_id=%s AND worker_id=%s
       AND lease_token=%s
       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
-    RETURNING tenant_id,run_id,status,worker_attempts,max_worker_attempts,last_error
+    RETURNING tenant_id,run_id,task_id,created_by,status,worker_attempts,max_worker_attempts,last_error
    ), dead_letter AS (
     INSERT INTO platform_run_dead_letters
       (tenant_id,run_id,attempt_count,max_attempts,reason,payload)
@@ -576,6 +589,14 @@ class PostgresRunStateStore(RunStateStore):
       attempt_count=EXCLUDED.attempt_count,max_attempts=EXCLUDED.max_attempts,
       reason=EXCLUDED.reason,payload=EXCLUDED.payload,updated_at=now()
     RETURNING run_id
+   ), failed_event AS (
+    INSERT INTO platform_task_events
+      (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
+    SELECT tenant_id,gen_random_uuid(),task_id,run_id,'task.failed',created_by,
+      jsonb_build_object('status','failed','last_error',last_error,'source','workbench_worker')
+    FROM updated WHERE status='failed' AND task_id IS NOT NULL
+    ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
+    RETURNING 1
    )
    SELECT status FROM updated""",(error[:500],error[:500],tenant_id,UUID(run_id),worker_id,lease_token))
    row=await cur.fetchone()
