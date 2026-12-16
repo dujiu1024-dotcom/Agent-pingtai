@@ -20,6 +20,23 @@ export interface NavigationGroup {
 /** B2-01：`/`、`/app` 与 auth 入口在免登录模式下统一落到指令中心。 */
 export const DEFAULT_LANDING_PATH = '/workspace/quickstart'
 
+/** B2-05 交付的能力键；账入口与财务路由都用它做门控依据。 */
+export const FINANCE_LEDGER_CAPABILITY = 'finance_ledger'
+
+/**
+ * 本前端批次已交付的能力。B2-05 页面随该批次一起发布，因此在此登记
+ * `finance_ledger`；服务端 bootstrap 尚未声明该键时，入口仍按「页面已交付」
+ * 展示，避免四项主导航缺一项。若未来拆批发布，只需从这里移除该键，
+ * 入口会立刻回落到服务端能力控制。
+ */
+export const DELIVERED_CAPABILITIES = [FINANCE_LEDGER_CAPABILITY] as const
+
+export function resolveEffectiveCapabilities(
+  capabilities: string[] = [],
+): string[] {
+  return [...new Set([...capabilities, ...DELIVERED_CAPABILITIES])]
+}
+
 export type PrimaryNavId = 'my-work' | 'schedule' | 'ledger' | 'cost'
 
 export interface PrimaryNavItem {
@@ -27,7 +44,7 @@ export interface PrimaryNavItem {
   label: string
   path: string
   icon: string
-  /** 仅当服务端 bootstrap 声明该能力时才显示。 */
+  /** 仅当该能力已交付（服务端声明或本批次前端交付）时才显示。 */
   capability?: 'finance_ledger'
 }
 
@@ -44,7 +61,13 @@ export const primaryNavigation: PrimaryNavItem[] = [
     path: '/workspace/tasks?view=schedule',
     icon: '◷',
   },
-  { id: 'ledger', label: '账', path: '/workspace/finance-ledger', icon: '¥' },
+  {
+    id: 'ledger',
+    label: '账',
+    path: '/workspace/finance-ledger',
+    icon: '¥',
+    capability: FINANCE_LEDGER_CAPABILITY,
+  },
   { id: 'cost', label: '成本', path: '/workspace/quality-cost', icon: '▤' },
 ]
 
@@ -54,8 +77,9 @@ export function getPrimaryNavigation(
   capabilities: string[] = [],
 ): PrimaryNavItem[] {
   void authEnabled
+  const effective = resolveEffectiveCapabilities(capabilities)
   return primaryNavigation.filter(
-    (item) => !item.capability || capabilities.includes(item.capability),
+    (item) => !item.capability || effective.includes(item.capability),
   )
 }
 
@@ -125,6 +149,7 @@ export const pageRoutes: PageRoute[] = [
     section: '工作空间',
     description:
       '单账本 CNY 资金流水：手工记账、无凭证先录、财务审批与余额/月度汇总。主责 B2-05。',
+    capability: FINANCE_LEDGER_CAPABILITY,
     owner: '#744',
   },
   {

@@ -98,8 +98,7 @@ export function FinanceLedgerPage() {
   })
   const approvalsQuery = useQuery({
     queryKey: financeKeys.approvals,
-    queryFn: () =>
-      apiClient.get<{ items?: ApprovalRecord[] }>(APPROVALS_API),
+    queryFn: () => apiClient.get<{ items?: ApprovalRecord[] }>(APPROVALS_API),
     retry: false,
     refetchInterval: 15_000,
   })
@@ -204,7 +203,8 @@ export function FinanceLedgerPage() {
         <p className="eyebrow">B2-05 · 单账本</p>
         <h1>财务账本</h1>
         <p>
-          公司真实资金流水，币种固定 {LEDGER_CURRENCY}；与「成本」（模型用量账本）分开记账。
+          公司真实资金流水，币种固定 {LEDGER_CURRENCY}
+          ；与「成本」（模型用量账本）分开记账。
           手工录入即记账，支出可先不传凭证，后续补齐。
         </p>
       </div>
@@ -383,7 +383,9 @@ export function FinanceLedgerPage() {
               <header className="fl-card-head">
                 <div>
                   <h2>财务审批</h2>
-                  <p>人工记账与 Agent 记账共用 B1-04 审批入口，每 15 秒刷新。</p>
+                  <p>
+                    人工记账与 Agent 记账共用 B1-04 审批入口，每 15 秒刷新。
+                  </p>
                 </div>
                 <button
                   className="button-secondary"
@@ -418,9 +420,7 @@ export function FinanceLedgerPage() {
                           <strong>{record.action || '财务动作'}</strong>
                           <small>
                             {record.resource || '—'} ·{' '}
-                            {approvalStatusLabel(
-                              record.status ?? 'pending',
-                            )}
+                            {approvalStatusLabel(record.status ?? 'pending')}
                           </small>
                           <code>{record.approval_id}</code>
                         </div>

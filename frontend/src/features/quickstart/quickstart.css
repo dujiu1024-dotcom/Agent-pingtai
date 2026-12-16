@@ -568,6 +568,10 @@
   font-size: 11px;
 }
 
+.qs-pulse-head .text-link {
+  white-space: nowrap;
+}
+
 .qs-pulse-card .qs-task-list li {
   padding: 7px 4px;
 }
@@ -606,4 +610,3 @@
     grid-template-columns: 1fr;
   }
 }
-

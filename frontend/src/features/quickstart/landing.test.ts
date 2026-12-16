@@ -12,10 +12,7 @@ import {
 } from './landing'
 import type { TaskRecord } from './landing'
 
-function task(
-  taskId: string,
-  overrides: Partial<TaskRecord> = {},
-): TaskRecord {
+function task(taskId: string, overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
     task_id: taskId,
     status: 'queued',
@@ -41,9 +38,9 @@ describe('quickstart landing task helpers', () => {
   it('sorts newest first and caps the merged list', () => {
     const older = task('older', { created_at: '2026-12-14T10:00:00.000Z' })
     const newer = task('newer', { created_at: '2026-12-16T10:00:00.000Z' })
-    expect(mergeRecentTasks([older], [newer]).map((item) => item.task_id)).toEqual(
-      ['newer', 'older'],
-    )
+    expect(
+      mergeRecentTasks([older], [newer]).map((item) => item.task_id),
+    ).toEqual(['newer', 'older'])
     expect(
       mergeRecentTasks([older, newer], [], 1).map((item) => item.task_id),
     ).toEqual(['newer'])
@@ -71,7 +68,9 @@ describe('quickstart landing task helpers', () => {
 
   it('groups only tasks created today into 今天的事', () => {
     const now = new Date(2026, 11, 16, 9, 0, 0)
-    const today = task('today', { created_at: new Date(2026, 11, 16, 1).toISOString() })
+    const today = task('today', {
+      created_at: new Date(2026, 11, 16, 1).toISOString(),
+    })
     const yesterday = task('yesterday', {
       created_at: new Date(2026, 11, 15, 23).toISOString(),
     })

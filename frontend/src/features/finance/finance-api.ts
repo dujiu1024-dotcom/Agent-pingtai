@@ -184,21 +184,18 @@ export async function createEntry(
   ledgerId: string,
   input: FinanceEntryInput,
 ): Promise<FinanceEntryResult> {
-  return apiClient.post<FinanceEntryResult>(
-    `${ledgerPath(ledgerId)}/entries`,
-    {
-      entry_date: input.entry_date,
-      type: input.type,
-      amount: input.amount.trim(),
-      category: input.category.trim(),
-      ...(input.description?.trim()
-        ? { description: input.description.trim() }
-        : {}),
-      ...(input.proof_file_id?.trim()
-        ? { proof_file_id: input.proof_file_id.trim() }
-        : {}),
-    },
-  )
+  return apiClient.post<FinanceEntryResult>(`${ledgerPath(ledgerId)}/entries`, {
+    entry_date: input.entry_date,
+    type: input.type,
+    amount: input.amount.trim(),
+    category: input.category.trim(),
+    ...(input.description?.trim()
+      ? { description: input.description.trim() }
+      : {}),
+    ...(input.proof_file_id?.trim()
+      ? { proof_file_id: input.proof_file_id.trim() }
+      : {}),
+  })
 }
 
 export async function getSummary(

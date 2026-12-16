@@ -225,6 +225,7 @@
 
 .fl-approvals li > div {
   display: grid;
+  flex: 1;
   gap: 3px;
   min-width: 0;
 }
@@ -243,7 +244,17 @@
 .fl-approval-actions {
   display: flex;
   flex: none;
+  align-self: center;
   gap: 10px;
+  white-space: nowrap;
+}
+
+.fl-approval-actions .text-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .fl-table {

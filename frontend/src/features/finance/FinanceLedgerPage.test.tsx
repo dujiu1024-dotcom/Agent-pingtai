@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -108,7 +114,9 @@ describe('FinanceLedgerPage', () => {
     const rendered = renderPage()
     client = rendered.client
 
-    expect(screen.getByRole('heading', { level: 1, name: '财务账本' })).toBeTruthy()
+    expect(
+      screen.getByRole('heading', { level: 1, name: '财务账本' }),
+    ).toBeTruthy()
     expect((await screen.findAllByText(/8,720\.00/)).length).toBeGreaterThan(0)
     expect(await screen.findByText('本月收入')).toBeTruthy()
     expect(await screen.findByText('本月支出')).toBeTruthy()

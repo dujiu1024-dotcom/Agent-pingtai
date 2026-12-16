@@ -73,6 +73,7 @@ import {
   DEFAULT_LANDING_PATH,
   getAuthEntryRedirect,
   getPrimaryNavigation,
+  resolveEffectiveCapabilities,
 } from '@/routes/route-config'
 import type { PageRoute, PrimaryNavItem } from '@/routes/route-config'
 import { useUiStore } from '@/stores/ui-store'
@@ -273,9 +274,13 @@ function AppShell({ config }: { config: BootstrapConfig }) {
   const currentView = new URLSearchParams(location.search).get('view')
   const isPrimaryActive = (item: PrimaryNavItem) => {
     if (item.id === 'my-work')
-      return location.pathname === '/workspace/tasks' && currentView !== 'schedule'
+      return (
+        location.pathname === '/workspace/tasks' && currentView !== 'schedule'
+      )
     if (item.id === 'schedule')
-      return location.pathname === '/workspace/tasks' && currentView === 'schedule'
+      return (
+        location.pathname === '/workspace/tasks' && currentView === 'schedule'
+      )
     return (
       location.pathname === item.path ||
       location.pathname.startsWith(`${item.path}/`)
@@ -439,7 +444,10 @@ function RouteGuard({
       />
     )
   }
-  if (route.capability && !capabilities.includes(route.capability))
+  if (
+    route.capability &&
+    !resolveEffectiveCapabilities(capabilities).includes(route.capability)
+  )
     return (
       <ModeRestrictedState
         title="此功能未启用"

@@ -3,6 +3,7 @@ import { matchRoutes } from 'react-router-dom'
 
 import {
   DEFAULT_LANDING_PATH,
+  FINANCE_LEDGER_CAPABILITY,
   authRoutes,
   detailRoutes,
   getAuthEntryRedirect,
@@ -12,6 +13,8 @@ import {
   isCanonicalRouteSetValid,
   navigationSections,
   pageRoutes,
+  primaryNavigation,
+  resolveEffectiveCapabilities,
 } from './route-config'
 import { DEFAULT_ROUTE, resolveRoute } from '../routes'
 
@@ -97,6 +100,21 @@ describe('B2-08 primary navigation', () => {
     const cost = getPrimaryNavigation(false).find((item) => item.id === 'cost')
     expect(ledger?.path).toBe('/workspace/finance-ledger')
     expect(cost?.path).toBe('/workspace/quality-cost')
+  })
+
+  it('gates the ledger entry on the B2-05 capability and treats it as delivered with this build', () => {
+    const route = pageRoutes.find(
+      (item) => item.path === '/workspace/finance-ledger',
+    )
+    expect(route?.capability).toBe(FINANCE_LEDGER_CAPABILITY)
+    expect(
+      primaryNavigation.find((item) => item.id === 'ledger')?.capability,
+    ).toBe(FINANCE_LEDGER_CAPABILITY)
+    // 服务端 bootstrap 还没有该键时，前端按「本批次已交付」展示账入口。
+    expect(resolveEffectiveCapabilities(['office'])).toEqual(
+      expect.arrayContaining(['office', FINANCE_LEDGER_CAPABILITY]),
+    )
+    expect(getPrimaryNavigation(false, [])).toHaveLength(4)
   })
 })
 

@@ -187,9 +187,7 @@ test.describe('Issue #752 dual-mode full-site browser smoke', () => {
     ).toBeVisible()
     const primaryNav = page.getByRole('navigation', { name: '全局导航' })
     await expect(primaryNav.getByRole('link')).toHaveCount(4)
-    await expect(
-      primaryNav.getByRole('link', { name: '我的事' }),
-    ).toBeVisible()
+    await expect(primaryNav.getByRole('link', { name: '我的事' })).toBeVisible()
     await expect(primaryNav.getByRole('link', { name: '日程' })).toBeVisible()
     await expect(primaryNav.getByRole('link', { name: '账' })).toBeVisible()
     await expect(primaryNav.getByRole('link', { name: '成本' })).toBeVisible()

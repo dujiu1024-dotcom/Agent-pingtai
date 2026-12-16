@@ -53,6 +53,14 @@
 - 测试覆盖路由唯一性、详情主责唯一、深链刷新、返回筛选恢复、两种权限模式。
 - 未经评审不得将旧路径直接复用为语义不同的新实体路由。
 
+## 9. B2 路由增量（2026-12-16，B2-01 / B2-05 / B2-08）
+
+- 默认落地：`/` 与 `/app` 重定向到 `/workspace/quickstart`；旧 `routes.ts` 的 `resolveRoute('/')` 同步返回同一 path，避免两套逻辑不一致。
+- 主导航：恰好四项（我的事 / 日程 / 账 / 成本），不渲染子菜单；其余路由保留 path、可达性与面包屑，仅从导航隐藏。
+- 新增 `WS-FINANCE-LEDGER`：`/workspace/finance-ledger`，主责 B2-05，能力键 `finance_ledger`。
+- 新增 `GLOBAL-FORBIDDEN`：`/403`，归入 `globalRoutes`，由 `ForbiddenState` 渲染；两种 auth 模式都可达，导航与搜索建议中均不出现。
+- 未知路径仍 404，不得回落到 quickstart。
+
 
 ## 8. 当前代码路由事实与目标路由迁移
 

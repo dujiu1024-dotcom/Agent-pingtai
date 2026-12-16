@@ -1,5 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -96,13 +103,17 @@ describe('QuickStartPage landing flow', () => {
     expect(screen.getByLabelText('今天的事')).toBeTruthy()
     expect(screen.getByLabelText('本月成本')).toBeTruthy()
 
-    expect((await screen.findAllByText('汇总昨天的流水')).length).toBeGreaterThan(0)
+    expect(
+      (await screen.findAllByText('汇总昨天的流水')).length,
+    ).toBeGreaterThan(0)
     expect(await screen.findByText('财务助手（v3）')).toBeTruthy()
     expect(
       await screen.findByText((content) => content.includes('12.34')),
     ).toBeTruthy()
 
-    expect(getMock).toHaveBeenCalledWith('/platform/v1/registry/agent?limit=100')
+    expect(getMock).toHaveBeenCalledWith(
+      '/platform/v1/registry/agent?limit=100',
+    )
     expect(getMock).toHaveBeenCalledWith('/platform/v1/workbench/tasks')
   })
 
@@ -169,6 +180,8 @@ describe('QuickStartPage landing flow', () => {
     client = rendered.client
 
     expect((await screen.findAllByText(/本地快照/)).length).toBeGreaterThan(0)
-    expect((await screen.findAllByText('刷新后仍要看到的事')).length).toBeGreaterThan(0)
+    expect(
+      (await screen.findAllByText('刷新后仍要看到的事')).length,
+    ).toBeGreaterThan(0)
   })
 })

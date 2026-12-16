@@ -54,8 +54,10 @@ export function readCachedTasks(): TaskRecord[] {
 }
 
 export function cacheTask(task: TaskRecord): TaskRecord[] {
-  const next = [task, ...readCachedTasks().filter((item) => item.task_id !== task.task_id)]
-    .slice(0, CACHE_LIMIT)
+  const next = [
+    task,
+    ...readCachedTasks().filter((item) => item.task_id !== task.task_id),
+  ].slice(0, CACHE_LIMIT)
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(CACHE_KEY, JSON.stringify(next))
@@ -90,7 +92,10 @@ export function taskTitle(task: TaskRecord): string {
 }
 
 /** 按本地时区判断是否今天，仅用于「今天的事」分组。 */
-export function isToday(value: string | undefined, now: Date = new Date()): boolean {
+export function isToday(
+  value: string | undefined,
+  now: Date = new Date(),
+): boolean {
   if (!value) return false
   const parsed = new Date(value)
   if (Number.isNaN(parsed.getTime())) return false

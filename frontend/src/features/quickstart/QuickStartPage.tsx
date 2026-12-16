@@ -114,11 +114,13 @@ export function QuickStartPage() {
     capabilitiesQuery.isSuccess && features.task_execution === false
   const selected = agents.find((item) => item.item_id === agentId)
   const canSubmit =
-    Boolean(agentId) && message.trim().length > 0 && !submitting && !taskExecutionBlocked
+    Boolean(agentId) &&
+    message.trim().length > 0 &&
+    !submitting &&
+    !taskExecutionBlocked
 
   const mergedTasks = useMemo(
-    () =>
-      mergeRecentTasks(recentQuery.data?.items ?? [], cachedTasks, 50),
+    () => mergeRecentTasks(recentQuery.data?.items ?? [], cachedTasks, 50),
     [recentQuery.data, cachedTasks],
   )
   const recentTasks = mergedTasks.slice(0, 8)
