@@ -18,8 +18,8 @@ from agent_platform.api.graph import GraphAccessScope
 from agent_platform.api.office import OfficeStateService, create_office_router
 from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.api.scheduler import create_scheduler_router
-from agent_platform.approval.policy import RiskLevel
-from agent_platform.approval.postgres import PostgresAuditReader
+from agent_platform.approval.policy import ActionRequest, RiskLevel
+from agent_platform.approval.postgres import PostgresApprovalVerifier, PostgresAuditReader
 from agent_platform.approval.service import ApprovalService, PostgresApprovalRepository
 from agent_platform.batch.executor import BatchTemplate
 from agent_platform.batch.service import (
@@ -62,6 +62,8 @@ from agent_platform.events.webhook_worker import build_production_webhook_delive
 from agent_platform.events.webhooks import PostgresWebhookStore, WebhookPayload
 from agent_platform.extensions.postgres import PostgresTrustedPublisherKeyRepository
 from agent_platform.extensions.publishers import TrustedPublisherKeyRegistry
+from agent_platform.finance.ledger import FINANCE_APPROVAL_ACTION, FinanceLedgerService
+from agent_platform.finance.postgres import PostgresFinanceLedgerRepository
 from agent_platform.graph.governance import GraphGovernanceService
 from agent_platform.graph.postgres_governance import PostgresGraphGovernanceRepository
 from agent_platform.graph.postgres_repository import PostgresGraphRepository
@@ -438,14 +440,73 @@ def create_production_app(
         resolve_sessions = None
         authorize_session = None
 
-    approval_service = ApprovalService(PostgresApprovalRepository(connection_factory))
+    finance_self_approval = os.environ.get(
+        "AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL", "false",
+    ).strip().lower()
+    if finance_self_approval not in {"true", "false", "1", "0", "yes", "no"}:
+        raise RuntimeError("AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL must be a boolean")
+    finance_self_approval_enabled = finance_self_approval in {"true", "1", "yes"}
 
-    async def authorize_approval(principal: Any, _action: str, _resource: str) -> bool:
+    approval_service = ApprovalService(
+        PostgresApprovalRepository(connection_factory),
+        self_approval_allowed=(
+            lambda record: (
+                finance_self_approval_enabled
+                and record.action == FINANCE_APPROVAL_ACTION
+            )
+        ),
+    )
+
+    finance_repository = PostgresFinanceLedgerRepository(connection_factory)
+    finance_approval_verifier = PostgresApprovalVerifier(connection_factory)
+
+    async def verify_finance_approval(
+        *, tenant_id: str, actor_id: str, approval_id: str, action: str,
+        resource: str, parameters: Mapping[str, Any],
+    ) -> bool:
+        request = ActionRequest(
+            action=action, resource=resource, parameters=parameters, actor_id=actor_id,
+        )
+        return await finance_approval_verifier.consume(
+            tenant_id=tenant_id, approval_id=approval_id,
+            action_digest=request.digest(),
+            policy_version=approval_service.policy_version,
+            run_id=None,
+        )
+
+    async def resolve_finance_service(principal: Any) -> FinanceLedgerService:
+        return FinanceLedgerService(
+            finance_repository, verify_approval=verify_finance_approval,
+        )
+
+    async def authorize_finance(principal: Any, permission_key: str) -> bool:
         try:
             await identity_service.authorize(
                 principal=principal,
                 resource=ResourceRef("tenant", principal.tenant_id),
-                permission_key="tool.execute",
+                permission_key=permission_key,
+            )
+        except AuthorizationDenied:
+            return False
+        return True
+
+    async def finance_audit(event: Mapping[str, Any]) -> None:
+        await audit_writer.record(
+            tenant_id=event["tenant_id"], actor_id=event["actor_id"],
+            action=event["action"], subject_id=event["resource_id"],
+            outcome=event.get("outcome", "succeeded"),
+            detail=event.get("detail") or {},
+        )
+
+    async def authorize_approval(principal: Any, action: str, _resource: str) -> bool:
+        permission_key = (
+            "finance.approve" if action == FINANCE_APPROVAL_ACTION else "tool.execute"
+        )
+        try:
+            await identity_service.authorize(
+                principal=principal,
+                resource=ResourceRef("tenant", principal.tenant_id),
+                permission_key=permission_key,
             )
         except AuthorizationDenied:
             return False
@@ -953,6 +1014,11 @@ def create_production_app(
         run_replay_resolver=resolve_run_replay,
         locale_preference_service=locale_preference_service,
         locale_manage_authorizer=authorize_locale_manage,
+        finance_service_resolver=resolve_finance_service,
+        finance_authorizer=authorize_finance,
+        finance_approval_service=approval_service,
+        finance_approval_verifier=verify_finance_approval,
+        finance_audit_writer=finance_audit,
         registry_service_resolver=resolve_registry,
         registry_authorizer=authorize_registry,
         workflow_compiler_resolver=workflow_compiler_resolver,

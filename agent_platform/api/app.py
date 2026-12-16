@@ -23,6 +23,7 @@ from agent_platform.api.contract import (
 )
 from agent_platform.api.evaluation_rollout import create_evaluation_rollout_router
 from agent_platform.api.extension_publishers import create_extension_publisher_router
+from agent_platform.api.finance import create_finance_router
 from agent_platform.api.graph import create_graph_router
 from agent_platform.api.health import create_health_router
 from agent_platform.api.identity import create_identity_router
@@ -175,6 +176,11 @@ def create_platform_app(
     readiness_checks: Any | None = None,
     locale_preference_service: Any | None = None,
     locale_manage_authorizer: Any | None = None,
+    finance_service_resolver: Any | None = None,
+    finance_authorizer: Any | None = None,
+    finance_approval_service: Any | None = None,
+    finance_approval_verifier: Any | None = None,
+    finance_audit_writer: Any | None = None,
     publisher_key_registry: Any | None = None,
     publisher_key_authorizer: Any | None = None,
     auth_enabled: Any = ...,
@@ -599,6 +605,7 @@ def create_platform_app(
             "evaluation_comparisons": evaluation_comparison_service is not None,
             "blackboard": blackboard_configured,
             "quotas": quota_reporting_store is not None or quota_store is not None,
+            "finance_ledger": finance_service_resolver is not None,
             "metrics": metrics_exporter is not None,
             "audit": audit_reader is not None and audit_authorizer is not None,
             "prompt_management": prompt_registry is not None and prompt_manage_authorizer is not None,
@@ -645,6 +652,17 @@ def create_platform_app(
     if connection_factory is not None:
         app.include_router(create_notifications_router(
             connection_factory=connection_factory,
+        ))
+    finance_configured = finance_service_resolver is not None
+    if finance_configured:
+        if finance_authorizer is None:
+            raise ValueError("finance service resolver and authorizer must be configured together")
+        app.include_router(create_finance_router(
+            resolve_service=finance_service_resolver,
+            authorize=finance_authorizer,
+            approval_service=finance_approval_service,
+            verify_approval=finance_approval_verifier,
+            audit_writer=finance_audit_writer or resource_audit_writer,
         ))
     audit_configured = any(value is not None for value in (audit_reader, audit_authorizer, run_budget_audit_reader))
     if audit_configured:
