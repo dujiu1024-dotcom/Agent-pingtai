@@ -149,9 +149,18 @@ export const routes: RouteDefinition[] = [
     description: '角色权限矩阵与数据范围策略',
   },
 ]
+export const DEFAULT_ROUTE: RouteDefinition = {
+  path: '/workspace/quickstart',
+  pageId: 'quickstart',
+  title: '指令中心',
+  section: '总览',
+  description: '一句话下达任务，并查看今天的事与本月成本',
+}
 export function resolveRoute(pathname: string): RouteDefinition | undefined {
   const path = pathname.replace(/\/+$/, '') || '/'
-  if (path === '/') return routes[0]
+  // 与 React Router 的默认重定向保持一致：`/` 落到指令中心。
+  if (path === '/') return DEFAULT_ROUTE
+  if (path === DEFAULT_ROUTE.path) return DEFAULT_ROUTE
   return routes.find((route) => {
     const pattern = route.path
       .split('/')

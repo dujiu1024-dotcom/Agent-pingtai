@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import type { ReactElement } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   BrowserRouter,
   Link,
   Navigate,
-  NavLink,
   Outlet,
   Route,
   Routes,
@@ -16,6 +16,7 @@ import {
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import DesignSystemShowcase from '@/components/DesignSystemShowcase'
 import { GlobalSearch } from '@/components/GlobalSearch'
+import { NotificationPopover } from '@/components/NotificationPopover'
 import { SystemSettingsPage } from '@/features/admin/SystemSettingsPage'
 import {
   EmptyState,
@@ -32,6 +33,8 @@ import { OperationsDashboard } from '@/components'
 import { AuthProvider } from '@/providers/AuthProvider'
 import { OfficeWorkspace } from '@/components/OfficeWorkspace'
 import { CostQualityCenter } from '@/features/quality-cost/CostQualityCenter'
+import { FinanceLedgerPage } from '@/features/finance/FinanceLedgerPage'
+import { QuickStartPage } from '@/features/quickstart/QuickStartPage'
 import { SystemOpsPage } from '@/features/admin/SystemOpsPage'
 import { AuditCenterPage } from '@/features/audit/AuditCenterPage'
 import { MemoryGovernancePage } from '@/features/memories/MemoryGovernancePage'
@@ -61,16 +64,17 @@ import { WorkflowDesignerPage } from '@/features/workflows/WorkflowDesignerPage'
 import { AgentCollaborationCenter } from '@/features/collaboration/AgentCollaborationCenter'
 import { loadBootstrapConfig } from '@/lib/bootstrap/bootstrap'
 import type { BootstrapConfig } from '@/lib/bootstrap/bootstrap'
+import { apiClient } from '@/lib/api/api-client'
 import {
   authRoutes,
   detailRoutes,
   globalRoutes,
   pageRoutes,
-  navigationSections,
+  DEFAULT_LANDING_PATH,
   getAuthEntryRedirect,
-  findNavigationSection,
+  getPrimaryNavigation,
 } from '@/routes/route-config'
-import type { PageRoute } from '@/routes/route-config'
+import type { PageRoute, PrimaryNavItem } from '@/routes/route-config'
 import { useUiStore } from '@/stores/ui-store'
 import { AdminInitPage, LoginPage } from '@/features/auth/AuthPages'
 import '@/routes/issue-818-breadcrumbs.css'
@@ -142,11 +146,11 @@ function PlatformRouter({ config }: { config: BootstrapConfig }) {
             />
             <Route
               path="/"
-              element={<Navigate to="/workspace/overview" replace />}
+              element={<Navigate to={DEFAULT_LANDING_PATH} replace />}
             />
             <Route
               path="/app"
-              element={<Navigate to="/workspace/overview" replace />}
+              element={<Navigate to={DEFAULT_LANDING_PATH} replace />}
             />
             {[...pageRoutes, ...detailRoutes, ...globalRoutes].map((route) => (
               <Route
@@ -262,16 +266,29 @@ function AppShell({ config }: { config: BootstrapConfig }) {
     window.setTimeout(() => setToast(''), 1700)
   }
 
-  const activeSection = findNavigationSection(location.pathname)
-  const notificationsRoute = globalRoutes.find(
-    (route) => route.path === '/notifications',
+  const primaryNav = getPrimaryNavigation(
+    config.auth.enabled,
+    config.capabilities,
   )
-  const subNav = (activeSection?.subpages ?? []).filter(
-    (page) =>
-      (!page.authOnly || config.auth.enabled) &&
-      (!page.capability || config.capabilities.includes(page.capability)),
-  )
-  const siblingPages = subNav.filter((page) => page.path !== location.pathname)
+  const currentView = new URLSearchParams(location.search).get('view')
+  const isPrimaryActive = (item: PrimaryNavItem) => {
+    if (item.id === 'my-work')
+      return location.pathname === '/workspace/tasks' && currentView !== 'schedule'
+    if (item.id === 'schedule')
+      return location.pathname === '/workspace/tasks' && currentView === 'schedule'
+    return (
+      location.pathname === item.path ||
+      location.pathname.startsWith(`${item.path}/`)
+    )
+  }
+  const [notificationOpen, setNotificationOpen] = useState(false)
+  const notificationCount = useQuery({
+    queryKey: ['notifications'],
+    queryFn: () =>
+      apiClient.get<{ count?: number }>('/platform/v1/notifications'),
+    refetchInterval: 30_000,
+    retry: false,
+  }).data?.count
 
   return (
     <div
@@ -283,8 +300,8 @@ function AppShell({ config }: { config: BootstrapConfig }) {
       <aside className="sidebar" aria-label="主导航">
         <Link
           className="brand"
-          to="/workspace/overview"
-          aria-label="Agent 平台工作台"
+          to={DEFAULT_LANDING_PATH}
+          aria-label="Agent 平台指令中心"
         >
           <span className="brand-mark" aria-hidden="true">
             A
@@ -292,42 +309,22 @@ function AppShell({ config }: { config: BootstrapConfig }) {
           {!collapsed && <span>Agent 平台</span>}
         </Link>
         <nav className="prototype-navigation" aria-label="全局导航">
-          {navigationSections.map((section) => (
-            <NavLink
-              key={section.id}
-              to={section.path}
-              title={collapsed ? section.label : undefined}
-              data-v={
-                section.id === 'home' || section.id === 'office'
-                  ? section.id
-                  : undefined
-              }
-              end={
-                section.path === '/workspace/overview' ||
-                section.path === '/workspace/office'
-              }
+          {primaryNav.map((item) => (
+            <Link
+              key={item.id}
+              to={item.path}
+              title={collapsed ? item.label : undefined}
+              aria-current={isPrimaryActive(item) ? 'page' : undefined}
               className={
-                activeSection?.id === section.id
+                isPrimaryActive(item)
                   ? 'prototype-nav-item on'
                   : 'prototype-nav-item'
               }
             >
-              <i aria-hidden="true">{section.icon}</i>
-              {!collapsed && <span>{section.label}</span>}
-            </NavLink>
+              <i aria-hidden="true">{item.icon}</i>
+              {!collapsed && <span>{item.label}</span>}
+            </Link>
           ))}
-          {notificationsRoute && (
-            <NavLink
-              to={notificationsRoute.path}
-              title={collapsed ? notificationsRoute.title : undefined}
-              className={({ isActive }) =>
-                isActive ? 'prototype-nav-item on' : 'prototype-nav-item'
-              }
-            >
-              <i aria-hidden="true">♧</i>
-              {!collapsed && <span>{notificationsRoute.title}</span>}
-            </NavLink>
-          )}
           <button
             className="prototype-nav-item collapse-nav-item"
             type="button"
@@ -369,14 +366,23 @@ function AppShell({ config }: { config: BootstrapConfig }) {
             <kbd>Ctrl + K</kbd>
           </form>
           <div className="top-actions">
-            <Link
-              className="top-icon-button notification-button"
-              to="/notifications"
-              aria-label="通知"
-            >
-              <span aria-hidden="true">🔔</span>
-              <i aria-hidden="true" />
-            </Link>
+            <div className="notification-anchor">
+              <button
+                className="top-icon-button notification-button"
+                type="button"
+                aria-label="通知"
+                aria-expanded={notificationOpen}
+                onClick={() => setNotificationOpen((open) => !open)}
+              >
+                <span aria-hidden="true">🔔</span>
+                {Boolean(notificationCount) && <i aria-hidden="true" />}
+              </button>
+              {notificationOpen && (
+                <NotificationPopover
+                  onClose={() => setNotificationOpen(false)}
+                />
+              )}
+            </div>
             <button
               className="top-icon-button"
               type="button"
@@ -395,25 +401,6 @@ function AppShell({ config }: { config: BootstrapConfig }) {
             </button>
           </div>
         </header>
-        {siblingPages.length > 0 && (
-          <nav
-            className="section-tabs"
-            aria-label={`${activeSection?.label ?? ''}`}
-          >
-            {subNav.map((page) => (
-              <NavLink
-                key={page.path}
-                to={page.path}
-                end
-                className={({ isActive }) =>
-                  isActive ? 'section-tab active' : 'section-tab'
-                }
-              >
-                {page.label}
-              </NavLink>
-            ))}
-          </nav>
-        )}
         <Outlet />
       </main>
       <div
@@ -483,6 +470,8 @@ function RouteGuard({
     )
   if (route.path === '/operations/dashboard') return <OperationsDashboard />
   if (route.path === '/workspace/overview') return <OperationsDashboard />
+  const landingPage = resolveLandingPage(route.path)
+  if (landingPage) return landingPage
   if (route.path === '/workspace/office') return <OfficeWorkspace />
   if (route.path === '/search') return <GlobalSearch />
   if (route.path === '/notifications') return <NotificationsPage />
@@ -561,6 +550,13 @@ function RouteGuard({
       />
     </section>
   )
+}
+
+/** Resolve the B2-01 default landing page and the B2-05 finance ledger page. */
+export function resolveLandingPage(routePath: string): ReactElement | null {
+  if (routePath === '/workspace/quickstart') return <QuickStartPage />
+  if (routePath === '/workspace/finance-ledger') return <FinanceLedgerPage />
+  return null
 }
 
 /** Resolve the collaboration workspace and its run-scoped deep link. */

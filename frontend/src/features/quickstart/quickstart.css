@@ -475,3 +475,135 @@
   font: inherit;
   cursor: pointer;
 }
+
+/* ---- B2-01 落地页：首屏可见输入框、今天的事、本月成本 ---- */
+.quickstart--landing {
+  gap: 14px;
+}
+
+.qs-hero {
+  display: grid;
+  gap: 12px;
+  padding: 18px 0 4px;
+}
+
+.qs-hero-copy .eyebrow {
+  margin: 0;
+}
+
+.qs-hero-copy h1 {
+  margin: 4px 0 6px;
+  font-size: clamp(24px, 3vw, 32px);
+}
+
+.qs-hero-copy p:last-child {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.qs-composer {
+  display: grid;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid #b8ccfa;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 8px 24px #2f6af014;
+}
+
+.qs-composer-agent {
+  min-height: 44px;
+}
+
+.qs-composer-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #dce4f2;
+  border-radius: 8px;
+  background: #fafbfd;
+  color: #182338;
+  font: inherit;
+  font-size: 14px;
+}
+
+.qs-composer-input:focus {
+  border-color: var(--color-brand-500, #4778f5);
+  outline: 2px solid var(--color-brand-100, #dce7ff);
+}
+
+.qs-pulse {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(220px, 1fr);
+  gap: 14px;
+}
+
+.qs-pulse-card {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 16px 18px;
+  border: 1px solid var(--color-neutral-200, #e2e7ef);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.qs-pulse-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.qs-pulse-head h2 {
+  margin: 0 0 2px;
+  font-size: 15px;
+}
+
+.qs-pulse-head small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.qs-pulse-card .qs-task-list li {
+  padding: 7px 4px;
+}
+
+.qs-cost-value {
+  color: #182338;
+  font-size: 26px;
+  line-height: 1.2;
+}
+
+.qs-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.qs-task-card {
+  display: flex;
+  align-items: center;
+}
+
+.qs-task-card div {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+@media (max-width: 900px) {
+  .qs-composer {
+    grid-template-columns: 1fr;
+  }
+
+  .qs-pulse {
+    grid-template-columns: 1fr;
+  }
+}
+

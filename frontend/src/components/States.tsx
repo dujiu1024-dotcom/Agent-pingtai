@@ -60,8 +60,8 @@ export function NotFoundState() {
       <strong className="state-code">404</strong>
       <h2>页面不存在</h2>
       <p>地址可能已变更，或页面尚未开放。</p>
-      <Link className="text-link" to="/workspace/overview">
-        返回运营驾驶舱
+      <Link className="text-link" to="/workspace/quickstart">
+        返回指令中心
       </Link>
     </section>
   )
@@ -79,8 +79,8 @@ export function ModeRestrictedState({
       <strong className="state-code">—</strong>
       <h2>{title}</h2>
       <p>{description}</p>
-      <Link className="text-link" to="/workspace/overview">
-        返回运营驾驶舱
+      <Link className="text-link" to="/workspace/quickstart">
+        返回指令中心
       </Link>
     </section>
   )
@@ -92,8 +92,8 @@ export function ForbiddenState() {
       <strong className="state-code">403</strong>
       <h2>无权访问</h2>
       <p>当前会话未获得此页面所需权限。请联系管理员分配权限。</p>
-      <Link className="text-link" to="/workspace/overview">
-        返回运营驾驶舱
+      <Link className="text-link" to="/workspace/quickstart">
+        返回指令中心
       </Link>
     </section>
   )
