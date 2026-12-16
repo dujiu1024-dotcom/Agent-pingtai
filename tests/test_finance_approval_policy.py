@@ -12,6 +12,7 @@ from agent_platform.finance.ledger import FINANCE_APPROVAL_ACTION
 class FakeApprovalRepository:
     def __init__(self, record: ApprovalRecord) -> None:
         self.record = record
+        self.last_allow_self_approval = False
 
     async def get(self, tenant_id: str, approval_id: str) -> ApprovalRecord | None:
         if tenant_id != self.record.tenant_id or approval_id != self.record.approval_id:
@@ -19,7 +20,9 @@ class FakeApprovalRepository:
         return self.record
 
     async def decide(self, tenant_id: str, approval_id: str, *, approver_id: str,
-                     approved: bool, now: datetime) -> bool:
+                     approved: bool, now: datetime,
+                     allow_self_approval: bool = False) -> bool:
+        self.last_allow_self_approval = allow_self_approval
         self.record = replace(
             self.record, status="approved" if approved else "rejected",
             decided_by=approver_id,
@@ -59,6 +62,19 @@ class FinanceSelfApprovalTests(unittest.IsolatedAsyncioTestCase):
             approver_id="owner", approved=True,
         ))
         self.assertEqual(repository.record.status, "approved")
+        self.assertTrue(repository.last_allow_self_approval)
+
+    async def test_non_self_approver_passes_flag_false(self):
+        repository = FakeApprovalRepository(pending(FINANCE_APPROVAL_ACTION))
+        service = ApprovalService(
+            repository,
+            self_approval_allowed=lambda record: True,
+        )
+        self.assertTrue(await service.decide(
+            tenant_id="tenant-a", approval_id="approval-1",
+            approver_id="approver-2", approved=True,
+        ))
+        self.assertFalse(repository.last_allow_self_approval)
 
     async def test_switch_does_not_open_other_actions(self):
         repository = FakeApprovalRepository(pending("some.other.action"))
