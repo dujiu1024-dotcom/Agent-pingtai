@@ -648,6 +648,7 @@ class PostgresRunStateStore(RunStateStore):
       jsonb_build_object('status','failed','last_error',last_error,
                          'source','workbench_worker','reason','configuration_error')
     FROM updated WHERE task_id IS NOT NULL
+      AND task_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
     RETURNING 1
    )
