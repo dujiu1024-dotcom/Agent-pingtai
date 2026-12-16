@@ -495,9 +495,10 @@ class PostgresRunStateStore(RunStateStore):
     _zombie_events AS (
       INSERT INTO platform_task_events
         (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
-      SELECT tenant_id,gen_random_uuid(),task_id,run_id,'task.failed',created_by,
+      SELECT tenant_id,gen_random_uuid(),task_id::uuid,run_id,'task.failed',created_by,
         jsonb_build_object('status','failed','last_error',last_error,'source','zombie_sweep')
       FROM _zombie WHERE task_id IS NOT NULL
+        AND task_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
       ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
       RETURNING 1
     ),
@@ -592,9 +593,10 @@ class PostgresRunStateStore(RunStateStore):
    ), failed_event AS (
     INSERT INTO platform_task_events
       (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
-    SELECT tenant_id,gen_random_uuid(),task_id,run_id,'task.failed',created_by,
+    SELECT tenant_id,gen_random_uuid(),task_id::uuid,run_id,'task.failed',created_by,
       jsonb_build_object('status','failed','last_error',last_error,'source','workbench_worker')
     FROM updated WHERE status='failed' AND task_id IS NOT NULL
+      AND task_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
     ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
     RETURNING 1
    )
