@@ -1,0 +1,6 @@
+   run    | status | worker_attempts | dlr |                      err                      
+----------+--------+-----------------+-----+-----------------------------------------------
+ fb31a27b | failed |               2 | -   | 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+ f6f390aa | failed |               2 | -   | 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+（2 行）
+

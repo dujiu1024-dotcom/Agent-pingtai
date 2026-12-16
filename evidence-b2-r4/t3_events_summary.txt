@@ -1,0 +1,6 @@
+ event_type  |       src        | count 
+-------------+------------------+-------
+ task.failed | workbench_worker |     1
+ task.failed | worker           |    13
+（2 行）
+

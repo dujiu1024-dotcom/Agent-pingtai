@@ -1,0 +1,2 @@
+{"entry_id":"3a431518-3d54-4515-9a42-11316a249af3","ledger_id":"main","entry_date":"2026-12-16","type":"income","amount":"10000.00","category":"营收","description":"B2 r4 收入","proof_file_id":null,"proof_filename":null,"proof_missing":true,"run_id":null,"agent_id":null,"idempotency_key":"r4-income-1","reverses_entry_id":null,"approval_id":null,"source":"manual","recorded_by":"8842f27d-492a-4500-9707-666216108462","created_at":"2026-12-16T21:44:41.476241+08:00","balance_after":"10000.00","idempotent_replay":false}
+HTTP=201

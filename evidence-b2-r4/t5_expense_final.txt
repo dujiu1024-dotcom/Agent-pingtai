@@ -1,0 +1,2 @@
+{"entry_id":"f20d869b-e395-40bc-a7a4-71ac3ba343d8","ledger_id":"main","entry_date":"2026-12-16","type":"expense","amount":"3000.00","category":"采购","description":"B2 r4 支出","proof_file_id":null,"proof_filename":null,"proof_missing":true,"run_id":null,"agent_id":null,"idempotency_key":"r4-expense-1","reverses_entry_id":null,"approval_id":"60cd171e-c843-49f7-b63a-407bd17bc091","source":"manual","recorded_by":"8842f27d-492a-4500-9707-666216108462","created_at":"2026-12-16T21:45:02.936311+08:00","balance_after":"7000.00","idempotent_replay":false}
+HTTP=201

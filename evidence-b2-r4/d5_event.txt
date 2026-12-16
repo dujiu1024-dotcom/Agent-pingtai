@@ -1,0 +1,5 @@
+ event_type  |                                                                                       payload                                                                                        
+-------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ task.failed | {"reason": "configuration_error", "source": "workbench_worker", "status": "failed", "last_error": "BudgetExceeded: queue concurrency budget not configured: queue/proj-nobudget-r4"}
+（1 行）
+

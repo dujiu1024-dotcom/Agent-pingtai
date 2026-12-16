@@ -1,0 +1,2 @@
+{"status":"approval_required","ledger_id":"main","ledger_kind":"company_finance","approval_id":"60cd171e-c843-49f7-b63a-407bd17bc091","approval_status":"pending","action":"finance.entry.expense","resource":"finance:ledger:main","parameters":{"ledger_id":"main","entry_date":"2026-12-16","type":"expense","amount":"3000.00","category":"采购","description":"B2 r4 支出","proof_file_id":""},"expires_at":"2026-12-16T13:59:41.537971+00:00","idempotency_key":"r4-expense-1"}
+HTTP=202

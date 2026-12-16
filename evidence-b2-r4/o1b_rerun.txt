@@ -1,0 +1,5 @@
+ status | worker_attempts | dlr |                  last_error                   
+--------+-----------------+-----+-----------------------------------------------
+ failed |               1 | -   | 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+（1 行）
+

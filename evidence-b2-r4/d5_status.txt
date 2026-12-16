@@ -1,0 +1,5 @@
+ status | worker_attempts | dlr |                                   last_error                                    
+--------+-----------------+-----+---------------------------------------------------------------------------------
+ failed |               0 | -   | BudgetExceeded: queue concurrency budget not configured: queue/proj-nobudget-r4
+（1 行）
+

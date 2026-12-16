@@ -1,0 +1,2 @@
+{"ledger_id":"main","ledger_name":"公司总账","currency":"CNY","ledger_kind":"company_finance","opening_date":"2026-12-01","opening_balance":"0.00","current_balance":"0.00","created_at":"2026-12-16T21:44:41.408513+08:00","updated_at":"2026-12-16T21:44:41.408513+08:00"}
+HTTP=201
