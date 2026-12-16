@@ -117,10 +117,32 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
-      - name: Install PostgreSQL backup tools
+      - name: Install PostgreSQL 16 client tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client age
+          # The service below runs pgvector/pgvector:pg16. The runner's default
+          # client is newer (18), and its pg_dump emits GUCs such as
+          # "SET transaction_timeout = 0" that a PG16 server rejects.
+          sudo apt-get install -y ca-certificates curl gnupg age
+          curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/postgresql-pgdg.gpg
+          echo "deb [signed-by=/usr/share/keyrings/postgresql-pgdg.gpg] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+      - name: Pin pg_dump/pg_restore/psql to PostgreSQL 16
+        run: |
+          # /usr/local/bin precedes /usr/bin, so the backup/restore scripts and
+          # the integration tests resolve the client matching the server major.
+          for tool in pg_dump pg_restore psql; do
+            sudo ln -sf "/usr/lib/postgresql/16/bin/$tool" "/usr/local/bin/$tool"
+            resolved="$(command -v "$tool")"
+            version="$("$resolved" --version)"
+            case "$version" in
+              *" 16."*) echo "$tool -> $resolved ($version)" ;;
+              *) echo "$tool does not resolve to PostgreSQL 16: $resolved ($version)" >&2; exit 1 ;;
+            esac
+          done
       - name: Install platform test dependencies
         run: |
           python -m pip install -U pip
