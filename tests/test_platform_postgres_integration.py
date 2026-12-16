@@ -1406,7 +1406,8 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
                WHERE tenant_id=%s AND role_id='tenant_admin'""",
             (self.tenant_id,),
         )
-        self.assertEqual((await cursor.fetchone())["n"], 11)
+        # 11 个基础权限 + B2-05 的 finance.read/write/approve。
+        self.assertEqual((await cursor.fetchone())["n"], 14)
 
     async def test_bootstrap_refuses_a_tenant_that_already_has_members(self):
         await bootstrap_tenant_owner(

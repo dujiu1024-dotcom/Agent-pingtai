@@ -91,6 +91,7 @@ class WorkbenchTaskContractTests(unittest.TestCase):
             "agent_id": "agent-1", "project_id": "project-1",
             "session_id": "session-1", "input": {"prompt": "summarize"},
             "idempotency_key": "submit-req-1", "priority": 100,
+            "routing_reason": "explicit",
         }])
         self.assertIn(("tenant-a", "agent-1", "execute"), self.authorizer_calls)
         self.assertIn(("tenant-a", "project-1", "use_project"), self.authorizer_calls)
