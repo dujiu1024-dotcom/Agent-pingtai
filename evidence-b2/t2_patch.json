@@ -1,0 +1,36 @@
+{
+  "patch_set": {
+    "http": 200,
+    "scheduled_at": "2026-12-16T20:00:00+08:00",
+    "due_at": "2026-12-16T21:00:00+08:00"
+  },
+  "today_after_patch": {
+    "http": 200,
+    "count": 2,
+    "ids": [
+      "6b9a7c8c",
+      "cd37a2ad"
+    ],
+    "unscheduled_count": 4
+  },
+  "patch_clear": {
+    "http": 200,
+    "scheduled_at": null,
+    "due_at": null
+  },
+  "today_after_clear": {
+    "http": 200,
+    "count": 1,
+    "unscheduled_count": 5
+  },
+  "patch_invalid_order": {
+    "http": 422,
+    "body": {
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "The request was rejected",
+        "request_id": "90452881-74dc-4c7d-aa49-4708f190a32c"
+      }
+    }
+  }
+}

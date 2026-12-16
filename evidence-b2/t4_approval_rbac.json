@@ -1,0 +1,17 @@
+{
+  "log": {
+    "viewer_list": {
+      "http": 200,
+      "count": 0
+    },
+    "viewer_decision": {
+      "http": 500,
+      "body": "Internal Server Error"
+    },
+    "approver_decision": {
+      "http": 500,
+      "body": "Internal Server Error"
+    }
+  },
+  "approval_id": null
+}

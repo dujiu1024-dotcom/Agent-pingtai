@@ -1,0 +1,32 @@
+{
+  "create_ledger": {
+    "http": 503,
+    "body": {
+      "error": {
+        "code": "SERVICE_UNAVAILABLE",
+        "message": "The request could not be completed",
+        "request_id": "d92abef7-9ef6-423c-84f4-e16fd63b5a05"
+      }
+    }
+  },
+  "income": {
+    "http": 503,
+    "body": {
+      "error": {
+        "code": "SERVICE_UNAVAILABLE",
+        "message": "The request could not be completed",
+        "request_id": "04be15ab-ea60-4fb5-9a5b-b6f9bd3432b8"
+      }
+    }
+  },
+  "expense_no_approval": {
+    "http": 404,
+    "body": {
+      "error": {
+        "code": "NOT_FOUND",
+        "message": "The request was rejected",
+        "request_id": "f13cbd23-f2fd-488d-a782-acb859b21294"
+      }
+    }
+  }
+}

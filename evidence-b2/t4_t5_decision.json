@@ -1,0 +1,78 @@
+{
+  "viewer_approve_attempt": {
+    "http": 403,
+    "body": {
+      "error": {
+        "code": "FORBIDDEN",
+        "message": "The request was rejected",
+        "request_id": "1d3f2fe1-efe4-4807-9c53-2f8d0b0eb7c2"
+      }
+    }
+  },
+  "approver_approve": {
+    "http": 200,
+    "body": {
+      "approval_id": "89e481c1-54e1-4a47-9a50-6a25356e40bf",
+      "status": "approved"
+    }
+  },
+  "approver_reject": {
+    "http": 200,
+    "body": {
+      "approval_id": "47591a70-5e60-4f6b-a0bd-bae29e38e15b",
+      "status": "rejected"
+    }
+  },
+  "expense_approved_201": {
+    "http": 422,
+    "body": {
+      "error": {
+        "code": "VALIDATION_ERROR",
+        "message": "The request was rejected",
+        "request_id": "50f8cb07-b559-4b9b-bd32-bc7b5b38427e"
+      }
+    }
+  },
+  "ledger": {
+    "http": 200,
+    "body": {
+      "ledger_id": "main",
+      "ledger_name": "公司主账本",
+      "currency": "CNY",
+      "ledger_kind": "company_finance",
+      "opening_date": "2026-12-01",
+      "opening_balance": "0.00",
+      "current_balance": "10000.00",
+      "created_at": "2026-12-16T19:37:15.149179+08:00",
+      "updated_at": "2026-12-16T19:37:15.187242+08:00"
+    }
+  },
+  "summary": {
+    "http": 200,
+    "body": {
+      "ledger_id": "main",
+      "ledger_kind": "company_finance",
+      "currency": "CNY",
+      "month": "2026-12",
+      "range": {
+        "from": "2026-12-01",
+        "to": "2026-12-31"
+      },
+      "opening_balance": "0.00",
+      "income": "10000.00",
+      "expense": "0.00",
+      "net": "10000.00",
+      "closing_balance": "10000.00",
+      "current_balance": "10000.00",
+      "entry_count": 1,
+      "proof_missing_count": 1,
+      "by_category": [
+        {
+          "category": "服务收入",
+          "type": "income",
+          "amount": "10000.00"
+        }
+      ]
+    }
+  }
+}
