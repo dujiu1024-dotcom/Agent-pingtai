@@ -1,0 +1,6 @@
+        action         |  outcome  | count 
+-----------------------+-----------+-------
+ finance.entry.create  | succeeded |     2
+ finance.ledger.create | succeeded |     1
+（2 行）
+

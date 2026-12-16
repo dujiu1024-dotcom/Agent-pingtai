@@ -1,0 +1,2 @@
+{"approval_id":"d2734e6b-87fc-45eb-bac6-cdf902d41fa6","status":"rejected"}
+HTTP=200

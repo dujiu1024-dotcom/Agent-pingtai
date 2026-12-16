@@ -1,0 +1,1 @@
+4:2026-12-16 20:45:23,397 ERROR agent_platform.runtime.workbench_tasks workbench task failed tenant=fde run=77a49d24-3ae0-4748-9eb7-ddb71c59c2f1 task=77a49d24-3ae0-4748-9eb7-ddb71c59c2f1 error=RuntimeError: 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY

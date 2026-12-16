@@ -1,0 +1,6 @@
+ event_type  |     src      | count 
+-------------+--------------+-------
+ task.failed |              |     6
+ task.failed | zombie_sweep |     9
+（2 行）
+

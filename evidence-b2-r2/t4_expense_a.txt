@@ -1,0 +1,2 @@
+{"status":"approval_required","ledger_id":"main","ledger_kind":"company_finance","approval_id":"a47cacfa-168a-4369-a4a7-d19a1409a768","approval_status":"pending","action":"finance.entry.expense","resource":"finance:ledger:main","parameters":{"ledger_id":"main","entry_date":"2026-12-16","type":"expense","amount":"500.00","category":"差旅","description":"T4 审批通过用例","proof_file_id":""},"expires_at":"2026-12-16T12:55:10.856892+00:00","idempotency_key":"r2-t4-expense-a"}
+HTTP=202

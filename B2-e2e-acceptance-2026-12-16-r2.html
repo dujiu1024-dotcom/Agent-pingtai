@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>Agent-pingtai B2 集成分支端到端验收报告（r2 @4fc038a6）</title>
+<style>
+  :root { --fg:#1f2328; --muted:#57606a; --line:#d0d7de; --bg:#ffffff; --pass:#1a7f37; --fail:#cf222e; --block:#9a6700; --warn:#8250df; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:40px 24px 80px; background:#f6f8fa; color:var(--fg);
+         font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans CJK SC","Microsoft YaHei",sans-serif; }
+  main { max-width:1080px; margin:0 auto; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:40px 44px; }
+  h1 { font-size:25px; margin:0 0 6px; }
+  h2 { font-size:19px; margin:36px 0 12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h3 { font-size:16px; margin:24px 0 8px; }
+  .sub { color:var(--muted); font-size:13px; margin:0 0 24px; }
+  table { border-collapse:collapse; width:100%; margin:12px 0 18px; font-size:13.5px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#f6f8fa; font-weight:600; }
+  code { background:#f6f8fa; border:1px solid #eaeef2; border-radius:4px; padding:1px 5px;
+         font:12.5px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; }
+  pre { background:#0d1117; color:#e6edf3; padding:14px 16px; border-radius:8px; overflow:auto; font-size:12.5px; line-height:1.55; }
+  pre code { background:none; border:none; color:inherit; padding:0; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; border:1px solid; }
+  .pass { color:var(--pass); border-color:var(--pass); background:#e8f5ec; }
+  .fail { color:var(--fail); border-color:var(--fail); background:#ffebe9; }
+  .block { color:var(--block); border-color:var(--block); background:#fff8e5; }
+  .partial { color:var(--warn); border-color:var(--warn); background:#f3eefe; }
+  .verdict { border:1px solid var(--warn); background:#f3eefe; border-radius:8px; padding:16px 18px; margin:18px 0 8px; }
+  .note { border-left:3px solid var(--line); background:#fbfcfd; padding:10px 14px; color:var(--muted); font-size:13.5px; }
+  .small { font-size:12.5px; color:var(--muted); }
+  ul { padding-left:22px; }
+</style>
+</head>
+<body>
+<main>
+
+<h1>Agent-pingtai B2 集成分支 · 端到端验收报告（第二轮）</h1>
+<p class="sub">
+  验收对象：<code>release/b2-integration</code> @ <code>4fc038a6</code>（PR #1101，未合并 main）｜上一轮 <code>6fffb8c</code>｜
+  验收日期：2026-12-16｜测试工程师独立验收｜未修改任何产品代码，未合并、未推 main
+</p>
+
+<div class="verdict">
+  <strong>结论：B2 出口「有条件通过」。</strong>
+  可验证的 5 条全部通过：D1（财务 503）、D2（失败原因/通知）、D3（自批开关）三个缺陷均已修复并可复现验证；
+  但本轮新发现 <strong>D4：本地/Compose 未预置 queue 并发预算时，worker 会静默空转并把任务判成泛化失败</strong>，
+  会掩盖真实失败原因，需修复或补齐预置后才可在新环境稳定交付。<br />
+  <span class="small">仍有两项因缺真实模型 key 无法验证：成功运行的 <code>cost_usd</code>/耗时，以及 run 级工具审批的「批准后继续 / 拒绝后失败」。未使用假 key。</span>
+</div>
+
+<h2>1. 环境与缺项</h2>
+<table>
+  <tr><th style="width:210px">项目</th><th>实测</th></tr>
+  <tr><td>docker</td><td><strong>缺失</strong>（无 <code>/var/run/docker.sock</code>）。用本机 PostgreSQL 17 + pgvector 0.8.0（5433）与 Redis 8.0.2（6380）等价替代 Compose 中的 PG/Redis；本地入口 <code>deploy/local_app.py</code> 用 <code>LocalFileObjectStorage</code>，本 5 条链路不依赖 MinIO。</td></tr>
+  <tr><td>依赖 / 迁移</td><td>Python 3.13.5，<code>requirements-platform.txt</code> 安装成功；<code>scripts/migrate_postgres.sh</code> 全量 142 条迁移（含 114/115/116/117）。</td></tr>
+  <tr><td>API / Worker</td><td>8010 <code>deploy.local_app:app</code>（排期用例期间关闭内嵌 worker：<code>AGENT_PLATFORM_RUN_WORKER_ENABLED=false</code>）；执行用例改用独立 <code>deploy.local_worker</code>（DEBUG 日志）；8011 <code>AUTH_ENABLED=true</code> 且 unset <code>LOCAL_OWNER_EMAIL</code> 用于 401/403。</td></tr>
+  <tr><td>身份 / 注册表</td><td>租户 <code>fde</code> + owner；另建 <code>approver@example.com</code>(tenant_admin)、<code>viewer@example.com</code>(member)；registry 发布 <code>model_provider sensenova</code>(v3)、<code>model_template sensenova-flash-lite</code>(v4, provider_version=3)、Agent <code>local-assistant/ops/hr</code>；路由规则 <code>r-books</code>(keyword 算账→ops)、租户默认 <code>hr</code>。</td></tr>
+  <tr><td>真实模型 key</td><td><strong>缺失</strong>：<code>SENSENOVA_API_KEYS / SENSENOVA_API_KEY</code> 均未设置。运行时会真实报 <code>RuntimeError: 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY</code>，本轮据此验证失败路径。</td></tr>
+  <tr><td>环境补齐（非代码）</td><td>建租户/用户、registry 发布、路由规则、<strong>queue 并发预算一行</strong>（见 D4）。产品代码零改动：<code>git status --porcelain</code> 为空，HEAD=<code>4fc038a</code>。</td></tr>
+</table>
+
+<h2>2. 五条结论</h2>
+<table>
+  <tr><th style="width:52px">#</th><th style="width:140px">项目</th><th style="width:92px">判定</th><th>依据</th></tr>
+  <tr><td>1</td><td>Web 一句话派活</td><td><span class="tag pass">PASS</span></td><td>四级路由 4/4 正确；4 条任务均跑到终态 <code>failed</code>，<code>last_error</code> 为真实模型 key 缺失原因。</td></tr>
+  <tr><td>2</td><td>排期</td><td><span class="tag pass">PASS</span></td><td><code>due=today|overdue</code>、PATCH 设置/置空、<code>matched_by</code>、<code>unscheduled_count</code>、租户隔离全部符合。</td></tr>
+  <tr><td>3</td><td>成本与回报</td><td><span class="tag pass">PASS</span> <span class="tag block">成功成本 BLOCKED</span></td><td>失败原因在任务卡片与站内通知可见，<code>task.failed</code> 事件按任务去重；成功运行的 <code>cost_usd</code> 仍缺 key。</td></tr>
+  <tr><td>4</td><td>审批</td><td><span class="tag pass">PASS</span> <span class="tag block">run 级 BLOCKED</span></td><td>flag=false 拒绝自审(403)、flag=true 允许(200)；第三方 tenant_admin 审批 200；401/403 正确；run 级审批需真实 key。</td></tr>
+  <tr><td>5</td><td>财务</td><td><span class="tag pass">PASS</span></td><td>D1 修复后不再 503；建账→收入→202 审批→批准→带 approval_id 落账→余额 7000/月汇总 10000/3000/7000 全通。</td></tr>
+</table>
+
+<h2>3. 缺陷修复验证</h2>
+<table>
+  <tr><th style="width:70px">编号</th><th>上轮现象</th><th>本轮实测</th><th style="width:80px">结论</th></tr>
+  <tr><td>D1</td><td>所有财务写 503（审计 outcome="started" 违反约束）</td><td>建账 201、收入 201、支出无 approval_id 202、批准 200、带 approval_id 201；<code>platform_identity_audit</code> 落 3 条 <code>outcome=succeeded</code>；无 503</td><td><span class="tag pass">已修复</span></td></tr>
+  <tr><td>D2</td><td>僵尸清扫写泛化文案、无 task 事件、worker 不打日志</td><td>worker 记录真实异常 <code>RuntimeError: 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY</code>，并打 ERROR + traceback；<code>platform_task_events</code> 有 6 条带真实 <code>last_error</code> 的 <code>task.failed</code>（另 9 条为僵尸清扫路径）；通知含失败原因与耗时；15 事件/15 任务，无重复</td><td><span class="tag pass">已修复</span></td></tr>
+  <tr><td>D3</td><td>自批开关被仓储 SQL <code>requested_by&lt;&gt;approver</code> 覆盖，永远 409</td><td>默认 false：owner 自批 403；<code>AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL=true</code>：自批 200；flag=false 下第三方 tenant_admin 审批仍 200；重复决策 409</td><td><span class="tag pass">已修复</span></td></tr>
+  <tr><td>D4</td><td>本轮新发现</td><td>未预置 queue 并发预算时，worker 每 2s claim 一次、<code>worker_attempts</code> 0→5，任务被僵尸清扫判 failed 且文案泛化，真实原因不可见</td><td><span class="tag fail">待修</span></td></tr>
+</table>
+
+<h2>4. 明细与证据</h2>
+
+<h3>4.1 第 1 条 · 四级路由 <span class="tag pass">PASS</span></h3>
+<pre><code>POST /api/platform/v1/workbench/tasks   （均 202）
+{"agent_id":"local-assistant","input":{"prompt":"写一句励志的话"}}      → explicit
+{"input":{"prompt":"帮我算账，核对上个月的收支"}}                      → rule  r-books / 算账
+{"input":{"prompt":"整理一下下周的会议安排"}}                          → tenant_default
+{"input":{"prompt":"随便聊聊今天的天气"}}（临时删掉租户默认后）          → platform_fallback</code></pre>
+<table>
+  <tr><th>级别</th><th>agent</th><th>routing</th><th>终态</th><th>last_error</th></tr>
+  <tr><td>① 显式</td><td>local-assistant</td><td><code>reason=explicit, fallback_used=false</code></td><td>failed</td><td>未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY</td></tr>
+  <tr><td>② 规则</td><td>ops</td><td><code>reason=rule, rule_id=r-books, matched_pattern=算账</code></td><td>failed</td><td>同上</td></tr>
+  <tr><td>③ 租户默认</td><td>hr</td><td><code>reason=tenant_default, fallback_used=true</code></td><td>failed</td><td>同上</td></tr>
+  <tr><td>④ 平台兜底</td><td>local-assistant</td><td><code>reason=platform_fallback, fallback_used=true</code></td><td>failed</td><td>同上</td></tr>
+</table>
+<p class="small">证据：<code>evidence-b2-r2/t1_explicit.json</code>、<code>t1_rule.json</code>、<code>t1_tenant_default.json</code>、<code>t1_platform_fallback.json</code>、<code>t1_terminal_*.json</code>（耗时 118–136ms）。</p>
+
+<h3>4.2 第 2 条 · 排期 <span class="tag pass">PASS</span></h3>
+<table>
+  <tr><th>检查项</th><th>期望</th><th>实测</th></tr>
+  <tr><td><code>due=today</code></td><td>只含今天到期</td><td>count=1，<code>matched_by="today"</code>，<code>unscheduled_count=1</code></td></tr>
+  <tr><td><code>due=overdue</code></td><td>只含逾期未终态</td><td>count=1，<code>matched_by="overdue"</code></td></tr>
+  <tr><td>无 due 参数</td><td>全量、不误判</td><td>count=3，<code>matched_by=null</code>，<code>unscheduled_count=1</code></td></tr>
+  <tr><td>PATCH 设置</td><td>写入并影响筛选</td><td>200，<code>scheduled_at=20:00 / due_at=21:00</code>；today=2，unscheduled=0</td></tr>
+  <tr><td>PATCH 置空</td><td>清空且回退计数</td><td>200，两者 null；today=1，unscheduled=1（空值不误判）</td></tr>
+  <tr><td>非法顺序</td><td>拒绝</td><td><code>due_at&lt;scheduled_at</code> → 422</td></tr>
+  <tr><td>非法 due 取值</td><td>拒绝</td><td><code>due=tomorrow</code> → 422</td></tr>
+  <tr><td>租户隔离</td><td>跨租户不可见</td><td><code>list_task_records("fde")=3</code>、<code>("acme")=0</code>、<code>get_task_record("acme", fde任务)=null</code></td></tr>
+</table>
+<p class="small">证据：<code>t2_create_*.json</code>、<code>t2_filter_*.json</code>、<code>t2_patch_set.txt</code>、<code>t2_patch_clear.txt</code>、<code>t2_patch_invalid_order.txt</code>、<code>t2_tenant_isolation.json</code>。</p>
+
+<h3>4.3 第 3 条 · 成本与回报 <span class="tag pass">PASS</span>（成功成本 <span class="tag block">BLOCKED</span>）</h3>
+<pre><code>GET /api/platform/v1/notifications?limit=50
+ - task_failed | 任务失败 | local-assistant · 耗时 118ms · 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+ - task_failed | 任务失败 | ops · 耗时 136ms · 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+ - task_failed | 任务失败 | hr · 耗时 122ms · 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY</code></pre>
+<p>失败原因、耗时、任务跳转路径均可见；<code>platform_task_events</code> 15 条事件对应 15 个任务，按任务去重无重复。<code>cost_usd</code>/成功结果依赖真实模型调用，缺 key 未验证。</p>
+<p class="small">证据：<code>t3_notifications.json</code>、<code>t3_events_summary.txt</code>、<code>t3_worker_error_log.txt</code>、<code>worker.log</code>。</p>
+
+<h3>4.4 第 4 条 · 审批 <span class="tag pass">PASS</span>（run 级 <span class="tag block">BLOCKED</span>）</h3>
+<table>
+  <tr><th>场景</th><th>期望</th><th>实测</th></tr>
+  <tr><td>无会话读财务 / 提交决策</td><td>401</td><td>401 <code>authentication_required</code></td></tr>
+  <tr><td>viewer(member) 读财务 / 决策</td><td>403</td><td>403（两次）</td></tr>
+  <tr><td>审批中心可见</td><td>能看到待办</td><td><code>[a47cacfa finance.entry.expense pending]</code></td></tr>
+  <tr><td>approver(tenant_admin) 批准（非申请人，flag=false）</td><td>200</td><td>200 approved → 带 approval_id 落账 201</td></tr>
+  <tr><td>approver 拒绝</td><td>200 rejected，拒绝后不能落账</td><td>200 rejected；带该 approval_id 落账 → 403</td></tr>
+  <tr><td>flag=false owner 自批</td><td>拒绝</td><td>403 requester cannot approve their own action</td></tr>
+  <tr><td>flag=true owner 自批</td><td>允许</td><td>200 approved</td></tr>
+  <tr><td>run 级工具审批（批准后任务继续/拒绝后失败）</td><td>可验证</td><td><span class="tag block">BLOCKED</span> 需要模型先发起 L2 工具调用，缺真实 key 无法构造</td></tr>
+</table>
+<p class="small">证据：<code>t4_401_*.txt</code>、<code>t4_403_*.txt</code>、<code>t4_approval_center.json</code>、<code>t4_approver_approve.txt</code>、<code>t4_approver_reject.txt</code>、<code>t4_rejected_record.txt</code>、<code>t5_self_approve_default.txt</code>、<code>t5_self_approve_flag_true.txt</code>。</p>
+
+<h3>4.5 第 5 条 · 财务 <span class="tag pass">PASS</span></h3>
+<table>
+  <tr><th>步骤</th><th>请求</th><th>实测</th></tr>
+  <tr><td>建 main 账本</td><td>POST /finance/ledgers</td><td>201，balance 0.00</td></tr>
+  <tr><td>记收入 10000</td><td>POST /finance/ledgers/main/entries (income)</td><td>201，balance_after 10000.00</td></tr>
+  <tr><td>支出 3000（无凭证/无 approval_id）</td><td>同上 (expense)</td><td><b>202</b> + <code>approval_id=03c97753…</code> + parameters/expires_at</td></tr>
+  <tr><td>flag=false 自批</td><td>POST /approvals/{id}/decision</td><td>403（D3 默认拒绝）</td></tr>
+  <tr><td>flag=true 自批</td><td>同上</td><td>200 approved</td></tr>
+  <tr><td>带 approval_id 重试落账</td><td>POST entries + Idempotency-Key 相同</td><td>201，balance_after 7000.00，entry.approval_id 已绑定</td></tr>
+  <tr><td>余额 / 月汇总</td><td>GET /finance/ledgers/main、GET /finance/summary?month=2026-12</td><td>current_balance 7000.00；income 10000.00 / expense 3000.00 / net &amp; closing 7000.00 / entry_count 2</td></tr>
+  <tr><td>审计</td><td>platform_identity_audit</td><td>ledger.create 1 + entry.create 2，全部 <code>succeeded</code>，无 503</td></tr>
+</table>
+<p class="small">证据：<code>t5_ledger_create.txt</code>、<code>t5_income.txt</code>、<code>t5_expense_202.txt</code>、<code>t5_expense_final.txt</code>、<code>t5_ledger_after.json</code>、<code>t5_summary_after.json</code>、<code>t5_audit_rows.txt</code>。</p>
+
+<h2>5. 新发现 D4：queue 并发预算缺失导致 worker 静默空转</h2>
+<p>干净库 + 迁移 + 租户/registry/路由规则，<strong>未手工补 queue 预算</strong>时：提交任务后 <code>worker_attempts</code> 在约 2 秒内 0→5，<code>worker_id</code> 为空，任务被判 <code>failed</code>，<code>last_error="运行已终止：重试次数已用尽，未能正常收尾"</code>，平台从未真正执行该任务，worker 无任何异常日志。</p>
+<p>用探针包装 <code>RunExecutionWorker._with_heartbeat</code> 捕获到真实异常：</p>
+<pre><code>BudgetExceeded: queue/worker_pool concurrency budget not configured</code></pre>
+<ul>
+  <li><code>agent_platform/quotas/service.py:444</code>：缺 queue/worker_pool 预算即抛 <code>BudgetExceeded</code>；</li>
+  <li><code>agent_platform/runtime/workbench_tasks.py:1208-1210</code>：把 <code>BudgetExceeded</code> 当 “skipped” 静默返回，但 <code>claim_workbench_tasks</code> 已先 <code>worker_attempts+1</code>（<code>postgres_lifecycle.py:518</code>），5 次后由僵尸清扫统一判失败；</li>
+  <li><code>agent_platform/production.py:1187-1207</code> 的本地兜底只补 <code>worker_pool/local</code>，未补 queue 作用域；<code>deploy/</code>、<code>scripts/</code> 也没有 queue 预算预置。</li>
+</ul>
+<p>补齐一行预算后同一任务立即执行，并在 ~110ms 内以真实原因失败（即 4.1 的结果）。<strong>这不是本分支新引入的回归（上一轮同环境同样是泛化失败），但会直接掩盖 B2 #1/#3 的真实失败原因，属于新环境交付阻塞项。</strong>取证用的补齐语句（仅本地环境，非产品代码）：</p>
+<pre><code>INSERT INTO platform_quota_budgets
+  (tenant_id,scope_type,scope_id,period_start,period_end,hard_concurrency)
+VALUES ('fde','queue','default','2020-01-01T00:00:00Z','2100-01-01T00:00:00Z',8);</code></pre>
+<p class="small">证据：<code>d4_queue_budget_gap.txt</code>。</p>
+
+<h2>6. 静态证据</h2>
+<pre><code>python -m pytest tests/test_agent_routing.py tests/test_task_schedule_columns.py \
+  tests/test_finance_approval_policy.py tests/test_finance_b2_verification.py \
+  tests/test_notifications_task_events.py tests/test_workbench_api.py \
+  tests/test_finance_ledger_api.py tests/test_workbench_task_runtime.py \
+  tests/test_workbench_task_center.py tests/test_approval_service.py
+→ 73 passed, 3 skipped in 1.43s</code></pre>
+
+<h2>7. 出口判定与前置条件</h2>
+<ul>
+  <li><strong>判定：有条件通过（5/5 可验项 PASS）</strong>，满足「至少 4 条通过」的门槛。</li>
+  <li><strong>合并前必须处理</strong>：D4 —— 二选一：本地/部署预置 queue 并发预算；或 <code>BudgetExceeded</code> 不计入 <code>worker_attempts</code> 并给出明确错误文案。否则新环境里任务会以泛化失败收场，B2 #1/#3 的结论不可信。</li>
+  <li><strong>需补验（有真实 key 后）</strong>：成功运行的 <code>cost_usd</code>/耗时/结果回报；run 级工具审批的「批准后任务继续 / 拒绝后失败」；财务审批在真实 run 场景下的 approval 绑定。</li>
+  <li><strong>低优先级观察</strong>：<code>due=overdue</code> 排除终态任务（已失败但过期会从逾期列表消失，需产品确认语义）；<code>GET /finance/ledgers/main/entries</code> 未返回 <code>balance_after</code>（落账响应里有）。</li>
+</ul>
+
+<p class="note small">说明：本轮未合并、未推 main、未修改产品代码；<code>/tmp/b2</code> 位于 <code>b2-acceptance</code> @ <code>4fc038a</code> 且工作区干净。所有证据在 <code>evidence-b2-r2/</code>（上一轮证据 <code>evidence-b2/</code> 未覆盖）。</p>
+
+</main>
+</body>
+</html>

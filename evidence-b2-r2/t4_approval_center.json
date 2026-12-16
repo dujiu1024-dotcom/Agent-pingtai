@@ -1,0 +1,1 @@
+{"items":[{"approval_id":"a47cacfa-168a-4369-a4a7-d19a1409a768","run_id":null,"action":"finance.entry.expense","resource":"finance:ledger:main","risk_level":2,"requested_by":"539bd6ea-20bf-46d7-bf71-28631ba564ac","status":"pending","expires_at":"2026-12-16T20:55:10.856892+08:00"}]}

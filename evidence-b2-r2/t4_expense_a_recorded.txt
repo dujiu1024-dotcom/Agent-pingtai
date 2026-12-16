@@ -1,0 +1,2 @@
+{"entry_id":"5a3dd182-6b2e-4306-a457-71ed1f66a63d","ledger_id":"main","entry_date":"2026-12-16","type":"expense","amount":"500.00","category":"差旅","description":"T4 审批通过用例","proof_file_id":null,"proof_filename":null,"proof_missing":true,"run_id":null,"agent_id":null,"idempotency_key":"r2-t4-expense-a","reverses_entry_id":null,"approval_id":"a47cacfa-168a-4369-a4a7-d19a1409a768","source":"manual","recorded_by":"539bd6ea-20bf-46d7-bf71-28631ba564ac","created_at":"2026-12-16T20:40:11.237965+08:00","balance_after":"6500.00","idempotent_replay":false}
+HTTP=201

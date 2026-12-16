@@ -1,0 +1,35 @@
+B2 r2 现场发现（D4）：本地/Compose 未预置 queue 并发预算时，worker 会静默空转
+
+复现步骤（干净库 + 迁移 + 租户 fde + registry + 路由规则，未手工加 queue 预算）：
+1. 启动 API：python -m uvicorn deploy.local_app:app --port 8010
+2. 启动 worker：python -m deploy.local_worker（或保留 API 内嵌 worker，默认开启）
+3. 提交任务：POST /api/platform/v1/workbench/tasks {"agent_id":"local-assistant","input":{"prompt":"hi"}}
+
+实测结果：
+- platform_runs.worker_attempts 在约 2 秒内从 0 → 5，worker_id 为空
+- 任务终态 failed，last_error = "运行已终止：重试次数已用尽，未能正常收尾"
+- dead_letter_reason = exhausted_attempts_never_finalized
+- 平台从未真正执行该任务（无模型调用、无成本、无真实异常）
+- worker 日志无任何异常记录
+
+探针（包装 RunExecutionWorker._with_heartbeat）捕获到的真实异常：
+  BudgetExceeded: queue/worker_pool concurrency budget not configured
+
+定位：
+- agent_platform/quotas/service.py:444 在缺少 queue/worker_pool 并发预算时抛 BudgetExceeded
+- agent_platform/runtime/workbench_tasks.py:1208-1210 把 BudgetExceeded 当作 "skipped" 静默返回，
+  但 claim_workbench_tasks 已经先把 worker_attempts +1（postgres_lifecycle.py:518），
+  因此每轮 poll 消耗一次重试次数，5 次后由僵尸清扫统一判 failed。
+- agent_platform/production.py:1187-1207 的本地兜底 ensure_local_worker_budget 只补
+  worker_pool/local，没有补 queue 作用域预算；deploy/ 与 scripts/ 也没有 queue 预算预置。
+
+影响：
+在不手工补预算的新环境里，B2 #1/#3 的“任务跑到终态”会被这条预算缺失掩盖成泛化失败，
+真实失败原因（缺模型 key）永远不可见；与用户要求的“失败原因可见”直接冲突。
+
+取证用的环境补齐（非产品代码改动）：
+INSERT INTO platform_quota_budgets (tenant_id,scope_type,scope_id,period_start,period_end,hard_concurrency)
+VALUES ('fde','queue','default','2020-01-01T00:00:00Z','2100-01-01T00:00:00Z',8);
+
+补齐后同一任务立即正常执行，并在 ~110ms 内以真实原因失败：
+last_error = 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY

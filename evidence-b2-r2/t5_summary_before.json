@@ -1,0 +1,1 @@
+{"ledger_id":"main","ledger_kind":"company_finance","currency":"CNY","month":"2026-12","range":{"from":"2026-12-01","to":"2026-12-31"},"opening_balance":"0.00","income":"10000.00","expense":"0.00","net":"10000.00","closing_balance":"10000.00","current_balance":"10000.00","entry_count":1,"proof_missing_count":1,"by_category":[{"category":"营收","type":"income","amount":"10000.00"}]}

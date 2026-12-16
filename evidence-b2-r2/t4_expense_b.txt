@@ -1,0 +1,2 @@
+{"status":"approval_required","ledger_id":"main","ledger_kind":"company_finance","approval_id":"d2734e6b-87fc-45eb-bac6-cdf902d41fa6","approval_status":"pending","action":"finance.entry.expense","resource":"finance:ledger:main","parameters":{"ledger_id":"main","entry_date":"2026-12-16","type":"expense","amount":"800.00","category":"招待","description":"T4 审批拒绝用例","proof_file_id":""},"expires_at":"2026-12-16T12:55:11.312287+00:00","idempotency_key":"r2-t4-expense-b"}
+HTTP=202
