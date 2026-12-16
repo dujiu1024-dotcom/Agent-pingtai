@@ -1205,8 +1205,41 @@ class RunExecutionWorker:
                     reset_worker_lease_token(token_context)
             except asyncio.CancelledError:
                 raise
-            except BudgetExceeded:
-                # Leave the Run queued; the next poll retries after a shared slot frees.
+            except BudgetExceeded as exc:
+                error_text = _exception_text(exc)
+                logger.warning(
+                    "workbench task blocked by quota tenant=%s run=%s task=%s error=%s",
+                    tenant_id, run_id, task_id, error_text,
+                )
+                if "budget not configured" in str(exc).lower():
+                    fail_config = getattr(
+                        self.run_store, "fail_workbench_task_configuration", None,
+                    )
+                    if callable(fail_config):
+                        await fail_config(
+                            tenant_id, run_id, self.worker_id,
+                            error=error_text, lease_token=snapshot.lease_token,
+                        )
+                        return "failed"
+                    lifecycle = await self._resolve(self.lifecycle_resolver, tenant_id)
+                    await lifecycle.finish(
+                        tenant_id, run_id, RunStatus.FAILED, error=error_text,
+                    )
+                    return "failed"
+                release_attempt = getattr(
+                    self.run_store, "release_workbench_attempt", None,
+                )
+                if callable(release_attempt):
+                    await release_attempt(
+                        tenant_id, run_id, self.worker_id,
+                        lease_token=snapshot.lease_token,
+                    )
+                else:
+                    await self.run_store.release_lease(
+                        tenant_id, run_id, self.worker_id,
+                        lease_token=snapshot.lease_token,
+                    )
+                # 配额不足是瞬态阻塞，不消耗重试次数，也不进入僵尸清扫。
                 return "skipped"
             except WorkerLeaseLost:
                 current = await self.run_store.get(tenant_id, run_id)

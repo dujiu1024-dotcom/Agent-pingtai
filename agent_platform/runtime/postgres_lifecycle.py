@@ -495,7 +495,7 @@ class PostgresRunStateStore(RunStateStore):
     _zombie_events AS (
       INSERT INTO platform_task_events
         (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
-      SELECT tenant_id,gen_random_uuid(),task_id,run_id,'task.failed',created_by,
+      SELECT tenant_id,gen_random_uuid(),task_id::uuid,run_id,'task.failed',created_by,
         jsonb_build_object('status','failed','last_error',last_error,'source','zombie_sweep')
       FROM _zombie WHERE task_id IS NOT NULL
       ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
@@ -592,13 +592,64 @@ class PostgresRunStateStore(RunStateStore):
    ), failed_event AS (
     INSERT INTO platform_task_events
       (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
-    SELECT tenant_id,gen_random_uuid(),task_id,run_id,'task.failed',created_by,
+    SELECT tenant_id,gen_random_uuid(),task_id::uuid,run_id,'task.failed',created_by,
       jsonb_build_object('status','failed','last_error',last_error,'source','workbench_worker')
     FROM updated WHERE status='failed' AND task_id IS NOT NULL
     ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
     RETURNING 1
    )
    SELECT status FROM updated""",(error[:500],error[:500],tenant_id,UUID(run_id),worker_id,lease_token))
+   row=await cur.fetchone()
+   return row["status"] if row is not None else None
+
+ async def release_workbench_attempt(self,tenant_id:str,run_id:str,worker_id:str,*,lease_token:int)->bool:
+  """Release a claim that was skipped for a transient reason and refund its attempt."""
+  if type(lease_token) is not int or lease_token<1:
+   raise ValueError("lease_token must be a positive integer")
+  c=await self._connect()
+  async with c:
+   cur=await c.execute("""UPDATE platform_runs SET
+     worker_attempts=GREATEST(COALESCE(worker_attempts,0)-1,0),
+     worker_id=NULL,lease_expires_at=NULL,updated_at=now()
+    WHERE tenant_id=%s AND run_id=%s AND worker_id=%s AND lease_token=%s
+      AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+    RETURNING run_id""",(tenant_id,UUID(run_id),worker_id,lease_token))
+   return await cur.fetchone() is not None
+
+ async def fail_workbench_task_configuration(
+  self,tenant_id:str,run_id:str,worker_id:str,*,error:str,lease_token:int,
+ )->str|None:
+  """配置类错误直接终态失败，并保留真实原因。
+
+  不写 platform_run_dead_letters：该表的约束要求 attempt_count >= max_attempts，
+  只装“重试耗尽”的运行；缺预算不是重试耗尽，这里退掉本次 attempt、留下
+  last_error 与 task.failed 事件，站内通知即可看到真实原因。
+  """
+  if type(lease_token) is not int or lease_token<1:
+   raise ValueError("lease_token must be a positive integer")
+  c=await self._connect()
+  async with c:
+   cur=await c.execute("""WITH updated AS (
+    UPDATE platform_runs SET
+      status='failed',
+      last_error=%s,
+      worker_attempts=GREATEST(COALESCE(worker_attempts,0)-1,0),
+      finished_at=now(),worker_id=NULL,lease_expires_at=NULL,
+      version=version+1,updated_at=now()
+    WHERE tenant_id=%s AND run_id=%s AND worker_id=%s AND lease_token=%s
+      AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+    RETURNING tenant_id,run_id,task_id,created_by,last_error
+   ), failed_event AS (
+    INSERT INTO platform_task_events
+      (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
+    SELECT tenant_id,gen_random_uuid(),task_id::uuid,run_id,'task.failed',created_by,
+      jsonb_build_object('status','failed','last_error',last_error,
+                         'source','workbench_worker','reason','configuration_error')
+    FROM updated WHERE task_id IS NOT NULL
+    ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING
+    RETURNING 1
+   )
+   SELECT status FROM updated""",(error[:500],tenant_id,UUID(run_id),worker_id,lease_token))
    row=await cur.fetchone()
    return row["status"] if row is not None else None
 

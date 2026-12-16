@@ -441,7 +441,9 @@ class QuotaService:
             tenant_id, scope_type, scope_id, datetime.now(timezone.utc),
         )
         if budget is None or budget.hard_concurrency is None:
-            raise BudgetExceeded("queue/worker_pool concurrency budget not configured")
+            raise BudgetExceeded(
+                f"{scope_type} concurrency budget not configured: {scope_type}/{scope_id}"
+            )
         reservation = QuotaReservation(
             reservation_id=str(uuid4()), tenant_id=tenant_id, run_id=run_id,
             scope_type=scope_type, scope_id=scope_id,
