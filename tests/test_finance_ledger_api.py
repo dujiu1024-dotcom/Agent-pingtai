@@ -221,6 +221,11 @@ class FinanceLedgerApiTests(unittest.TestCase):
         self.assertGreaterEqual(actions.count("finance.entry.create"), 2)
         self.assertIn("finance.entry.proof.attach", actions)
         self.assertTrue(all(event["tenant_id"] == "tenant-a" for event in self.events))
+        # platform_identity_audit only accepts these terminal outcomes.
+        self.assertTrue(all(
+            event["outcome"] in {"succeeded", "failed"} for event in self.events
+        ))
+        self.assertNotIn("started", {event["outcome"] for event in self.events})
 
     def test_read_permission_and_auth_are_enforced(self):
         self.create_ledger()
@@ -256,6 +261,10 @@ class FinanceLedgerApiTests(unittest.TestCase):
             json={"type": "income", "amount": "11.00", "category": "服务费"},
         )
         self.assertEqual(conflict.status_code, 409, conflict.text)
+        self.assertTrue(any(
+            event["action"] == "finance.entry.create" and event["outcome"] == "failed"
+            for event in self.events
+        ))
         conflicting_headers = self.client.post(
             "/api/platform/v1/finance/ledgers/main/entries",
             headers={**self.headers, "Idempotency-Key": "k2"},
@@ -266,7 +275,7 @@ class FinanceLedgerApiTests(unittest.TestCase):
         )
         self.assertEqual(conflicting_headers.status_code, 400)
 
-    def test_audit_failure_blocks_the_write(self):
+    def test_audit_failure_after_commit_returns_503_and_retry_is_idempotent(self):
         audit = SwitchableAudit()
         app, repository, _verifier, _approvals = build_app(audit_writer=audit)
         client = TestClient(app)
@@ -283,7 +292,16 @@ class FinanceLedgerApiTests(unittest.TestCase):
             json={"type": "income", "amount": "10.00", "category": "服务费"},
         )
         self.assertEqual(response.status_code, 503, response.text)
-        self.assertEqual(len(repository.entries), before)
+        self.assertEqual(len(repository.entries), before + 1)
+        audit.fail = False
+        retry = client.post(
+            "/api/platform/v1/finance/ledgers/main/entries",
+            headers={"x-user": "owner", "Idempotency-Key": "audit-fail"},
+            json={"type": "income", "amount": "10.00", "category": "服务费"},
+        )
+        self.assertEqual(retry.status_code, 201, retry.text)
+        self.assertTrue(retry.json()["idempotent_replay"])
+        self.assertEqual(len(repository.entries), before + 1)
 
 
 class SwitchableAudit:

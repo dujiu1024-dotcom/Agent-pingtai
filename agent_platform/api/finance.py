@@ -183,9 +183,17 @@ def create_finance_router(
             raise HTTPException(403, f"{permission} permission required")
 
     async def audit(
-        actor: Principal, action: str, resource_id: str, detail: dict[str, Any],
+        actor: Principal, action: str, resource_id: str, detail: dict[str, Any], *,
+        outcome: str, best_effort: bool = False,
     ) -> None:
+        # platform_identity_audit only accepts succeeded / denied / failed.
+        # Never write "started" here; that is a tool-audit vocabulary, not the
+        # identity audit vocabulary.
+        if outcome not in {"succeeded", "denied", "failed"}:
+            raise ValueError("unsupported finance audit outcome")
         if audit_writer is None:
+            if best_effort:
+                return
             raise HTTPException(503, "finance audit writer is not configured")
         event = {
             "tenant_id": actor.tenant_id,
@@ -193,7 +201,7 @@ def create_finance_router(
             "action": action,
             "resource_type": "finance_ledger",
             "resource_id": resource_id,
-            "outcome": "started",
+            "outcome": outcome,
             "detail": detail,
         }
         try:
@@ -201,9 +209,34 @@ def create_finance_router(
             if inspect.isawaitable(result):
                 await result
         except Exception as exc:
+            if best_effort:
+                return
             raise HTTPException(
-                503, "finance audit write failed; change was not applied",
+                503,
+                "finance audit write failed after the change was applied; "
+                "retry with the same idempotency key",
             ) from exc
+
+    async def run_audited(
+        actor: Principal, action: str, resource_id: str, detail: dict[str, Any],
+        operation: Callable[[], Any],
+    ) -> Any:
+        try:
+            result = await operation()
+        except FinanceLedgerError as exc:
+            await audit(
+                actor, action, resource_id, detail,
+                outcome="failed", best_effort=True,
+            )
+            _raise_http(exc)
+        except Exception:
+            await audit(
+                actor, action, resource_id, detail,
+                outcome="failed", best_effort=True,
+            )
+            raise
+        await audit(actor, action, resource_id, detail, outcome="succeeded")
+        return result
 
     def ledger_scope(service: Any, ledger_id: str) -> str:
         # The platform runs one company ledger per tenant; anything else is a
@@ -231,21 +264,18 @@ def create_finance_router(
         body = await _json_body(request)
         service = await service_for(actor)
         ledger_id = str(body.get("ledger_id") or service.ledger_id)
-        await audit(
+        ledger, created = await run_audited(
             actor, "finance.ledger.create", ledger_id,
             {"opening_balance": str(body.get("opening_balance", "0.00"))},
-        )
-        try:
-            ledger, created = await service.create_ledger(
+            lambda: service.create_ledger(
                 tenant_id=actor.tenant_id,
                 ledger_id=ledger_id,
                 ledger_name=body.get("ledger_name"),
                 currency=body.get("currency", SUPPORTED_CURRENCY),
                 opening_date=body.get("opening_date"),
                 opening_balance=body.get("opening_balance", "0.00"),
-            )
-        except FinanceLedgerError as exc:
-            _raise_http(exc)
+            ),
+        )
         response.status_code = 201 if created else 200
         return _ledger_json(ledger)
 
@@ -357,7 +387,7 @@ def create_finance_router(
                 "expires_at": record.expires_at.isoformat(),
                 "idempotency_key": str(idempotency_key),
             })
-        await audit(
+        entry, replay = await run_audited(
             actor, "finance.entry.create", ledger_id,
             {
                 "ledger_id": ledger_id, "idempotency_key": str(idempotency_key),
@@ -365,9 +395,7 @@ def create_finance_router(
                 "amount": str(body.get("amount")), "category": body.get("category"),
                 "approval_id": approval_id,
             },
-        )
-        try:
-            entry, replay = await service.add_entry(
+            lambda: service.add_entry(
                 tenant_id=actor.tenant_id, actor_id=actor.user_id,
                 ledger_id=ledger_id, entry_type=body.get("type"),
                 amount=body.get("amount"), category=body.get("category"),
@@ -377,9 +405,8 @@ def create_finance_router(
                 idempotency_key=idempotency_key,
                 approval_id=approval_id,
                 run_id=body.get("run_id"), agent_id=body.get("agent_id"),
-            )
-        except FinanceLedgerError as exc:
-            _raise_http(exc)
+            ),
+        )
         return {
             **_entry_json(entry),
             "idempotent_replay": replay,
@@ -393,19 +420,16 @@ def create_finance_router(
         service = await service_for(actor)
         ledger_scope(service, ledger_id)
         body = await _json_body(request)
-        await audit(
+        entry = await run_audited(
             actor, "finance.entry.reverse", entry_id,
             {"ledger_id": ledger_id, "reverses_entry_id": entry_id,
              "reason": body.get("reason")},
-        )
-        try:
-            entry = await service.reverse_entry(
+            lambda: service.reverse_entry(
                 tenant_id=actor.tenant_id, actor_id=actor.user_id,
                 ledger_id=ledger_id, entry_id=entry_id,
                 reason=body.get("reason"), entry_date=body.get("entry_date"),
-            )
-        except FinanceLedgerError as exc:
-            _raise_http(exc)
+            ),
+        )
         return _entry_json(entry)
 
     @router.patch("/ledgers/{ledger_id}/entries/{entry_id}/proof")
@@ -415,17 +439,14 @@ def create_finance_router(
         service = await service_for(actor)
         ledger_scope(service, ledger_id)
         body = await _json_body(request)
-        await audit(
+        entry = await run_audited(
             actor, "finance.entry.proof.attach", entry_id,
             {"ledger_id": ledger_id, "proof_file_id": body.get("proof_file_id")},
-        )
-        try:
-            entry = await service.attach_proof(
+            lambda: service.attach_proof(
                 tenant_id=actor.tenant_id, ledger_id=ledger_id,
                 entry_id=entry_id, proof_file_id=body.get("proof_file_id"),
-            )
-        except FinanceLedgerError as exc:
-            _raise_http(exc)
+            ),
+        )
         return _entry_json(entry)
 
     @router.get("/summary")

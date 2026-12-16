@@ -37,7 +37,8 @@ class ApprovalRepository:
     async def get(self, tenant_id: str, approval_id: str) -> ApprovalRecord | None: ...
     async def list_pending(self, tenant_id: str, *, limit: int) -> list[ApprovalRecord]: ...
     async def decide(self, tenant_id: str, approval_id: str, *, approver_id: str,
-                     approved: bool, now: datetime) -> bool: ...
+                     approved: bool, now: datetime,
+                     allow_self_approval: bool = False) -> bool: ...
     async def revoke(self, tenant_id: str, approval_id: str, *, actor_id: str, now: datetime, allow_admin: bool = False) -> bool: ...
     async def find_by_call(self, tenant_id: str, run_id: str, call_id: str) -> ApprovalRecord | None: ...
 
@@ -156,15 +157,18 @@ class ApprovalService:
             return True
         if record.status != "pending":
             return False
+        allow_self_approval = False
         if record.requested_by == approver_id:
             predicate = self.self_approval_allowed
             if predicate is None or not predicate(record):
                 raise PermissionError("requester cannot approve their own action")
+            allow_self_approval = True
         if record.expires_at <= self.clock():
             return False
         return await self.repository.decide(
             tenant_id, approval_id, approver_id=approver_id,
             approved=approved, now=self.clock(),
+            allow_self_approval=allow_self_approval,
         )
 
 
@@ -306,7 +310,8 @@ class PostgresApprovalRepository:
                 return True
 
     async def decide(self, tenant_id: str, approval_id: str, *, approver_id: str,
-                     approved: bool, now: datetime) -> bool:
+                     approved: bool, now: datetime,
+                     allow_self_approval: bool = False) -> bool:
         connection = await self._connect()
         async with connection:
             async with connection.transaction():
@@ -315,10 +320,11 @@ class PostgresApprovalRepository:
                     SET status=%s, decided_by=%s, decided_at=%s
                     WHERE tenant_id=%s AND approval_id=%s
                       AND status='pending' AND expires_at>%s
-                      AND requested_by<>%s
+                      AND (%s OR requested_by<>%s)
                     RETURNING approval_id,action,resource,action_hash,run_id""",
                     ("approved" if approved else "rejected", approver_id, now,
-                     tenant_id, UUID(approval_id), now, approver_id),
+                     tenant_id, UUID(approval_id), now,
+                     allow_self_approval, approver_id),
                 )
                 row = await cursor.fetchone()
                 if row is None:

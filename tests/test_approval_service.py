@@ -37,7 +37,8 @@ class MemoryApprovalRepository:
         self.records[key] = replace(record, status="revoked", decided_by=actor_id)
         return True
 
-    async def decide(self, tenant_id, approval_id, *, approver_id, approved, now):
+    async def decide(self, tenant_id, approval_id, *, approver_id, approved, now,
+                     allow_self_approval: bool = False):
         key = (tenant_id, approval_id)
         record = self.records.get(key)
         if not record or record.status != "pending" or record.expires_at <= now:
