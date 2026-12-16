@@ -30,6 +30,7 @@ from agent_platform.api.identity_context import IdentityContextResolver
 from agent_platform.api.knowledge_memory import create_knowledge_memory_router
 from agent_platform.api.knowledge_upload import create_knowledge_upload_router
 from agent_platform.api.localization import create_locale_preferences_router
+from agent_platform.api.notifications import create_notifications_router
 from agent_platform.api.observability import create_observability_router
 from agent_platform.api.office import OfficeStateService, create_office_router
 from agent_platform.api.prompts import create_prompt_registry_router
@@ -640,6 +641,10 @@ def create_platform_app(
         app.include_router(create_approval_router(
             service=approval_service, authorize_approver=approval_authorizer,
             resolve_risk_level=approval_risk_resolver,
+        ))
+    if connection_factory is not None:
+        app.include_router(create_notifications_router(
+            connection_factory=connection_factory,
         ))
     audit_configured = any(value is not None for value in (audit_reader, audit_authorizer, run_budget_audit_reader))
     if audit_configured:

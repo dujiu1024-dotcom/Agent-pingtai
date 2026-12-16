@@ -6,6 +6,7 @@ this module does not create a second agent runtime or bypass Run/Gateway policy.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 from uuid import uuid4
 
@@ -29,13 +30,24 @@ except ImportError:  # pragma: no cover - optional dep
 class TaskCenterService(Protocol):
     async def list_tasks(
         self, *, tenant_id: str, actor_id: str, limit: int = 100,
+        due: str | None = None,
     ) -> Sequence[Mapping[str, Any]]: ...
+
+    async def count_unscheduled_tasks(
+        self, *, tenant_id: str, actor_id: str,
+    ) -> int: ...
+
+    async def reschedule_task(
+        self, *, tenant_id: str, task_id: str, actor_id: str,
+        scheduled_at: datetime | None, due_at: datetime | None,
+    ) -> Mapping[str, Any] | None: ...
 
     async def submit_task(
         self, *, tenant_id: str, actor_id: str, agent_id: str,
         project_id: str | None, session_id: str | None,
         input: Mapping[str, Any], idempotency_key: str | None = None,
         priority: int = 100,
+        scheduled_at: datetime | None = None, due_at: datetime | None = None,
         routing_reason: str | None = None, routing_rule_id: str | None = None,
         routing_matched_pattern: str | None = None,
     ) -> Mapping[str, Any]: ...
@@ -86,6 +98,20 @@ AgentRoutingResolver = Callable[[Principal], Awaitable[AgentRoutingService]]
 logger = logging.getLogger(__name__)
 
 
+def _parse_optional_datetime(value: Any, field: str) -> datetime | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(422, f"{field} must be an ISO-8601 string or null")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(422, f"{field} must be an ISO-8601 string") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise HTTPException(422, f"{field} must include a timezone offset")
+    return parsed
+
+
 def create_workbench_router(
     *,
     features: Mapping[str, bool],
@@ -129,18 +155,38 @@ def create_workbench_router(
             return principal, service
 
         @router.get("/tasks")
-        async def list_tasks(request: Request, limit: int = 100):
+        async def list_tasks(
+            request: Request, limit: int = 100, due: str | None = None,
+        ):
             if not 1 <= limit <= 200:
                 raise HTTPException(400, "limit must be between 1 and 200")
+            if due not in (None, "today", "overdue"):
+                raise HTTPException(422, "due must be today or overdue")
             principal, service = await task_context(request, "*", "read")
             try:
-                items = await service.list_tasks(
-                    tenant_id=principal.tenant_id, actor_id=principal.user_id,
-                    limit=limit,
+                list_kwargs: dict[str, Any] = {
+                    "tenant_id": principal.tenant_id,
+                    "actor_id": principal.user_id,
+                    "limit": limit,
+                }
+                if due is not None:
+                    list_kwargs["due"] = due
+                items = await service.list_tasks(**list_kwargs)
+                counter = getattr(service, "count_unscheduled_tasks", None)
+                unscheduled = (
+                    await counter(
+                        tenant_id=principal.tenant_id, actor_id=principal.user_id,
+                    )
+                    if callable(counter) else 0
                 )
             except PermissionError as exc:
                 raise HTTPException(403, str(exc)) from exc
-            return {"items": [dict(item) for item in items]}
+            return {
+                "items": [dict(item) for item in items],
+                "count": len(items),
+                "matched_by": due,
+                "unscheduled_count": unscheduled,
+            }
 
         @router.post("/tasks", status_code=202)
         async def submit_task(request: Request):
@@ -158,6 +204,10 @@ def create_workbench_router(
             idempotency_key = (
                 str(body["idempotency_key"]) if body.get("idempotency_key") else None
             )
+            scheduled_at = _parse_optional_datetime(
+                body.get("scheduled_at"), "scheduled_at",
+            )
+            due_at = _parse_optional_datetime(body.get("due_at"), "due_at")
             routing = None
             if not agent_id and idempotency_key:
                 # 幂等重放必须返回原任务与原决策，不能按当前规则重新路由。
@@ -210,6 +260,10 @@ def create_workbench_router(
                     "idempotency_key": idempotency_key,
                     "priority": priority,
                 }
+                if scheduled_at is not None:
+                    submit_kwargs["scheduled_at"] = scheduled_at
+                if due_at is not None:
+                    submit_kwargs["due_at"] = due_at
                 if routing is not None:
                     submit_kwargs["routing_reason"] = routing.reason
                     if routing.rule_id:
@@ -236,6 +290,48 @@ def create_workbench_router(
             if result is None:
                 raise HTTPException(404, "task not found")
             return dict(result)
+
+        @router.patch("/tasks/{task_id}/schedule")
+        async def reschedule_task(task_id: str, request: Request):
+            principal, service = await task_context(request, task_id, "update")
+            if not callable(getattr(service, "reschedule_task", None)):
+                raise HTTPException(503, "task scheduling is not configured")
+            try:
+                body = await request.json()
+            except Exception as exc:
+                raise HTTPException(400, "JSON object is required") from exc
+            if not isinstance(body, Mapping):
+                raise HTTPException(400, "JSON object is required")
+            current = await service.get_task(
+                tenant_id=principal.tenant_id, task_id=task_id,
+                actor_id=principal.user_id,
+            )
+            if current is None:
+                raise HTTPException(404, "task not found")
+
+            scheduled_at = (
+                _parse_optional_datetime(body["scheduled_at"], "scheduled_at")
+                if "scheduled_at" in body
+                else _parse_optional_datetime(current.get("scheduled_at"), "scheduled_at")
+            )
+            due_at = (
+                _parse_optional_datetime(body["due_at"], "due_at")
+                if "due_at" in body
+                else _parse_optional_datetime(current.get("due_at"), "due_at")
+            )
+            try:
+                updated = await service.reschedule_task(
+                    tenant_id=principal.tenant_id, task_id=task_id,
+                    actor_id=principal.user_id,
+                    scheduled_at=scheduled_at, due_at=due_at,
+                )
+            except PermissionError as exc:
+                raise HTTPException(403, str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if updated is None:
+                raise HTTPException(409, "task not found or already in a terminal state")
+            return dict(updated)
 
         @router.get("/tasks/{task_id}/runs")
         async def list_task_runs(task_id: str, request: Request):

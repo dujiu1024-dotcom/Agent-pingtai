@@ -39,7 +39,7 @@ class TaskRunStore(InMemoryRunStateStore):
         self, *, tenant_id, run_id, actor_id, agent_id, agent_version, template_id,
         template_version, input, preparation_owner, project_id=None, session_id=None,
         workflow_id=None, idempotency_key=None, request_digest=None, registry_snapshot=None,
-        priority=100,
+        priority=100, scheduled_at=None, due_at=None,
     ):
         key = (tenant_id, actor_id, idempotency_key) if idempotency_key else None
         if key and key in self.idempotency:
@@ -116,7 +116,7 @@ class TaskRunStore(InMemoryRunStateStore):
         run_id = self.idempotency.get((tenant_id, actor_id, idempotency_key))
         return await self.get_task_record(tenant_id, run_id, actor_id=actor_id) if run_id else None
 
-    async def list_task_records(self, tenant_id, actor_id, *, limit=100):
+    async def list_task_records(self, tenant_id, actor_id, *, limit=100, due=None):
         rows = []
         for run_id, row in self.records.items():
             if row["tenant_id"] == tenant_id and row["created_by"] == actor_id:

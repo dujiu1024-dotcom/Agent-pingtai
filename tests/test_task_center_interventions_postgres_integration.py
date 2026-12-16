@@ -4,7 +4,6 @@ import asyncio
 import importlib.util
 import os
 import unittest
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -55,50 +54,6 @@ class TaskCenterAndInterventionIntegrationTests(unittest.IsolatedAsyncioTestCase
         async def connect():
             return await AsyncConnection.connect(DSN, row_factory=dict_row)
         self.connect = connect
-
-    async def test_scheduled_at_gates_claim_and_survives_retry_backoff(self):
-        from agent_platform.control_plane.tasks import PostgresTaskCenterService
-
-        service = PostgresTaskCenterService(
-            tenant_id=self.tenant_id, connection_factory=self.connect,
-        )
-        future = datetime.now(timezone.utc) + timedelta(hours=1)
-        due = future + timedelta(hours=2)
-        task = await service.submit_task(
-            tenant_id=self.tenant_id, actor_id="user-a", agent_id=self.agent_id,
-            project_id=None, session_id=None, input={"goal": "scheduled"},
-            idempotency_key=f"schedule-{uuid4().hex}",
-            scheduled_at=future, due_at=due,
-        )
-        self.assertEqual(task["scheduled_at"], future.isoformat())
-        self.assertEqual(task["due_at"], due.isoformat())
-        self.assertFalse(task["scheduled_in_past"])
-        self.assertIsNone(await service.claim_next(
-            worker_id="worker-schedule", lease_seconds=30,
-        ))
-
-        # 到点后应可领取；这里直接把计划开始改到过去，避免测试等待。
-        async with await self.connect() as conn:
-            await conn.execute(
-                """UPDATE platform_tasks SET scheduled_at=now()-interval '1 minute'
-                   WHERE tenant_id=%s AND task_id=%s""",
-                (self.tenant_id, task["task_id"]),
-            )
-            await conn.commit()
-        lease = await service.claim_next(
-            worker_id="worker-schedule", lease_seconds=30,
-        )
-        self.assertIsNotNone(lease)
-        before = await service.get_task(
-            tenant_id=self.tenant_id, task_id=task["task_id"],
-        )
-        await service.fail(lease, error="simulated failure")
-        after = await service.get_task(
-            tenant_id=self.tenant_id, task_id=task["task_id"],
-        )
-        self.assertEqual(after["status"], "queued")
-        self.assertEqual(after["scheduled_at"], before["scheduled_at"])
-        self.assertEqual(after["due_at"], before["due_at"])
 
     async def test_task_submit_idempotency_queue_and_completion(self):
         from agent_platform.control_plane.tasks import PostgresTaskCenterService, TaskQueueWorker

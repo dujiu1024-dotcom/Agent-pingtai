@@ -953,6 +953,7 @@ export function TaskDetailPage() {
             ['Trace ID', t.trace_id ?? '—'],
             ['最后错误', t.last_error ?? '—'],
             ['耗时', formatDuration(t.duration_ms)],
+            ['成本', typeof t.cost_usd === 'number' ? `$${t.cost_usd.toFixed(4)}` : '—'],
             ['创建时间', dt(t.created_at)],
             ['更新时间', dt(t.updated_at)],
           ].map(([k, v]) => (

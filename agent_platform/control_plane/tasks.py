@@ -3,24 +3,10 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Mapping
 from uuid import UUID, uuid4
 
 ConnectionFactory = Callable[[], Any]
-
-
-def _iso(value: Any) -> Any:
-    return value.isoformat() if isinstance(value, datetime) else value
-
-
-def _scheduled_in_past(row: Mapping[str, Any]) -> bool:
-    scheduled = row.get("scheduled_at")
-    if not isinstance(scheduled, datetime):
-        return False
-    if scheduled.tzinfo is None:
-        scheduled = scheduled.replace(tzinfo=timezone.utc)
-    return scheduled < datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -53,32 +39,11 @@ class PostgresTaskCenterService:
         self._connect = connection_factory
         self._cancel_run = cancel_run
 
-    @staticmethod
-    def _normalize_schedule(
-        scheduled_at: datetime | None, due_at: datetime | None,
-    ) -> tuple[datetime | None, datetime | None]:
-        """统一成 UTC；空值表示“不排期/无截止”，不回填。"""
-        def _utc(value: datetime | None, field: str) -> datetime | None:
-            if value is None:
-                return None
-            if not isinstance(value, datetime):
-                raise ValueError(f"{field} must be a datetime")
-            if value.tzinfo is None or value.utcoffset() is None:
-                raise ValueError(f"{field} must include a timezone")
-            return value.astimezone(timezone.utc)
-
-        scheduled_at = _utc(scheduled_at, "scheduled_at")
-        due_at = _utc(due_at, "due_at")
-        if scheduled_at is not None and due_at is not None and due_at <= scheduled_at:
-            raise ValueError("due_at must be later than scheduled_at")
-        return scheduled_at, due_at
-
     async def submit_task(
         self, *, tenant_id: str, actor_id: str, agent_id: str,
         project_id: str | None, session_id: str | None,
         input: Mapping[str, Any], idempotency_key: str | None = None,
         priority: int = 100,
-        scheduled_at: datetime | None = None, due_at: datetime | None = None,
     ) -> Mapping[str, Any]:
         if tenant_id != self.tenant_id:
             raise PermissionError("task tenant mismatch")
@@ -90,7 +55,6 @@ class PostgresTaskCenterService:
             not idempotency_key.strip() or len(idempotency_key) > 200
         ):
             raise ValueError("idempotency_key must contain 1 to 200 characters")
-        scheduled_at, due_at = self._normalize_schedule(scheduled_at, due_at)
         try:
             from psycopg.types.json import Jsonb
         except ImportError as exc:
@@ -108,15 +72,13 @@ class PostgresTaskCenterService:
                     raise PermissionError("Agent is not active or not visible")
                 inserted = await db.execute(
                     """INSERT INTO platform_tasks
-                       (tenant_id,task_id,actor_id,agent_id,project_id,session_id,input,priority,idempotency_key,
-                        scheduled_at,due_at)
-                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                       (tenant_id,task_id,actor_id,agent_id,project_id,session_id,input,priority,idempotency_key)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
                        ON CONFLICT (tenant_id,actor_id,idempotency_key)
                        WHERE idempotency_key IS NOT NULL DO NOTHING
                        RETURNING task_id""",
                     (self.tenant_id, task_id, actor_id, agent_id, project_id,
-                     UUID(session_id) if session_id else None, Jsonb(dict(input)), priority, idempotency_key,
-                     scheduled_at, due_at),
+                     UUID(session_id) if session_id else None, Jsonb(dict(input)), priority, idempotency_key),
                 )
                 created = await inserted.fetchone()
                 if created is None:
@@ -134,8 +96,6 @@ class PostgresTaskCenterService:
                         or (str(prior["session_id"]) if prior["session_id"] else None) != session_id
                         or dict(prior["input"]) != dict(input)
                         or prior["priority"] != priority
-                        or prior.get("scheduled_at") != scheduled_at
-                        or prior.get("due_at") != due_at
                     ):
                         raise TaskCenterError("idempotency key was reused with different task input")
                     return self._serialize(prior)
@@ -292,11 +252,10 @@ class PostgresTaskCenterService:
                     """WITH candidate AS (
                            SELECT tenant_id,task_id FROM platform_tasks
                            WHERE tenant_id=%s
-                             AND ((status='queued' AND available_at<=now()
-                                   AND (scheduled_at IS NULL OR scheduled_at<=now()))
+                             AND ((status='queued' AND available_at<=now())
                                OR (status IN ('running','cancelling')
                                    AND (lease_expires_at IS NULL OR lease_expires_at<=now())))
-                           ORDER BY priority DESC,COALESCE(scheduled_at,available_at),created_at
+                           ORDER BY priority DESC,available_at,created_at
                            LIMIT 1 FOR UPDATE SKIP LOCKED
                        )
                        UPDATE platform_tasks AS task
@@ -393,9 +352,6 @@ class PostgresTaskCenterService:
             "attempts": row["attempts"], "input": dict(row["input"]),
             "output": dict(row["output"]) if row["output"] is not None else None,
             "last_error": row["last_error"],
-            "scheduled_at": _iso(row.get("scheduled_at")),
-            "due_at": _iso(row.get("due_at")),
-            "scheduled_in_past": _scheduled_in_past(row),
             "created_at": row["created_at"].isoformat(),
             "updated_at": row["updated_at"].isoformat(),
             "finished_at": row["finished_at"].isoformat() if row["finished_at"] else None,

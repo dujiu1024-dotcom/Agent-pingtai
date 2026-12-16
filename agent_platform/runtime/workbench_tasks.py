@@ -13,7 +13,7 @@ import json
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -90,6 +90,39 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def _normalize_schedule(
+    scheduled_at: datetime | None, due_at: datetime | None,
+) -> tuple[datetime | None, datetime | None]:
+    """统一为 UTC；NULL 分别表示不排期与无截止。"""
+    def _utc(value: datetime | None, field: str) -> datetime | None:
+        if value is None:
+            return None
+        if not isinstance(value, datetime):
+            raise WorkbenchTaskError(f"{field} must be a datetime")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise WorkbenchTaskError(f"{field} must include a timezone")
+        return value.astimezone(timezone.utc)
+
+    scheduled_at = _utc(scheduled_at, "scheduled_at")
+    due_at = _utc(due_at, "due_at")
+    if scheduled_at is not None and due_at is not None and due_at <= scheduled_at:
+        raise WorkbenchTaskError("due_at must be later than scheduled_at")
+    return scheduled_at, due_at
+
+
+def _usage_cost(usage: Any) -> float | None:
+    if not isinstance(usage, Mapping):
+        return None
+    for key in ("cost_usd", "estimated_cost_usd", "total_cost_usd"):
+        try:
+            value = float(usage[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if value >= 0:
+            return value
+    return None
+
+
 def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
     started = row.get("started_at")
     finished = row.get("finished_at")
@@ -115,9 +148,12 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "input": _json_value(row.get("input") or {}),
         "output": _json_value(row.get("output")),
         "usage": _json_value(row.get("usage") or {}),
+        "cost_usd": _usage_cost(row.get("usage")),
         "trace_id": row.get("trace_id"),
         "last_error": row.get("last_error"),
         "duration_ms": duration_ms,
+        "scheduled_at": _json_value(row.get("scheduled_at")),
+        "due_at": _json_value(row.get("due_at")),
         "created_at": _json_value(row.get("created_at")),
         "updated_at": _json_value(row.get("updated_at")),
         "started_at": _json_value(started),
@@ -386,14 +422,39 @@ class RegistryBackedTaskCenterService:
 
     async def list_tasks(
         self, *, tenant_id: str, actor_id: str, limit: int = 100,
+        due: str | None = None,
     ) -> list[Mapping[str, Any]]:
         self._check_tenant(tenant_id)
         if not actor_id.strip():
             raise PermissionError("authenticated actor is required")
         rows = await self.run_store.list_task_records(
-            tenant_id, actor_id, limit=limit,
+            tenant_id, actor_id, limit=limit, due=due,
         )
         return [_task_view(row) for row in rows]
+
+    async def count_unscheduled_tasks(
+        self, *, tenant_id: str, actor_id: str,
+    ) -> int:
+        self._check_tenant(tenant_id)
+        if not actor_id.strip():
+            raise PermissionError("authenticated actor is required")
+        return int(await self.run_store.count_unscheduled_tasks(tenant_id, actor_id))
+
+    async def reschedule_task(
+        self, *, tenant_id: str, task_id: str, actor_id: str,
+        scheduled_at: datetime | None, due_at: datetime | None,
+    ) -> Mapping[str, Any] | None:
+        self._check_tenant(tenant_id)
+        scheduled_at, due_at = _normalize_schedule(scheduled_at, due_at)
+        updated = await self.run_store.update_task_schedule(
+            tenant_id, task_id, actor_id,
+            scheduled_at=scheduled_at, due_at=due_at,
+        )
+        if not updated:
+            return None
+        return await self.get_task(
+            tenant_id=tenant_id, task_id=task_id, actor_id=actor_id,
+        )
 
     async def submit_task(
         self, *, tenant_id: str, actor_id: str, agent_id: str,
@@ -403,6 +464,7 @@ class RegistryBackedTaskCenterService:
         parent_run_id: str | None = None, budget_lineage_key: str | None = None,
         routing_reason: str | None = None, routing_rule_id: str | None = None,
         routing_matched_pattern: str | None = None,
+        scheduled_at: datetime | None = None, due_at: datetime | None = None,
     ) -> Mapping[str, Any]:
         self._check_tenant(tenant_id)
         if not actor_id.strip():
@@ -418,6 +480,7 @@ class RegistryBackedTaskCenterService:
             raise WorkbenchTaskError("idempotency_key must contain 1 to 200 characters")
         if routing_reason is not None and routing_reason not in ROUTING_REASONS:
             raise WorkbenchTaskError("routing_reason is invalid")
+        scheduled_at, due_at = _normalize_schedule(scheduled_at, due_at)
 
         if run_id is not None:
             try:
@@ -445,6 +508,10 @@ class RegistryBackedTaskCenterService:
         # Deterministic child Run IDs are included only when explicitly supplied.
         if run_id is not None:
             request_body["requested_run_id"] = run_id
+        if scheduled_at is not None:
+            request_body["scheduled_at"] = scheduled_at.isoformat()
+        if due_at is not None:
+            request_body["due_at"] = due_at.isoformat()
         canonical = json.dumps(
             request_body, ensure_ascii=False, sort_keys=True,
             separators=(",", ":"), allow_nan=False,
@@ -502,6 +569,7 @@ class RegistryBackedTaskCenterService:
                 {"kind": item.kind, "item_id": item.item_id, "version": item.version}
                 for item in [agent, template, provider, *tools, *skills, *([workflow] if workflow is not None else [])]
             ],
+            scheduled_at=scheduled_at, due_at=due_at,
         )
         if parent_run_id is not None:
             create_run_args["parent_run_id"] = parent_run_id
