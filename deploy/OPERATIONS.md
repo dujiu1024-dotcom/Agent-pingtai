@@ -90,6 +90,20 @@ image. Apply PostgreSQL migrations using `scripts/migrate_postgres.sh` before
 starting application traffic; the production composition does not silently
 run schema migrations during process import.
 
+After migrations and tenant provisioning, seed the concurrency budgets that the
+task worker claims against:
+
+```bash
+TENANT_ID=<tenant> PG_DSN=<dsn> scripts/seed_concurrency_budgets.sh
+```
+
+This idempotently inserts `platform_quota_budgets` rows for `queue/default` and
+`worker_pool/local`. Without them the worker is rejected with
+`BudgetExceeded: queue concurrency budget not configured: queue/default` and no
+task can be claimed. Existing rows are left untouched, so tuned limits survive
+re-running the seed. Local single-owner deployments seed the same two budgets at
+API startup and do not need this step.
+
 ## Repeat deployment and rollback
 
 Pin image versions in `deploy/.env.production` before a production change;

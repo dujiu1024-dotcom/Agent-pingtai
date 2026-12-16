@@ -1185,24 +1185,28 @@ def create_production_app(
         app.router.on_shutdown.append(scheduler_service.stop)
 
     async def ensure_local_worker_budget() -> None:
-        """本地单用户模式补齐 worker_pool/local 并发预算。
+        """本地单用户模式补齐 queue/default 与 worker_pool/local 并发预算。
 
         批次扇出与任务 worker 共用同一并发池；缺少预算时两者都会被
         “concurrency budget not configured” 直接拒绝，因此这里只在该本地
-        部署首次启动时补一条最长有效期的并发预算。
+        部署首次启动时补两条最长有效期的并发预算。
         """
         if not local_owner_email:
             return
         tenant_id = (local_tenant_id or "fde").strip()
         now = datetime.now(timezone.utc)
-        if await quota_store.get_budget(tenant_id, "worker_pool", "local", now) is not None:
-            return
-        await quota_store.put_budget(Budget(
-            tenant_id=tenant_id, scope_type="worker_pool", scope_id="local",
-            period_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2100, 1, 1, tzinfo=timezone.utc),
-            hard_concurrency=4,
-        ))
+        for scope_type, scope_id, limit in (
+            ("queue", "default", 8),
+            ("worker_pool", "local", 4),
+        ):
+            if await quota_store.get_budget(tenant_id, scope_type, scope_id, now) is not None:
+                continue
+            await quota_store.put_budget(Budget(
+                tenant_id=tenant_id, scope_type=scope_type, scope_id=scope_id,
+                period_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+                period_end=datetime(2100, 1, 1, tzinfo=timezone.utc),
+                hard_concurrency=limit,
+            ))
 
     app.router.on_startup.append(ensure_local_worker_budget)
 
