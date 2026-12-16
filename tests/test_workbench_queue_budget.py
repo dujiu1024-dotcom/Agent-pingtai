@@ -9,10 +9,13 @@ from __future__ import annotations
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
+from uuid import uuid4
 
 from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
 from agent_platform.quotas.service import Budget, InMemoryQuotaStore, QuotaService
 from agent_platform.runtime.lifecycle import RunSnapshot, RunStatus
+from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
 from agent_platform.runtime.workbench_tasks import RunExecutionWorker
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -190,6 +193,84 @@ class ConfigurationFailurePersistenceTests(unittest.TestCase):
         self.assertIn("task_id::uuid", block)
         self.assertIn("last_error=%s", block)
         self.assertIn("worker_attempts=GREATEST", block)
+
+
+class _RecordingCursor:
+    def __init__(self, row=None):
+        self._row = row
+
+    async def fetchone(self):
+        return self._row
+
+    async def fetchall(self):
+        return [self._row] if self._row is not None else []
+
+
+class _RecordingConnection:
+    """只记录 SQL/参数，不连库；用来校验真实仓储的语句形状。"""
+
+    def __init__(self, row=None):
+        self.calls: list[tuple[str, Any]] = []
+        self._row = row
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc):
+        return False
+
+    async def execute(self, sql, params=None):
+        self.calls.append((sql, params))
+        return _RecordingCursor(self._row)
+
+
+class PostgresStoreSqlShapeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_configuration_failure_selects_status_after_update(self):
+        # D5：updated CTE 必须 RETURNING status，否则 SQL 报“列 status 不存在”，
+        # run 保持 queued、attempts 每 2s +1 后被僵尸清扫。
+        connection = _RecordingConnection({"status": "failed"})
+        store = PostgresRunStateStore(lambda: _async_value(connection))
+
+        outcome = await store.fail_workbench_task_configuration(
+            "tenant-a", str(uuid4()), "worker-a",
+            error="BudgetExceeded: queue concurrency budget not configured: queue/project-x",
+            lease_token=2,
+        )
+
+        self.assertEqual(outcome, "failed")
+        sql, params = connection.calls[0]
+        self.assertIn(
+            "RETURNING tenant_id,run_id,task_id,created_by,last_error,status", sql,
+        )
+        self.assertTrue(sql.rstrip().endswith("SELECT status FROM updated"))
+        self.assertEqual(
+            params[0],
+            "BudgetExceeded: queue concurrency budget not configured: queue/project-x",
+        )
+
+    async def test_claim_sql_parameters_follow_placeholder_order(self):
+        # 僵尸清扫把通用原因写进 last_error 依赖第一个占位符；
+        # 参数顺序错位会让 tenant 过滤条件变成文案、清扫永不命中。
+        connection = _RecordingConnection()
+        store = PostgresRunStateStore(lambda: _async_value(connection))
+
+        rows = await store.claim_workbench_tasks(
+            "worker-a", tenant_id="tenant-a", limit=7, lease_seconds=30,
+        )
+
+        self.assertEqual(rows, [])
+        sql, params = connection.calls[0]
+        self.assertEqual(sql.count("%s"), len(params))
+        self.assertEqual(params[0], "运行已终止：重试次数已用尽，未能正常收尾")
+        self.assertEqual(params[1], "tenant-a")
+        self.assertEqual(params[3], "tenant-a")
+        self.assertEqual(params[5], 7)
+        self.assertEqual(params[6], "worker-a")
+        self.assertEqual(params[7], 30)
+
+
+async def _async_value(value):
+    return value
 
 
 if __name__ == "__main__":

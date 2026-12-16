@@ -640,7 +640,7 @@ class PostgresRunStateStore(RunStateStore):
       version=version+1,updated_at=now()
     WHERE tenant_id=%s AND run_id=%s AND worker_id=%s AND lease_token=%s
       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
-    RETURNING tenant_id,run_id,task_id,created_by,last_error
+    RETURNING tenant_id,run_id,task_id,created_by,last_error,status
    ), failed_event AS (
     INSERT INTO platform_task_events
       (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)

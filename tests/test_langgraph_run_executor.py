@@ -75,6 +75,23 @@ class LangGraphRunExecutorTests(unittest.IsolatedAsyncioTestCase):
   with self.assertRaises(asyncio.TimeoutError):
    await executor.execute(tenant_id="tenant",run_id="slow",input={})
   self.assertEqual((await self.store.get("tenant","slow")).status,RunStatus.TIMED_OUT)
+ async def test_resume_claimed_reruns_checkpointless_interrupted_task(self):
+  # O1：没有 checkpoint 的 interrupted 任务不能报“无 checkpoint 拒绝恢复”，
+  # 队列任务持有持久化 input，应按 queued 语义从头重跑。
+  await self.store.create("tenant","retry-no-checkpoint")
+  await self.manager.start("tenant","retry-no-checkpoint")
+  await self.manager.mark_interrupted(
+   "tenant","retry-no-checkpoint",checkpoint_ref=None,reason="RuntimeError: provider hiccup",
+  )
+  snapshot=await self.store.get("tenant","retry-no-checkpoint")
+  result=await self.executor.resume_claimed(
+   snapshot=snapshot,input={"prompt":"retry"},
+  )
+  row=await self.store.get("tenant","retry-no-checkpoint")
+  self.assertEqual(row.status,RunStatus.SUCCEEDED)
+  self.assertEqual(self.graph.calls[-1][0],{"prompt":"retry"})
+  self.assertEqual(result,{"result":{"prompt":"retry"}})
+
  async def test_recovery_resumes_checkpoint_and_queued_input(self):
   await self.store.create("tenant","interrupted");await self.manager.start("tenant","interrupted")
   await self.manager.mark_interrupted("tenant","interrupted",checkpoint_ref="checkpoint-1",reason="worker lost")
