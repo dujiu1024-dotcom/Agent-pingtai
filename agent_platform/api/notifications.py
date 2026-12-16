@@ -1,7 +1,7 @@
 """Read-only notification feed derived from pending approvals and dead letters."""
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Mapping
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -82,30 +82,36 @@ def create_notifications_router(*, connection_factory: Any) -> APIRouter:
                 "at": _iso(row.get("created_at")),
                 "path": f"/operations/runs/{row['run_id']}",
             })
-        for row in task_events:
-            failed = row["event_type"] == "task.failed"
-            details = [str(row.get("agent_id") or "未分配 Agent")]
-            duration = _duration_ms(row.get("started_at"), row.get("finished_at"))
-            if duration is not None:
-                details.append(f"耗时 {_format_duration(duration)}")
-            cost = _usage_cost(row.get("usage"))
-            if cost is not None:
-                details.append(f"成本 ${cost:.4f}")
-            if failed and row.get("last_error"):
-                details.append(str(row["last_error"])[:160])
-            items.append({
-                "id": str(row["event_id"]),
-                "kind": "task_failed" if failed else "task_completed",
-                "level": "error" if failed else "info",
-                "title": "任务失败" if failed else "任务完成",
-                "detail": " · ".join(details),
-                "at": _iso(row.get("occurred_at")),
-                "path": f"/operations/tasks/{row['task_id']}",
-            })
+        items.extend(_task_event_items(task_events))
         items.sort(key=lambda item: str(item.get("at") or ""), reverse=True)
         return {"items": items[:limit], "count": len(items[:limit])}
 
     return router
+
+
+def _task_event_items(rows: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    for row in rows:
+        failed = row["event_type"] == "task.failed"
+        details = [str(row.get("agent_id") or "未分配 Agent")]
+        duration = _duration_ms(row.get("started_at"), row.get("finished_at"))
+        if duration is not None:
+            details.append(f"耗时 {_format_duration(duration)}")
+        cost = _usage_cost(row.get("usage"))
+        if cost is not None:
+            details.append(f"成本 ${cost:.4f}")
+        if failed and row.get("last_error"):
+            details.append(str(row["last_error"])[:160])
+        items.append({
+            "id": str(row["event_id"]),
+            "kind": "task_failed" if failed else "task_completed",
+            "level": "error" if failed else "info",
+            "title": "任务失败" if failed else "任务完成",
+            "detail": " · ".join(details),
+            "at": _iso(row.get("occurred_at")),
+            "path": f"/operations/tasks/{row['task_id']}",
+        })
+    return items
 
 
 def _iso(value: Any) -> str | None:

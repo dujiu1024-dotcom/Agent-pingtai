@@ -27,6 +27,21 @@ class TaskEventNotificationTests(unittest.TestCase):
         self.assertIn("INSERT INTO platform_task_events", transition)
         self.assertIn("ON CONFLICT (tenant_id,event_id) DO NOTHING", transition)
 
+    def test_zombie_sweep_preserves_real_error_and_emits_event(self):
+        source = LIFECYCLE.read_text(encoding="utf-8")
+        sweep = source.split("_zombie AS (", 1)[1].split("candidates AS (", 1)[0]
+        self.assertIn("COALESCE(NULLIF(btrim(last_error), ''), %s)", sweep)
+        self.assertIn("_zombie_events AS (", sweep)
+        self.assertIn("'task.failed'", sweep)
+        self.assertIn("'source','zombie_sweep'", sweep)
+        self.assertIn("ON CONFLICT (tenant_id,task_id,run_id,event_type) DO NOTHING", sweep)
+
+    def test_worker_logs_typed_error_and_persists_it(self):
+        source = Path("agent_platform/runtime/workbench_tasks.py").read_text(encoding="utf-8")
+        self.assertIn("logger.exception(", source)
+        self.assertIn("def _exception_text", source)
+        self.assertIn("error=error_text", source)
+
     def test_notification_feed_merges_pending_dead_letter_and_task_events(self):
         source = NOTIFICATIONS.read_text(encoding="utf-8")
         self.assertIn("FROM platform_approvals", source)
@@ -43,6 +58,19 @@ class TaskEventNotificationTests(unittest.TestCase):
 
 
 class NotificationFormattingTests(unittest.TestCase):
+    def test_task_event_item_surfaces_failure_reason(self):
+        try:
+            from agent_platform.api.notifications import _task_event_items
+        except ImportError:
+            self.skipTest("FastAPI is installed in the platform API test environment")
+        items = _task_event_items([{
+            "event_id": "event-1", "task_id": "task-1", "event_type": "task.failed",
+            "occurred_at": None, "agent_id": "researcher", "last_error": "ValueError: boom",
+            "started_at": None, "finished_at": None, "usage": {},
+        }])
+        self.assertEqual(items[0]["kind"], "task_failed")
+        self.assertIn("ValueError: boom", items[0]["detail"])
+
     def test_duration_and_cost_helpers(self):
         try:
             from agent_platform.api.notifications import _format_duration, _usage_cost

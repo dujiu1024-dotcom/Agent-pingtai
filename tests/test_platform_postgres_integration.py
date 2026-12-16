@@ -1678,6 +1678,80 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
 
 
+    async def test_zombie_sweep_preserves_error_emits_event_and_notification(self):
+        try:
+            from agent_platform.api.notifications import _task_event_items
+        except ImportError:
+            self.skipTest("FastAPI is required for notification assertions")
+
+        store = PostgresRunStateStore(self.connect)
+        run_id = str(uuid4())
+        real_error = "ValueError: provider timeout token=[REDACTED]"
+        await store.create_task_run(
+            tenant_id=self.tenant_id, run_id=run_id, actor_id="actor-zombie",
+            agent_id="agent-registry-only", agent_version=1,
+            template_id="template-registry-only", template_version=1,
+            input={"prompt": "will be reaped"}, project_id=None, session_id=None,
+            preparation_owner="prep-zombie", idempotency_key=f"zombie-{run_id}",
+            request_digest="e" * 64,
+            registry_snapshot=[
+                {"kind": "agent", "item_id": "agent-registry-only", "version": 1},
+                {"kind": "model_template", "item_id": "template-registry-only", "version": 1},
+                {"kind": "model_provider", "item_id": "provider-registry-only", "version": 1},
+            ],
+        )
+        async with await self.connect() as conn:
+            await conn.execute(
+                """UPDATE platform_runs SET dispatch_ready=true, status='running',
+                   worker_attempts=3, max_worker_attempts=3, last_error=%s,
+                   lease_expires_at=now()-interval '1 minute'
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (real_error, self.tenant_id, run_id),
+            )
+            await conn.commit()
+
+        await store.claim_workbench_tasks(
+            "zombie-worker", tenant_id=self.tenant_id, limit=10, lease_seconds=30,
+        )
+        record = await store.get_task_record(
+            self.tenant_id, run_id, actor_id="actor-zombie",
+        )
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["last_error"], real_error)
+
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT event_id, task_id, event_type, payload, occurred_at,
+                          run.agent_id, run.last_error, run.started_at, run.finished_at, run.usage
+                   FROM platform_task_events AS event
+                   JOIN platform_runs AS run
+                     ON run.tenant_id=event.tenant_id AND run.run_id=event.run_id
+                   WHERE event.tenant_id=%s AND event.task_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            events = [dict(row) for row in await cur.fetchall()]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event_type"], "task.failed")
+        self.assertEqual(events[0]["payload"]["last_error"], real_error)
+
+        notifications = _task_event_items(events)
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(notifications[0]["kind"], "task_failed")
+        self.assertIn("ValueError: provider timeout", notifications[0]["detail"])
+        self.assertIn("[REDACTED]", notifications[0]["detail"])
+
+        # 再扫一次不得重复产生事件。
+        await store.claim_workbench_tasks(
+            "zombie-worker", tenant_id=self.tenant_id, limit=10, lease_seconds=30,
+        )
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT count(*) AS total FROM platform_task_events
+                   WHERE tenant_id=%s AND task_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            self.assertEqual(int((await cur.fetchone())["total"]), 1)
+
     async def test_workbench_worker_lease_takeover_retry_and_dead_letter(self):
         store = PostgresRunStateStore(self.connect)
         run_id = str(uuid4())
