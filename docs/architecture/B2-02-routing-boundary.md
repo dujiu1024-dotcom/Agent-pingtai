@@ -1,8 +1,8 @@
 # B2-02 规则路由与默认 Agent 技术边界（签字版 v1.0）
 
-> 状态：**架构签字版 v1.0（2026-12-16）**，只定技术边界与验收口径，不含实现代码
+> 状态：**架构签字版 v1.1（2026-12-16）**，只定技术边界与验收口径，不含实现代码
 > 基线：`14be4ccf77e2f29237e936eb09a78ae039594211`
-> 结论：**通过（边界收窄版）**——只做确定性规则路由 + 租户默认 Agent，不做语义路由
+> 结论：**已拍板通过**——租户默认 Agent + 平台兜底，未命中回退并标注，不做语义路由
 > 索引：[B2 契约与冻结清单索引](../plan/B2-CONTRACT-INDEX.md)
 > 关联：[D-04 派活契约](D-04-D-05-D-07-contracts.md)、[B2-01 落地页契约](../frontend/B2-01-landing-page-contract.md)、[B2-03 排期审核](B2-03-schedule-schema-review.md)
 
@@ -12,7 +12,7 @@
 
 | 判定 | 内容 |
 |---|---|
-| 做 | 显式指定 → 规则表（关键字/前缀/正则）→ 租户默认 Agent，三级确定性匹配 |
+| 做 | 显式指定 → 规则表（关键字/前缀/正则）→ 租户默认 Agent → 平台兜底，四级确定性匹配 |
 | 做 | 决策结果回传 + 审计；规则与默认 Agent 的增删改都审计 |
 | 不做 | LLM 语义路由、意图分类训练、按负载/成本挑 Agent、自动改派 |
 | 不做 | 与模型路由（`agent_platform/models/runtime_router.py`）合并：一个选“谁干活”，一个选“用哪个模型” |
@@ -31,18 +31,20 @@
 
 ## 2. 技术边界
 
-### 2.1 路由三级（确定性，可解释）
+### 2.1 路由四级（确定性，可解释；已拍板）
 
 ```text
 1) 显式指定：请求带 agent_id（或文本 /agent <id>、#<id>）
 2) 规则命中：租户规则表按 priority 升序求值，第一条命中即返回
-3) 默认 Agent：租户默认 Agent
+3) 租户默认 Agent：本租户配置的默认 Agent
+4) 平台兜底 Agent：平台级兜底（部署必配）
 ```
 
 - 任一级命中即结束，不叠加、不打分、不做加权融合。
 - 同级多条命中：`priority` 升序 → `rule_id` 字典序，保证同输入同输出。
-- 完全无命中：**报错**（`422 routing_no_match`），不猜、不随机、不落到“第一个 Agent”。
-- 默认 Agent 未配置：等同于无命中，返回 422 并提示管理员配置。
+- **未命中不回 422**：一律回退到租户默认 → 平台兜底，并在决策里标注 `reason='tenant_default'` 或 `reason='platform_fallback'`、`fallback_used=true`，前端/审计可见“已按默认 Agent 承接”。
+- 只有一种情况会阻断：`4)` 也未配置（部署缺陷）。平台兜底是部署前置校验项，启动时校验失败即 fail fast，运行期不会出现“无路由可派”。
+- 回退不是静默降级：必须写审计 `routing.resolve`（含 `fallback_used`），并累加可观测指标“未命中率”，用于后续补规则。
 
 ### 2.2 规则形态
 
@@ -57,15 +59,18 @@
 
 ### 2.3 数据归属
 
-新增两张表（租户隔离，随 B2-02 实现批次交付迁移，编号排在 115 之后）：
+新增三张表（规则与租户默认租户隔离；平台兜底为平台级单行；随 B2-02 实现批次交付迁移，编号排在 115 之后）：
 
 | 表 | 关键列 | 约束 |
 |---|---|---|
 | `platform_agent_routing_rules` | `tenant_id`、`rule_id`、`priority`、`match_type`、`pattern`、`target_agent_id`、`enabled`、`created_by`、`created_at`、`updated_at` | PK `(tenant_id, rule_id)`；FK `(tenant_id, target_agent_id) → platform_agents`；`priority` 唯一化建议 `(tenant_id, priority)` 避免歧义 |
-| `platform_agent_routing_defaults` | `tenant_id` PK、`default_agent_id`、`updated_by`、`updated_at` | FK `(tenant_id, default_agent_id) → platform_agents` |
+| `platform_agent_routing_defaults` | `tenant_id` PK、`default_agent_id`、`updated_by`、`updated_at` | FK `(tenant_id, default_agent_id) → platform_agents`；一个租户一行 |
+| `platform_agent_routing_platform_default` | `singleton_id smallint` PK `CHECK (singleton_id = 1)`、`default_agent_id`、`updated_by`、`updated_at` | 平台级兜底，全表最多一行；`default_agent_id` 非空（部署必配） |
 
-- 规则与默认值都不得跨租户读取；不存在“全局规则表”。
-- 删除 Agent 前必须先处理引用它的规则与默认值（FK `ON DELETE RESTRICT`），不允许悬空指向。
+- 规则与租户默认值不得跨租户读取；不存在“全局规则表”。
+- 平台兜底只回答“规则与租户默认都没有时派给谁”，不参与优先级排序，不覆盖任何租户配置。
+- 删除 Agent 前必须先处理引用它的规则、租户默认与平台兜底（FK `ON DELETE RESTRICT`），不允许悬空指向。
+- 平台兜底 Agent 必须是已发布且 `status='active'`；启动校验：不存在 / 非 active → 拒绝启动并给出明确错误。
 
 ### 2.4 决策的输出与固化
 
@@ -73,10 +78,11 @@
 
 ```json
 { "agent_id": "finance", "reason": "rule", "rule_id": "rule-expense",
-  "matched_pattern": "报销", "default_used": false }
+  "matched_pattern": "报销", "fallback_used": false }
 ```
 
-- 任务创建响应必须回传 `routing` 对象；`reason ∈ {explicit, rule, default}`。
+- 任务创建响应必须回传 `routing` 对象；`reason ∈ {explicit, rule, tenant_default, platform_fallback}`。
+- `fallback_used = reason ∈ {tenant_default, platform_fallback}`；前端需可见提示（“未匹配到规则，已按默认 Agent 承接”）。
 - 决策在任务创建时固化（写入任务 input 的同级字段或审计明细），**规则后续变更不回溯历史任务**。
 - 幂等重放返回原任务与原决策，不重新路由。
 
@@ -100,14 +106,15 @@
 
 1. **确定性**：同一输入连续 100 次路由结果一致；规则集合不变时无随机性。
 2. **优先级**：两条规则同时命中时，`priority` 小者生效；`priority` 相同时按 `rule_id` 字典序，结果可预测。
-3. **三级顺序**：显式指定永远压过规则；规则命中时不落到默认（用“默认指向 A、规则指向 B”的用例验证）。
-4. **无命中**：无规则、无默认 → 422 `routing_no_match`，不创建任务；默认 Agent 存在但 `status != 'active'` → 409 `agent_not_available`，不静默降级。
-5. **悬空引用**：规则指向不存在/停用 Agent → 保存 422；运行时 409 并留审计。
-6. **租户隔离**：A 租户规则对 B 租户不可见、不可命中；跨租户 `rule_id` 读取 404。
-7. **审计**：规则与默认值的增删改各留一条含 before/after 的审计；任务创建留 `routing.resolve`。
-8. **单一实现**：仓库中不得存在第二套规则匹配实现；飞书 listener 的 `_score` 加权算法在 B2-02 落地后删除（可用 grep 断言，纳入 B2-06 的 CI 检查思路）。
-9. **可解释**：任一任务详情能回答“为什么派给它”：`reason` + `rule_id` + `matched_pattern`。
-10. **性能边界**：路由求值不逐条查库（规则集按租户缓存，变更后失效）；规则数 1000 条时任务创建不因路由产生额外往返。
+3. **四级顺序**：显式指定压过规则；规则命中时不落到默认；租户默认存在时不落到平台兜底（用“租户默认 A、平台兜底 B、规则 C”三组用例验证）。
+4. **回退不报错**：无规则命中、有租户默认 → 200/202 创建任务，`reason='tenant_default'`、`fallback_used=true`；无租户默认、有平台兜底 → `reason='platform_fallback'`、`fallback_used=true`；两种情况都**不返回 422**。兜底 Agent 存在但 `status != 'active'` → 409 `agent_not_available`。
+5. **部署前置**：平台兜底未配置 → 启动失败并给出明确错误（不在运行期返回 422）。
+6. **悬空引用**：规则指向不存在/停用 Agent → 保存 422；运行时 409 并留审计。
+7. **租户隔离**：A 租户规则与默认 Agent 对 B 租户不可见、不可命中；跨租户 `rule_id` / `tenant_id` 读取 404；平台兜底只读，租户不可改。
+8. **审计与可观测**：规则与默认值的增删改各留一条含 before/after 的审计；任务创建留 `routing.resolve`（含 `fallback_used`）；未命中率有指标可查。
+9. **单一实现**：仓库中不得存在第二套规则匹配实现；飞书 listener 的 `_score` 加权算法在 B2-02 落地后删除（可用 grep 断言，纳入 B2-06 的 CI 检查思路）。
+10. **可解释**：任一任务详情能回答“为什么派给它”：`reason` + `rule_id` + `matched_pattern` + `fallback_used`。
+11. **性能边界**：路由求值不逐条查库（规则集按租户缓存，变更后失效）；规则数 1000 条时任务创建不因路由产生额外往返。
 
 ## 4. 明确不做（防止范围蔓延）
 
@@ -123,24 +130,32 @@
 |---|---|---|
 | `api/workbench.py` | `agent_id` 可选、响应加 `routing` | 现有调用方假设 `agent_id` 必填；需保持“传了就按传的走”的兼容 |
 | `feishu/listener.py` | 删除本地加权匹配，改调平台 | listener 是独立进程，需处理平台不可用时的降级（降级为显式默认 Agent，并记录告警） |
-| 新增两张表 | 迁移 + 权限 + 审计 | 与 B2-03 / B2-05 的迁移编号需统一排期，避免重复编号 |
+| 新增三张表 | 迁移 + 权限 + 审计 | 与 B2-03 / B2-05 的迁移编号需统一排期，避免重复编号 |
 | 前端 | QuickStart 增加“自动路由” | 不得在前端复制规则，只展示决策结果 |
 
 ## 6. 签字
 
-**结论：通过（边界收窄版）。** 生效条件：
+**结论：已拍板通过（边界收窄版）。** 生效条件：
 
-1. 只实现 2.1 的三级确定性路由；任何语义/打分路由需要重新评审。
-2. 规则与默认 Agent 一律租户级，禁止全局规则。
-3. 无命中必须报错，不允许“猜一个”。
+1. 只实现 2.1 的四级确定性路由；任何语义/打分路由需要重新评审。
+2. 规则与租户默认 Agent 一律租户级，禁止全局规则；平台兜底只做兜底，不参与优先级排序。
+3. 未命中**回退到租户默认 → 平台兜底**，并在决策与审计里标注 `fallback_used=true`，不返回 422。
 4. 决策必须可解释、可回放、可审计；历史任务不因规则变更而改写。
-5. 飞书 listener 的双实现必须删干净，验收第 8 条为硬门槛。
+5. 飞书 listener 的双实现必须删干净，验收第 9 条为硬门槛。
 
 架构签字：架构师（2026-12-16）
 
-## 7. 仍需用户拍板
+## 7. 已拍板与剩余默认
 
-1. 默认 Agent 是否每个租户可配一个，还是只允许平台级一个。
-2. 规则冲突时是否要“更具体者优先”（如更长关键词优先），还是严格按人工 `priority`。
-3. 规则变更是否需要二级审批（当前按 `routing.write` 直接生效）。
-4. 是否需要“未命中时转人工/转通用助理”的可配置兜底，而不是直接 422。
+已拍板（2026-12-16，不再讨论）：
+
+1. **租户级默认 Agent + 平台级兜底**：租户可各配一个默认；平台兜底为部署必配，租户只能读。
+2. **未命中回退默认并标注**，不返回 422；回退必须写审计与指标。
+
+以下按既有默认执行，本批次不新增决策：
+
+| 项 | 当前默认 |
+|---|---|
+| 规则冲突 | 严格按人工 `priority` 升序，再按 `rule_id` 字典序；不做“更长关键词优先”的隐式加权 |
+| 规则变更审批 | 按 `routing.write` 直接生效，记录 before/after 审计；不引入二级审批 |
+| 未命中兜底 | 就是租户默认 / 平台兜底，不转人工、不新建“通用助理”实体 |

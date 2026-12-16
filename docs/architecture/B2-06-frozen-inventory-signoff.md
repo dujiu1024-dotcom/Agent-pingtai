@@ -1,8 +1,8 @@
 # B2-06 未挂载模块冻结清单与 CI 检查（签字版 v1.0）
 
-> 状态：**架构签字版 v1.0（2026-12-16）**；本轮只做盘点与设计，不删文件、不写检查脚本代码
+> 状态：**架构签字版 v1.1（2026-12-16）**；本轮只做盘点与设计，不删文件、不写检查脚本代码
 > 基线：`14be4ccf77e2f29237e936eb09a78ae039594211`
-> 结论：**通过（有条件）**——先登记冻结，再分批解冻/删除；CI 硬规则“被 import 或有 frozen 标记”
+> 结论：**已拍板通过**——**冻结不删**；已注册但无组件映射的死路由先移除路由/导航，模块保留
 > 索引：[B2 契约与冻结清单索引](../plan/B2-CONTRACT-INDEX.md)
 > 关联：[B2-01 落地页契约](../frontend/B2-01-landing-page-contract.md)、[B2-02 规则路由边界](B2-02-routing-boundary.md)
 
@@ -10,11 +10,11 @@
 
 平台里存在三类“已实现但未开放”的资产，数量都不小，且其中一条直接卡住 B2-01 的默认首页：
 
-| 类别 | 数量 | 风险 | 处置 |
+| 类别 | 数量 | 风险 | 已拍板处置（2026-12-16） |
 |---|---|---|---|
-| 后端 API 模块有完整 router 实现、但从未挂载到 `app.py` | 15 | 能力写了却没人能用；测试在测“不存在的接口” | 冻结登记，按业务优先级决定“接线”或“删除” |
-| 前端有完整页面/组件实现、但生产代码零引用 | 24（另 1 个类型声明文件不计） | 体积与维护成本；同类能力可能有两份实现 | 冻结登记，优先接线 3 个已注册路由所需页面 |
-| 路由已注册、但没有组件映射（落到占位空态） | 4 | 默认首页 `/workspace/quickstart` 正在其中 | 与 B2-01 联合处置，不得长期停留 |
+| 后端 API 模块有完整 router 实现、但从未挂载到 `app.py` | 15 | 能力写了却没人能用；测试在测“不存在的接口” | **冻结登记，不删**；接线与否另开批次 |
+| 前端有完整页面/组件实现、但生产代码零引用 | 24（另 1 个类型声明文件不计） | 体积与维护成本；同类能力可能有两份实现 | **冻结登记，不删**；仅 B2-01 必需的 `QuickStartPage` 走接线 |
+| 路由已注册、但没有组件映射（落到占位空态） | 4 | 默认首页 `/workspace/quickstart` 正在其中 | **死路由先移除路由与导航，模块保留**；`/workspace/quickstart` 例外，按 B2-01 接线 |
 
 ## 1. 盘点方法（可复现）
 
@@ -67,26 +67,28 @@ grep -rn "QuickStartPage" frontend/src --include=*.tsx | grep -v "\.test\." | gr
 | `agent_platform/api/supply_chain_governance.py` | 130 | 供应链治理接口 |
 | `agent_platform/api/value_management.py` | 246 | 价值管理接口；`value_management_postgres.py` 是存储层，不构成挂载 |
 
-### 2.3 冻结判定建议
+### 2.3 冻结判定（已拍板：全部冻结，不删）
 
 | 处置 | 模块 | 理由 |
 |---|---|---|
-| **优先接线**（对产品四条主线有用） | `idempotency`、`search`、`notifications` | 幂等是财务/派活的硬要求；搜索与通知是“一本账 + 我的事”的配套能力 |
-| **评估后删除** | `digital_employees`、`evaluation_variants`、`marketplace`、`supply_chain`、`supply_chain_governance`、`value_management`、`graph_extraction`、`public_contract` | 无产品主线、无调用方；保留测试只会持续产生假绿 |
-| **待定** | `knowledge_assets`、`knowledge_catalog`、`knowledge_asset_governance`、`prompt_operations` | 与已挂载的 `knowledge_memory` / `prompts` 功能重叠，需先确认是否重复实现 |
+| **优先接线候选**（后续批次评估，不在本轮） | `idempotency`、`search`、`notifications` | 幂等是财务/派活的硬要求；搜索与通知是“一本账 + 我的事”的配套能力 |
+| **长期冻结** | `digital_employees`、`evaluation_variants`、`marketplace`、`supply_chain`、`supply_chain_governance`、`value_management`、`graph_extraction`、`public_contract` | 无产品主线、无调用方；冻结登记并保留测试，禁止再新增同类沉淀 |
+| **长期冻结（疑似重复实现）** | `knowledge_assets`、`knowledge_catalog`、`knowledge_asset_governance`、`prompt_operations` | 与已挂载的 `knowledge_memory` / `prompts` 功能重叠；需接线前先确认不与现有实现冲突 |
+
+统一口径：**以上 15 个模块全部登记冻结、全部不删**；“优先接线候选”只是说明后续若要启用从这三项开始，不代表本轮动手。
 
 ## 3. 前端：不可达模块（24 + 1）与空映射路由（4）
 
 ### 3.1 生产零引用的页面/组件（24）
 
-| 类别 | 文件 | 行数 | 处置 |
+| 类别 | 文件 | 行数 | 处置（已拍板：冻结不删） |
 |---|---|---|---|
-| 重复实现 | `frontend/src/features/agents/AgentRuntimeList.tsx` | 189 | 真正生效的是 `AgentRuntimePage.tsx:64` 的同名导出（`App.tsx:43` 引用），此文件应删 |
-| 重复实现 | `frontend/src/pages/OfficePage.tsx`、`frontend/src/pages/office/OfficePage.tsx` | 492 / 403 | `/workspace/office` 走 `components/OfficeWorkspace.tsx`，两份 OfficePage 均未接线 |
-| 旧解析器 | `frontend/src/routes.ts` | 168 | `resolveRoute` 零引用，且与 React Router 默认页是两套逻辑（B2-01 已判死） |
-| 未接线页面 | `frontend/src/features/quickstart/QuickStartPage.tsx` | 478 | **默认首页所需，B2-01 G1** |
-| 未接线页面 | `frontend/src/features/board/StatusBoardPage.tsx` | 710 | 对应已注册但空映射的 `/workspace/status` |
-| 未接线页面 | `frontend/src/features/audit/AuditEventDetailPage.tsx` | 63 | 对应已注册但空映射的 `/admin/audit/:eventId` |
+| 重复实现 | `frontend/src/features/agents/AgentRuntimeList.tsx` | 189 | 真正生效的是 `AgentRuntimePage.tsx:64` 的同名导出（`App.tsx:43` 引用）；此文件冻结保留，不删 |
+| 重复实现 | `frontend/src/pages/OfficePage.tsx`、`frontend/src/pages/office/OfficePage.tsx` | 492 / 403 | `/workspace/office` 走 `components/OfficeWorkspace.tsx`；两份 OfficePage 冻结保留 |
+| 旧解析器 | `frontend/src/routes.ts` | 168 | `resolveRoute` 零引用，与 React Router 默认页是两套逻辑；冻结保留，B2-01 只要求不再新增调用方 |
+| 未接线页面 | `frontend/src/features/quickstart/QuickStartPage.tsx` | 478 | **默认首页所需，按 B2-01 G1 接线，不进冻结清单** |
+| 未接线页面 | `frontend/src/features/board/StatusBoardPage.tsx` | 710 | 对应 `/workspace/status`；**路由先移除**，组件冻结保留 |
+| 未接线页面 | `frontend/src/features/audit/AuditEventDetailPage.tsx` | 63 | 对应 `/admin/audit/:eventId`；**路由先移除**，组件冻结保留 |
 | 未接线页面 | `frontend/src/features/alerts/AlertsPage.tsx` | 227 | 无对应路由 |
 | 未接线页面 | `frontend/src/features/extensions/ExtensionPublishersPage.tsx` | 389 | 后端 `extension_publishers` 已挂载，前端未接 |
 | 未接线页面 | `frontend/src/features/evaluation/EvaluationInsightsPage.tsx` | 936 | 评测已有页面，洞察页未接 |
@@ -111,12 +113,18 @@ grep -rn "QuickStartPage" frontend/src --include=*.tsx | grep -v "\.test\." | gr
 
 `App.tsx:484-559` 的 `if` 链未命中时统一落到 `EmptyState`“业务页面待模块接入”（`App.tsx:559`）。62 条注册路由中有 4 条落在该分支：
 
-| path | 已有可复用组件 | 结论 |
+| path | 已有可复用组件 | 已拍板处置（2026-12-16） |
 |---|---|---|
-| `/workspace/quickstart` | `features/quickstart/QuickStartPage.tsx` | **必须接线**（B2-01 默认页） |
-| `/workspace/status` | `features/board/StatusBoardPage.tsx` | 应接线；否则该路由是空壳 |
-| `/admin/audit/:eventId` | `features/audit/AuditEventDetailPage.tsx` | 应接线；审计详情是合规刚需 |
-| `/operations/blackboard/:entryId` | 无独立组件（黑板书视图在 `AgentCollaborationCenter` 内） | 二选一：接线到协作中心的黑板视图，或从路由表移除并在 `route-contract.md` 记录 |
+| `/workspace/quickstart` | `features/quickstart/QuickStartPage.tsx` | **接线，不移除**：它是 B2-01 已签字的默认落地页，属缺陷修复（B2-01 G1），不按死路由处理 |
+| `/workspace/status` | `features/board/StatusBoardPage.tsx` | **先移除路由与导航**（含 `route-config.ts`、`page-map.md`、`route-contract.md`、面包屑/搜索建议）；`StatusBoardPage.tsx` 冻结保留 |
+| `/admin/audit/:eventId` | `features/audit/AuditEventDetailPage.tsx` | **先移除路由与导航**；`AuditEventDetailPage.tsx` 冻结保留；审计列表页不受影响 |
+| `/operations/blackboard/:entryId` | 无独立组件（黑板书视图在 `AgentCollaborationCenter` 内） | **先移除路由与导航**；黑板能力仍从协作中心进入，不新增组件 |
+
+移除口径（三条统一）：
+
+1. 只动“路由注册 + 导航条目 + 相关文档索引”，**不删组件文件**，组件进入第 4 节冻结清单。
+2. 移除后直接访问该 path 必须返回 404，不得回落到首页；`route-contract.md` / `page-map.md` 同步删除条目并记录本次移除。
+3. 后续若要恢复，先接线组件再重新注册路由，不允许“先注册空壳再补页面”。
 
 ## 4. CI 检查设计：模块必须被 import 或有 frozen 标记
 
@@ -140,7 +148,7 @@ grep -rn "QuickStartPage" frontend/src --include=*.tsx | grep -v "\.test\." | gr
 
 ```text
 # path<TAB>reason<TAB>owner<TAB>review_by
-agent_platform/api/supply_chain.py	未挂载且无产品主线，待评审删除	架构师	2026-03-31
+agent_platform/api/supply_chain.py	未挂载且无产品主线，长期冻结不删	架构师	2026-03-31
 frontend/src/features/home/HomeWorkspace.tsx	旧首页实现，已被 OperationsDashboard 取代	前端	2026-03-31
 ```
 
@@ -163,41 +171,52 @@ frontend/src/features/home/HomeWorkspace.tsx	旧首页实现，已被 Operations
 module-reachability: 2 module(s) neither imported nor frozen
   agent_platform/api/marketplace.py       (147 lines, 0 production import)
   frontend/src/features/alerts/AlertsPage.tsx (227 lines, 0 production import)
-Add to scripts/module_reachability.frozen.txt with reason+owner, or delete the module.
+Add to scripts/module_reachability.frozen.txt with reason+owner (冻结不删), or wire it into an entry point.
 ```
 
 ## 5. 执行顺序（本轮不做的事，写清顺序）
 
-1. **本轮**：只落本文档与索引；不改任何源码、不删任何文件。B2-01 需要的那 3 处接线由 B2-01 实现批次完成。
-2. **下一步**：实现 `check_module_reachability.py` + 生成第一次冻结清单（把 2.1/2.3 全部登记），CI job 上线并允许“清单 + 提醒”模式。
-3. **再后**：按第 2.3 节“评估后删除”清单逐项删除（每项单独 PR，附测试清理）；删除一个就从冻结清单移除一条。
-4. **最后**：把 `review_by` 到期项做一次集中复盘，决定接线或删除。
+1. **本轮**：只落本文档与索引；不改任何源码、不删任何文件、不移除任何路由。
+2. **下一步（死路由移除）**：移除 `/workspace/status`、`/admin/audit/:eventId`、`/operations/blackboard/:entryId` 的路由注册与导航条目，同步 `route-contract.md` / `page-map.md`；`/workspace/quickstart` 按 B2-01 G1 接线，不移除。
+3. **再下一步（冻结登记）**：实现 `check_module_reachability.py` + 生成第一次冻结清单（把 2.1 / 2.3 全部登记），CI job 上线。
+4. **长期**：冻结清单只增不删的“删除动作”一律不做；需要重新启用某项能力时，先接线再解冻对应条目。
 
-删除顺序建议：先删“零引用且无测试”的 8 个后端模块与 4 个前端死代码（`routes.ts`、两份 `OfficePage`、`AgentRuntimeList.tsx`），再处理“仅测试引用”的 7 个（需要同时改测试，风险更高）。
+顺序说明：先移除死路由（对外可见的空壳先消失），再登记冻结（对内不可达的模块留痕），避免“路由还在但页面是空的”长期挂着。
 
 ## 6. 验收标准
 
-1. 冻结清单文件存在且每行四列齐全；未挂载模块 100% 登记（15 后端 + 24 前端）。
+1. 冻结清单文件存在且每行四列齐全；未挂载模块 100% 登记（15 后端 + 24 前端），且清单**不用于删除授权**。
 2. CI job 在“新增一个未被 import 且未登记的模块”的 PR 上必须失败，在登记后必须通过。
 3. CI job 在 docs-only PR 上不运行（沿用 `changes` 的路径判定）。
-4. 清单中已不存在的路径必须使 CI 失败（清单腐烂拦截）。
+4. 清单中已不存在的路径必须使 CI 失败（清单腐烂拦截）；已移除路由若仍残留在清单中同样失败。
 5. “仅测试引用”的模块不得因测试存在而被判为可达（第 2.1 节 7 个模块必须出现在失败/冻结名单里）。
-6. 脚本只用标准库，可在无 `node_modules`、无 PostgreSQL 的环境执行。
+6. 三条死路由移除后：直接访问返回 404、导航无入口、`route-contract.md` / `page-map.md` 无残留；对应组件文件仍存在并已登记冻结。
+7. 脚本只用标准库，可在无 `node_modules`、无 PostgreSQL 的环境执行。
 
 ## 7. 签字
 
-**结论：通过（有条件）。** 条件：
+**结论：已拍板通过。** 条件：
 
 1. 冻结清单先行：CI 上线前必须完成一次全量登记，不允许“先红后补”。
 2. 判定口径用 AST/TS 解析，不用正则最终裁定（正则仅作人工复核辅助）。
 3. 只被测试引用的模块视为未挂载，不得用“有测试”当开放证据。
-4. 本轮不删除任何文件；删除动作必须单独 PR，并同步删除对应测试。
-5. B2-01 的 3 处接线（quickstart / status / audit 详情）不进入冻结清单，按缺陷处理。
+4. **冻结不删**：本次清单是留痕与门槛，不是删除许可证；任何删除必须另开评审。
+5. 死路由按第 3.2 节先移除路由与导航、保留模块；`/workspace/quickstart` 例外，按 B2-01 接线。
 
 架构签字：架构师（2026-12-16）
 
-## 8. 仍需用户拍板
+## 8. 已拍板与剩余默认
 
-1. 第 2.3 节“评估后删除”的 8 个后端模块，是否直接删除还是保留冻结。
-2. 冻结清单的 `review_by` 到期策略：只提醒，还是到期即失败。
-3. `/operations/blackboard/:entryId` 是接线到协作中心黑板视图，还是从路由表移除。
+已拍板（2026-12-16，不再讨论）：
+
+1. **冻结不删**：15 个后端模块与 24 个前端模块全部登记冻结，不做批量删除。
+2. **死路由先移除**：`/workspace/status`、`/admin/audit/:eventId`、`/operations/blackboard/:entryId` 移除路由与导航；模块保留。
+3. `/workspace/quickstart` 不属于死路由，按 B2-01 接线。
+
+以下按既有默认执行，本批次不新增决策：
+
+| 项 | 当前默认 |
+|---|---|
+| `review_by` 到期 | CI 只提醒，不失败；到期项由架构师集中复盘 |
+| 冻结清单变更 | 只允许“新增条目”与“因路由移除而调整”；删除条目需评审 |
+| 已移除路由的组件 | 保留在仓库并登记冻结，不删文件 |

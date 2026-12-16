@@ -1,8 +1,8 @@
 # B2-01 落地页与主导航契约（签字版 v1.0）
 
-> 状态：**架构签字版 v1.0（2026-12-16）**，替代 2026-12-15 的 C6 契约草案
+> 状态：**架构签字版 v1.1（2026-12-16）**，替代 2026-12-15 的 C6 契约草案与 v1.0
 > 基线：`14be4ccf77e2f29237e936eb09a78ae039594211`
-> 签字结论：**有条件通过**（条件见第 9 节）
+> 签字结论：**每条已拍板（条件见第 9 节）**
 > 范围：默认落地页、主导航四项、存量路由保留可达、`/403` 常可达；只定契约，不含实现。
 > 索引：[B2 契约与冻结清单索引](../plan/B2-CONTRACT-INDEX.md)
 > 关联：[page-map.md](page-map.md)、[route-contract.md](route-contract.md)、[router-navigation.md](router-navigation.md)、[B2-05 财务账本契约](../architecture/B2-05-finance-ledger-contract.md)、[B2-03 排期审核](../architecture/B2-03-schedule-schema-review.md)
@@ -60,7 +60,7 @@
 
 ### 2.3 “日程”的承载
 
-- 个人日程承载在 `/workspace/tasks?view=schedule`，不把 `/admin/scheduler/jobs`（系统巡检作业，`route-config.ts:540-550`）当个人日程。
+- 个人日程承载在 `/workspace/tasks?view=schedule`（**已拍板**，见第 10 节），不把 `/admin/scheduler/jobs`（系统巡检作业，`route-config.ts:540-550`）当个人日程。
 - 字段、默认规则与空值语义以 [B2-03](../architecture/B2-03-schedule-schema-review.md) 签字结论为准。
 - B2-03 未落地前，`view=schedule` 只显示“日程能力未上线”空态，入口 path 必须可达。
 
@@ -162,8 +162,10 @@ getPrimaryNavigation(authEnabled, capabilities): PrimaryNavItem[] // 契约条�
 
 架构签字：架构师（2026-12-16）
 
-## 10. 仍需用户拍板
+## 10. 已拍板口径（2026-12-16）
 
-1. “日程”接受复用 `/workspace/tasks?view=schedule`，还是必须独立页面。
-2. “账”路径 `/workspace/finance-ledger` 是否确认；是否接受 B2-05 交付前入口不显示。
-3. 管理入口（组织 / RBAC / 系统设置）从主导航完全隐藏后，是否接受只能通过直接 URL 或全局搜索进入。
+1. **“日程”复用 `/workspace/tasks?view=schedule`**，不新建独立日程页面；字段与接口以 B2-03 签字版为准。
+2. **“账”路径定为 `/workspace/finance-ledger`**；B2-05 交付前入口不显示（capability `finance_ledger` 门控），不允许死链或假数据。
+3. **管理入口（组织 / RBAC / 系统设置等）完全从主导航隐藏**，仅通过直接 URL 或全局搜索进入；隐藏不构成安全边界，权限仍由路由守卫与 API 授权决定。
+
+以上三条不再讨论；后续如需变更，走变更评审而不是在实现里自行放宽。
