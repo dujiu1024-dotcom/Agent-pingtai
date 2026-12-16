@@ -196,6 +196,9 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.home-r3-task-error {
+  color: #c0392b !important;
+}
 .home-r3-task-meta {
   justify-items: end;
 }

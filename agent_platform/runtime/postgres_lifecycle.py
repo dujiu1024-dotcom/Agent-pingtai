@@ -3,10 +3,33 @@ from __future__ import annotations
 
 import hashlib
 import json
+from datetime import datetime, timedelta, timezone
 from typing import Any, Mapping, Sequence
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
+from zoneinfo import ZoneInfo
 
 from agent_platform.runtime.lifecycle import _ALLOWED, RunSnapshot, RunStateStore, RunStatus
+
+
+def _normalize_schedule(
+    scheduled_at: datetime | None, due_at: datetime | None,
+) -> tuple[datetime | None, datetime | None]:
+    """统一为 UTC；NULL 分别表示不排期与无截止。"""
+    def _utc(value: datetime | None, field: str) -> datetime | None:
+        if value is None:
+            return None
+        if not isinstance(value, datetime):
+            raise ValueError(f"{field} must be a datetime")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise ValueError(f"{field} must include a timezone")
+        return value.astimezone(timezone.utc)
+
+    scheduled_at = _utc(scheduled_at, "scheduled_at")
+    due_at = _utc(due_at, "due_at")
+    if scheduled_at is not None and due_at is not None and due_at <= scheduled_at:
+        raise ValueError("due_at must be later than scheduled_at")
+    return scheduled_at, due_at
+
 
 
 class PostgresRunStateStore(RunStateStore):
@@ -34,7 +57,10 @@ class PostgresRunStateStore(RunStateStore):
   preparation_owner:str, registry_snapshot:Sequence[Mapping[str,Any]], priority:int=100,
   project_id:str|None=None, session_id:str|None=None, workflow_id:str|None=None,
   idempotency_key:str|None=None, request_digest:str|None=None,
-  parent_run_id:str|None=None, budget_lineage_key:str|None=None)->bool:
+  parent_run_id:str|None=None, budget_lineage_key:str|None=None,
+  routing_reason:str|None=None, routing_rule_id:str|None=None,
+  routing_matched_pattern:str|None=None,
+  scheduled_at:datetime|None=None, due_at:datetime|None=None)->bool:
   if not tenant_id.strip() or not actor_id.strip() or not agent_id.strip() or not template_id.strip():
    raise ValueError("tenant, actor, Agent and model template are required")
   if not preparation_owner.strip():
@@ -49,6 +75,12 @@ class PostgresRunStateStore(RunStateStore):
   UUID(parent_run_id) if parent_run_id is not None else None
   if budget_lineage_key is not None and not budget_lineage_key.strip():
    raise ValueError("budget_lineage_key must be non-empty")
+  if routing_reason is not None and routing_reason not in (
+   "explicit","rule","tenant_default","platform_fallback",
+  ):
+   raise ValueError("routing_reason is invalid")
+  routing_rule_value=(routing_rule_id or "").strip() or None
+  scheduled_at,due_at=_normalize_schedule(scheduled_at,due_at)
   try:
    from psycopg.types.json import Jsonb
   except ImportError as exc:
@@ -59,14 +91,16 @@ class PostgresRunStateStore(RunStateStore):
     cur=await c.execute("""INSERT INTO platform_runs
      (tenant_id,run_id,project_id,session_id,task_id,agent_id,agent_version,template_id,template_version,
       workflow_id,status,priority,input,created_by,idempotency_key,request_digest,registry_snapshot,dispatch_ready,
-      preparation_owner,preparation_lease_expires_at)
-     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,false,%s,now()+(60 * interval '1 second'))
+      preparation_owner,preparation_lease_expires_at,routing_reason,routing_rule_id,routing_matched_pattern,
+      scheduled_at,due_at)
+     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,false,%s,now()+(60 * interval '1 second'),%s,%s,%s,%s,%s)
      ON CONFLICT (tenant_id,created_by,idempotency_key)
        WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING run_id""",
      (tenant_id,run_uuid,project_id,session_id,str(run_uuid),agent_id,agent_version,template_id,
       template_version,workflow_id,priority,Jsonb(dict(input)),actor_id,idempotency_key,request_digest,
-      Jsonb([dict(item) for item in registry_snapshot]),preparation_owner))
+      Jsonb([dict(item) for item in registry_snapshot]),preparation_owner,routing_reason,
+      routing_rule_value,routing_matched_pattern,scheduled_at,due_at))
     inserted=await cur.fetchone()
     if inserted is not None:
      return True
@@ -92,7 +126,8 @@ class PostgresRunStateStore(RunStateStore):
   async with c:
    async with c.transaction():
     cur=await c.execute(
-     """SELECT run_id,status,registry_snapshot,registry_snapshot_digest,input
+     """SELECT run_id,status,registry_snapshot,registry_snapshot_digest,input,
+               scheduled_at,due_at
         FROM platform_runs
         WHERE tenant_id=%s AND task_id=%s
         FOR UPDATE""",
@@ -133,10 +168,10 @@ class PostgresRunStateStore(RunStateStore):
         (tenant_id,run_id,project_id,session_id,task_id,agent_id,agent_version,
          template_id,template_version,workflow_id,status,priority,input,created_by,
          idempotency_key,request_digest,registry_snapshot,registry_snapshot_digest,
-         dispatch_ready,retry_of_run_id)
+         dispatch_ready,retry_of_run_id,scheduled_at,due_at)
         SELECT tenant_id,%s,project_id,session_id,%s::uuid,agent_id,agent_version,
          template_id,template_version,workflow_id,'queued',priority,input,created_by,
-         %s,%s,registry_snapshot,%s,true,%s
+         %s,%s,registry_snapshot,%s,true,%s,scheduled_at,due_at
         FROM platform_runs
         WHERE tenant_id=%s AND run_id=%s
         ON CONFLICT (tenant_id,created_by,idempotency_key)
@@ -167,7 +202,8 @@ class PostgresRunStateStore(RunStateStore):
    query="""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,registry_snapshot,started_at,finished_at,created_at,updated_at,
-    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready
+    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
+    scheduled_at,due_at
     FROM platform_runs WHERE tenant_id=%s AND task_id=%s"""
    params:list[Any]=[tenant_id,task_id]
    if actor_id is not None:
@@ -192,24 +228,63 @@ class PostgresRunStateStore(RunStateStore):
    cur=await c.execute("""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
-    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready
+    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
+    scheduled_at,due_at
     FROM platform_runs WHERE tenant_id=%s AND created_by=%s AND idempotency_key=%s""",
     (tenant_id,actor_id,idempotency_key))
    row=await cur.fetchone()
   return dict(row) if row is not None else None
 
- async def list_task_records(self, tenant_id:str, actor_id:str, *, limit:int=100)->list[dict[str,Any]]:
+ async def list_task_records(self, tenant_id:str, actor_id:str, *, limit:int=100,due:str|None=None)->list[dict[str,Any]]:
   if not 1<=limit<=200:raise ValueError("limit must be between 1 and 200")
+  if due not in (None,"today","overdue"):raise ValueError("due must be today or overdue")
+  where="tenant_id=%s AND created_by=%s AND task_id IS NOT NULL"
+  params:list[Any]=[tenant_id,actor_id]
+  order="created_at DESC"
+  if due=="today":
+   start=datetime.now(ZoneInfo("Asia/Shanghai")).replace(hour=0,minute=0,second=0,microsecond=0)
+   where+=" AND due_at>=%s AND due_at<%s"
+   params.extend([start.astimezone(timezone.utc),(start+timedelta(days=1)).astimezone(timezone.utc)])
+   order="due_at ASC"
+  elif due=="overdue":
+   where+=" AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')"
+   order="due_at ASC"
+  params.append(limit)
   c=await self._connect()
   async with c:
-   cur=await c.execute("""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
+   cur=await c.execute(f"""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
-    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready
-    FROM platform_runs WHERE tenant_id=%s AND created_by=%s
-    ORDER BY created_at DESC LIMIT %s""",(tenant_id,actor_id,limit))
+    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
+    scheduled_at,due_at
+    FROM platform_runs WHERE {where}
+    ORDER BY {order} LIMIT %s""",tuple(params))
    rows=await cur.fetchall()
   return [dict(row) for row in rows]
+
+ async def count_unscheduled_tasks(self, tenant_id:str, actor_id:str)->int:
+  c=await self._connect()
+  async with c:
+   cur=await c.execute("""SELECT count(*) AS total FROM platform_runs
+    WHERE tenant_id=%s AND created_by=%s AND task_id IS NOT NULL AND due_at IS NULL""",
+    (tenant_id,actor_id))
+   row=await cur.fetchone()
+  return int(row["total"] if row else 0)
+
+ async def update_task_schedule(
+  self, tenant_id:str, task_id:str, actor_id:str, *,
+  scheduled_at:datetime|None, due_at:datetime|None,
+ )->bool:
+  scheduled_at,due_at=_normalize_schedule(scheduled_at,due_at)
+  c=await self._connect()
+  async with c:
+   cur=await c.execute("""UPDATE platform_runs
+    SET scheduled_at=%s,due_at=%s,updated_at=now()
+    WHERE tenant_id=%s AND task_id=%s AND created_by=%s
+      AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+    RETURNING task_id""",(scheduled_at,due_at,tenant_id,task_id,actor_id))
+   row=await cur.fetchone()
+  return row is not None
 
  async def list_runs_by_task(self, tenant_id:str, task_id:str)->list[dict[str,Any]]:
   c=await self._connect()
@@ -295,7 +370,7 @@ class PostgresRunStateStore(RunStateStore):
  async def transition(self,snapshot:RunSnapshot,*,expected_version:int)->RunSnapshot:
   c=await self._connect()
   async with c:
-   cur=await c.execute("SELECT status,version,session_id,created_by,project_id,agent_id,lease_token FROM platform_runs WHERE tenant_id=%s AND run_id=%s FOR UPDATE",(snapshot.tenant_id,snapshot.run_id))
+   cur=await c.execute("SELECT status,version,session_id,created_by,project_id,agent_id,lease_token,task_id FROM platform_runs WHERE tenant_id=%s AND run_id=%s FOR UPDATE",(snapshot.tenant_id,snapshot.run_id))
    current=await cur.fetchone()
    if current is None or int(current["version"])!=expected_version:raise RuntimeError("Run state version conflict or Run not found")
    if snapshot.lease_token > 0 and int(current.get("lease_token") or 0) != snapshot.lease_token:
@@ -332,6 +407,30 @@ class PostgresRunStateStore(RunStateStore):
      "version":int(row["version"]),
     })),
    )
+   if current.get("task_id") and snapshot.status in (
+    RunStatus.SUCCEEDED, RunStatus.FAILED, RunStatus.TIMED_OUT,
+   ):
+    event_type = (
+     "task.completed" if snapshot.status == RunStatus.SUCCEEDED
+     else "task.failed"
+    )
+    task_event_id = uuid5(
+     NAMESPACE_URL,
+     f"task-event:{snapshot.tenant_id}:{current['task_id']}:{snapshot.run_id}:{event_type}",
+    )
+    await c.execute(
+     """INSERT INTO platform_task_events
+        (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
+        VALUES (%s,%s,%s,%s,%s,%s,%s)
+        ON CONFLICT (tenant_id,event_id) DO NOTHING""",
+     (snapshot.tenant_id,task_event_id,current["task_id"],snapshot.run_id,event_type,
+      current.get("created_by"),
+      Jsonb({
+       "status":snapshot.status.value,
+       "agent_id":current.get("agent_id"),
+       "last_error":snapshot.last_error,
+      })),
+    )
    # Queue memory extraction in the same transaction as the terminal state
    # transition. The event contains identifiers only; the consumer must reload
    # the owned session turn and enforce the memory feature/policy before use.
@@ -395,11 +494,12 @@ class PostgresRunStateStore(RunStateStore):
     SELECT tenant_id,run_id FROM platform_runs
     WHERE task_id IS NOT NULL AND dispatch_ready=true
       AND (%s::text IS NULL OR tenant_id=%s)
+      AND (scheduled_at IS NULL OR scheduled_at<=now())
       AND (status='cancelling' OR COALESCE(worker_attempts,0) < COALESCE(max_worker_attempts,5))
       AND ((status IN ('queued','interrupted','cancelling')
             AND (worker_id IS NULL OR lease_expires_at IS NULL OR lease_expires_at<=now()))
         OR (status='running' AND (lease_expires_at IS NULL OR lease_expires_at<=now())))
-    ORDER BY priority DESC,created_at ASC FOR UPDATE SKIP LOCKED LIMIT %s
+    ORDER BY priority DESC,COALESCE(scheduled_at,created_at) ASC FOR UPDATE SKIP LOCKED LIMIT %s
     ),
     claimed AS (
     UPDATE platform_runs r SET worker_id=%s,

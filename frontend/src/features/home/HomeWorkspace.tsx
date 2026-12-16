@@ -284,6 +284,11 @@ function TaskListPanel() {
                   <small>
                     {task.task_id} · {resolveAgentId(task) ?? '未分配 Agent'}
                   </small>
+                  {task.last_error && (
+                    <small className="home-r3-task-error">
+                      失败：{task.last_error}
+                    </small>
+                  )}
                 </span>
                 <span className="home-r3-task-meta">
                   <b
@@ -297,6 +302,9 @@ function TaskListPanel() {
                       : task.started_at
                         ? '执行中'
                         : '耗时未提供'}
+                    {typeof task.cost_usd === 'number'
+                      ? ` · $${task.cost_usd.toFixed(4)}`
+                      : ''}
                   </small>
                 </span>
               </Link>

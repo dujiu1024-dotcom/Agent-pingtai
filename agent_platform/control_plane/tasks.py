@@ -133,6 +133,21 @@ class PostgresTaskCenterService:
             row = await cursor.fetchone()
         return self._serialize(row) if row else None
 
+    async def get_task_by_idempotency(
+        self, *, tenant_id: str, actor_id: str, idempotency_key: str,
+    ) -> Mapping[str, Any] | None:
+        if tenant_id != self.tenant_id:
+            return None
+        db = await self._connect()
+        async with db:
+            cursor = await db.execute(
+                """SELECT * FROM platform_tasks
+                   WHERE tenant_id=%s AND actor_id=%s AND idempotency_key=%s""",
+                (self.tenant_id, actor_id, idempotency_key),
+            )
+            row = await cursor.fetchone()
+        return self._serialize(row) if row else None
+
     async def cancel_task(
         self, *, tenant_id: str, task_id: str, actor_id: str,
     ) -> Mapping[str, Any] | None:
