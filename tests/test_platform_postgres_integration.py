@@ -1722,7 +1722,8 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
 
         async with await self.connect() as conn:
             cur = await conn.execute(
-                """SELECT event_id, task_id, event_type, payload, occurred_at,
+                """SELECT event.event_id, event.task_id, event.event_type,
+                          event.payload, event.occurred_at,
                           run.agent_id, run.last_error, run.started_at, run.finished_at, run.usage
                    FROM platform_task_events AS event
                    JOIN platform_runs AS run
