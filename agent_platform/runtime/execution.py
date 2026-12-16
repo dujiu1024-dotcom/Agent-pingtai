@@ -7,12 +7,24 @@ from uuid import uuid4
 
 from agent_platform.observability.trace_spans import trace_span
 from agent_platform.runtime.lifecycle import (
+    _CURRENT_WORKER_LEASE_TOKEN,
     RunLifecycleManager,
     RunSnapshot,
     RunStatus,
     WorkerLeaseLost,
-    _CURRENT_WORKER_LEASE_TOKEN,
+    set_worker_lease_token,
 )
+
+
+def _lease_token() -> int:
+    """Fencing token of the worker lease held by the current task, 0 when none."""
+    return _CURRENT_WORKER_LEASE_TOKEN.get() or 0
+
+
+def _lease_kwargs() -> dict[str, int]:
+    """Lease fencing token for heartbeat/release calls that require one."""
+    token = _lease_token()
+    return {"lease_token": token} if token > 0 else {}
 
 
 class LangGraphRunExecutor:
@@ -211,7 +223,7 @@ class LangGraphRunExecutor:
    async def beat()->None:
     while True:
      await asyncio.sleep(max(1,self.lease_seconds/3))
-     if not await heartbeat(tenant_id,run_id,self.worker_id,lease_seconds=self.lease_seconds):
+     if not await heartbeat(tenant_id,run_id,self.worker_id,lease_seconds=self.lease_seconds,**_lease_kwargs()):
       current=await store.get(tenant_id,run_id)
       if current is not None and current.status in {RunStatus.SUCCEEDED,RunStatus.FAILED,RunStatus.CANCELLED,RunStatus.TIMED_OUT}:
        return
@@ -237,7 +249,7 @@ class LangGraphRunExecutor:
    if beat_task is not None:
     beat_task.cancel();await asyncio.gather(beat_task,return_exceptions=True)
    if not already_claimed and acquired and release is not None:
-    await release(tenant_id,run_id,self.worker_id)
+    await release(tenant_id,run_id,self.worker_id,**_lease_kwargs())
  async def _finish(self,tenant_id:str,run_id:str,status:RunStatus,*,checkpoint_ref:str|None=None,error:str|None=None)->RunSnapshot|None:
   old=await self.lifecycle.store.get(tenant_id,run_id)
   if old is None or old.status!=RunStatus.RUNNING:return old
@@ -264,6 +276,11 @@ class LangGraphRunExecutor:
    acquired=await acquire(tenant_id,run_id,self.worker_id,lease_seconds=self.lease_seconds)
    if not acquired:
     raise WorkerLeaseLost("could not acquire Run worker lease")
+   # Publish the fencing token this worker just took so lifecycle.start,
+   # heartbeat and release_lease carry it instead of silently fencing themselves out.
+   claimed=await store.get(tenant_id,run_id)
+   if claimed is not None and claimed.lease_token>0:
+    set_worker_lease_token(claimed.lease_token)
   runtime_prepared=False
   try:
    await self.lifecycle.start(tenant_id,run_id)
@@ -326,16 +343,17 @@ class LangGraphRunExecutor:
      await self.registry_runtime_provider.release(tenant_id,run_id)
    finally:
     if acquired and release is not None:
-     await release(
-      tenant_id,run_id,self.worker_id,
-      lease_token=_CURRENT_WORKER_LEASE_TOKEN.get() or 0,
-     )
+     await release(tenant_id,run_id,self.worker_id,**_lease_kwargs())
  async def resume_claimed(self,*,snapshot:RunSnapshot,input:Any,session_context:Any|None=None)->Any:
   """Resume one Run already claimed by this worker's durable queue poll."""
   tenant_id=snapshot.tenant_id;run_id=snapshot.run_id
+  # The queue poll already owns the lease; carry its fencing token for the
+  # ownership check, heartbeats and the final release.
+  if snapshot.lease_token>0:
+   set_worker_lease_token(snapshot.lease_token)
   owns_lease=getattr(self.lifecycle.store,"owns_lease",None)
   if owns_lease is not None and not await owns_lease(
-   tenant_id,run_id,self.worker_id,
+   tenant_id,run_id,self.worker_id,**_lease_kwargs()
   ):
    raise WorkerLeaseLost("Run worker lease was lost before resume")
   current=await self.lifecycle.store.get(tenant_id,run_id)
@@ -441,7 +459,7 @@ class LangGraphRunExecutor:
    finally:
     release=getattr(self.lifecycle.store,"release_lease",None)
     if release is not None:
-     await release(tenant_id,run_id,self.worker_id)
+     await release(tenant_id,run_id,self.worker_id,**_lease_kwargs())
 
  async def pause(self, *, tenant_id: str, run_id: str, reason: str = "human intervention requested") -> RunSnapshot:
   checkpoint_ref=await self._checkpoint_ref(tenant_id,run_id)

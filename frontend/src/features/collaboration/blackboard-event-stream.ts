@@ -12,7 +12,10 @@ type SubscribeOptions = {
   onStatus: (status: BlackboardStreamStatus) => void
   onUpdate: (event: StreamMessage) => void
   createSource?: (url: string) => StreamSource
-  schedule?: (callback: () => void, delay: number) => ReturnType<typeof setTimeout>
+  schedule?: (
+    callback: () => void,
+    delay: number,
+  ) => ReturnType<typeof setTimeout>
   cancel?: (timer: ReturnType<typeof setTimeout>) => void
 }
 
@@ -26,9 +29,9 @@ export function subscribeBlackboardEvents({
   url,
   onStatus,
   onUpdate,
-  createSource = target => new EventSource(target),
+  createSource = (target) => new EventSource(target),
   schedule = (callback, delay) => setTimeout(callback, delay),
-  cancel = timer => clearTimeout(timer),
+  cancel = (timer) => clearTimeout(timer),
 }: SubscribeOptions): () => void {
   let disposed = false
   let retryTimer: ReturnType<typeof setTimeout> | undefined
@@ -56,7 +59,7 @@ export function subscribeBlackboardEvents({
       source = undefined
       retry()
     }
-    current.addEventListener('blackboard_update', event => {
+    current.addEventListener('blackboard_update', (event) => {
       if (!disposed && source === current) onUpdate(event as StreamMessage)
     })
   }
@@ -64,7 +67,8 @@ export function subscribeBlackboardEvents({
   const retry = () => {
     if (disposed || retryTimer !== undefined) return
     onStatus('reconnecting')
-    const delay = RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)]
+    const delay =
+      RETRY_DELAYS_MS[Math.min(attempts, RETRY_DELAYS_MS.length - 1)]
     attempts += 1
     retryTimer = schedule(() => {
       retryTimer = undefined

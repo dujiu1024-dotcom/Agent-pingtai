@@ -75,7 +75,7 @@ class PlatformApiCompositionTests(unittest.TestCase):
         app = create_platform_app(
             auth_enabled=False,
             identity=None,
-            identity_repository=FakeIdentityRepository(),
+            identity_repository=None,
             knowledge=self.knowledge,
             memory=self.memory,
             redis=FakeRedis(),
@@ -504,7 +504,7 @@ class PlatformApiCompositionTests(unittest.TestCase):
             skill_dependency_reviewer_resolver=lambda principal: object(),
             resource_audit_writer=object(),
         )
-        routes = {route.path for route in app.routes}
+        routes = set(app.openapi()["paths"])
         self.assertIn("/api/platform/v1/tools/{item_id}/test-connection", routes)
         self.assertIn("/api/platform/v1/skills/{item_id}/evaluate", routes)
         self.assertFalse(app.state.auth_enabled)

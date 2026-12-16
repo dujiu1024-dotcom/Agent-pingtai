@@ -13,8 +13,10 @@ from agent_platform.identity.models import Principal
 class FakeService:
     async def run(self, **kwargs):
         from types import SimpleNamespace
+
         from agent_platform.observability.evaluation_variants import (
-            VariantAggregate, VariantCaseScore,
+            VariantAggregate,
+            VariantCaseScore,
         )
         self.kwargs = kwargs
         return SimpleNamespace(

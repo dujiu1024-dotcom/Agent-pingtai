@@ -1,9 +1,6 @@
 #!/usr/bin/env python3
 """飞书监听：白名单、重启后去重、去重降级、意图降级。"""
 
-import pytest
-
-pytestmark = pytest.mark.skip(reason="listener module refactored out")
 import os
 import subprocess
 import sys
@@ -11,6 +8,10 @@ import tempfile
 import types
 import unittest
 from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skip(reason="listener module refactored out")
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))

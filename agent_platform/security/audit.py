@@ -26,6 +26,27 @@ class PostgresAuditWriter:
     def __init__(self, connection_factory: Any) -> None:
         self._connect = connection_factory
 
+    @classmethod
+    def _validate_input(
+        cls, *, tenant_id: str, actor_id: str | None, action: str,
+        subject_id: str, outcome: str, detail: Mapping[str, Any] | None,
+    ) -> None:
+        if (
+            not isinstance(tenant_id, str) or not tenant_id.strip()
+            or not isinstance(subject_id, str) or not subject_id.strip()
+        ):
+            raise ValueError("tenant_id and subject_id are required strings")
+        if actor_id is not None and (
+            not isinstance(actor_id, str) or not actor_id.strip()
+        ):
+            raise ValueError("actor_id must be a non-empty string when supplied")
+        if not isinstance(action, str) or not cls._ACTION.fullmatch(action):
+            raise ValueError("invalid audit action")
+        if not isinstance(outcome, str) or outcome not in cls._OUTCOMES:
+            raise ValueError("invalid audit outcome")
+        if detail is not None and not isinstance(detail, Mapping):
+            raise ValueError("audit detail must be a mapping")
+
     async def record_on_connection(
         self, connection: Any, *, tenant_id: str, actor_id: str | None,
         action: str, subject_id: str, outcome: str = "succeeded",
@@ -36,21 +57,10 @@ class PostgresAuditWriter:
         Business repositories use this method to commit their state change and
         required audit event atomically. The caller owns transaction boundaries.
         """
-        if (
-            not isinstance(tenant_id, str) or not tenant_id.strip()
-            or not isinstance(subject_id, str) or not subject_id.strip()
-        ):
-            raise ValueError("tenant_id and subject_id are required strings")
-        if actor_id is not None and (
-            not isinstance(actor_id, str) or not actor_id.strip()
-        ):
-            raise ValueError("actor_id must be a non-empty string when supplied")
-        if not isinstance(action, str) or not self._ACTION.fullmatch(action):
-            raise ValueError("invalid audit action")
-        if not isinstance(outcome, str) or outcome not in self._OUTCOMES:
-            raise ValueError("invalid audit outcome")
-        if detail is not None and not isinstance(detail, Mapping):
-            raise ValueError("audit detail must be a mapping")
+        self._validate_input(
+            tenant_id=tenant_id, actor_id=actor_id, action=action,
+            subject_id=subject_id, outcome=outcome, detail=detail,
+        )
         safe_detail = redact_payload(dict(detail or {}))
         payload = json.dumps(safe_detail, ensure_ascii=False, sort_keys=True,
                              separators=(",", ":"), allow_nan=False)
@@ -66,6 +76,12 @@ class PostgresAuditWriter:
         subject_id: str, outcome: str = "succeeded",
         detail: Mapping[str, Any] | None = None,
     ) -> None:
+        # Validate trusted input before opening a connection so malformed
+        # audit calls fail without consuming a pooled connection.
+        self._validate_input(
+            tenant_id=tenant_id, actor_id=actor_id, action=action,
+            subject_id=subject_id, outcome=outcome, detail=detail,
+        )
         connection = await self._connect()
         async with connection:
             await self.record_on_connection(

@@ -1,7 +1,10 @@
 /* 视觉细节统一：表单控件、按钮、标题、表格、分页 */
 
 /* ---- 表单控件 ---- */
-.page-content input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+.page-content
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not(
+    [type='color']
+  ):not([type='file']),
 .page-content select,
 .page-content textarea {
   min-height: 34px;
@@ -12,7 +15,9 @@
   color: #1c2540;
   font-size: 13px;
   line-height: 1.4;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  transition:
+    border-color 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .page-content select {
   padding-right: 28px;
@@ -160,8 +165,16 @@ html.scaled-ui .app-shell:not(:has(.spatial-home)) .sidebar {
 html.scaled-ui .main-content:not(:has(.spatial-home)):before {
   height: 100%;
   background:
-    radial-gradient(1000px 560px at 84% 2%, rgba(122, 166, 255, 0.2), transparent 62%),
-    radial-gradient(760px 480px at 8% 96%, rgba(150, 190, 255, 0.14), transparent 64%),
+    radial-gradient(
+      1000px 560px at 84% 2%,
+      rgba(122, 166, 255, 0.2),
+      transparent 62%
+    ),
+    radial-gradient(
+      760px 480px at 8% 96%,
+      rgba(150, 190, 255, 0.14),
+      transparent 64%
+    ),
     linear-gradient(165deg, #f7faff 0%, #eef4fd 46%, #f8fbff 100%);
   -webkit-mask-image: none;
   mask-image: none;
@@ -185,7 +198,9 @@ html.scaled-ui .main-content:not(:has(.spatial-home)):before {
   color: #5b6785;
   font-size: 13px;
   text-decoration: none;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
 }
 .models-tabs .text-link:hover {
   color: #2359d8;
@@ -224,7 +239,6 @@ html.scaled-ui .main-content:not(:has(.spatial-home)):before {
   margin-top: 12px;
 }
 
-
 /* ---- 一级菜单下的 Tab 切换 ---- */
 .section-tabs {
   display: flex;
@@ -251,7 +265,9 @@ html.scaled-ui .main-content:not(:has(.spatial-home)):before {
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
-  transition: color 0.16s ease, background 0.16s ease;
+  transition:
+    color 0.16s ease,
+    background 0.16s ease;
 }
 .section-tab:hover {
   color: #2359d8;

@@ -7,6 +7,8 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
+from tests.pg_migrations import reset_and_apply_migrations
+
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 if DSN:
     from psycopg import AsyncConnection
@@ -72,8 +74,7 @@ class PostgresPlatformIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.tenant_id = f"it-{uuid4().hex}"
         migration_dir = Path("agent_platform/storage/postgres")
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute(
                 "INSERT INTO platform_tenants (tenant_id, display_name) VALUES (%s, %s)",
@@ -660,8 +661,17 @@ class PostgresPlatformIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retried["status"], "queued")
         self.assertEqual(retried["priority"], 800)
         self.assertEqual(str(retried["retry_of_run_id"]), original_run_id)
+        # The task list view only exposes the snapshot digest; the pinned
+        # entries themselves stay in platform_runs and must be copied verbatim.
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT registry_snapshot FROM platform_runs
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (self.tenant_id, retried_run_id),
+            )
+            retried_snapshot = (await cur.fetchone())["registry_snapshot"]
         self.assertEqual(
-            retried["registry_snapshot"],
+            retried_snapshot,
             [{"kind": "agent", "item_id": "retry-agent", "version": 2}],
         )
 
@@ -686,8 +696,7 @@ class PostgresIdentityIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.email = f"identity-{uuid4().hex}@example.com"
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
             migration_dir = Path("agent_platform/storage/postgres")
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute(
                 "INSERT INTO platform_tenants (tenant_id, display_name) VALUES (%s, %s)",
@@ -1312,8 +1321,7 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.owner_email = f"owner-{uuid4().hex}@example.com"
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
             migration_dir = Path("agent_platform/storage/postgres")
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
         self.connection = await AsyncConnection.connect(DSN, row_factory=dict_row)
         async def connect():
             return await AsyncConnection.connect(DSN, row_factory=dict_row)
@@ -1702,8 +1710,10 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         ), [])
         lifecycle = RunLifecycleManager(store)
         await lifecycle.start(self.tenant_id, run_id)
+        worker_a_token = first_claim[0].lease_token
         self.assertTrue(await store.heartbeat(
-            self.tenant_id, run_id, "worker-a", lease_seconds=30,
+            self.tenant_id, run_id, "worker-a",
+            lease_token=worker_a_token, lease_seconds=30,
         ))
 
         async with await self.connect() as conn:
@@ -1720,14 +1730,18 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row.run_id for row in replacement_claim], [run_id])
         self.assertEqual(replacement_claim[0].status, RunStatus.RUNNING)
         self.assertFalse(await store.heartbeat(
-            self.tenant_id, run_id, "worker-a", lease_seconds=30,
+            self.tenant_id, run_id, "worker-a",
+            lease_token=worker_a_token, lease_seconds=30,
         ))
+        worker_b_token = replacement_claim[0].lease_token
         self.assertTrue(await store.heartbeat(
-            self.tenant_id, run_id, "worker-b", lease_seconds=30,
+            self.tenant_id, run_id, "worker-b",
+            lease_token=worker_b_token, lease_seconds=30,
         ))
 
         self.assertEqual(await store.record_workbench_failure(
             self.tenant_id, run_id, "worker-b", error="transient worker failure",
+            lease_token=worker_b_token,
         ), "interrupted")
         retry_claim = await store.claim_workbench_tasks(
             "worker-c", limit=1, lease_seconds=30,
@@ -1736,6 +1750,7 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(retry_claim[0].status, RunStatus.INTERRUPTED)
         self.assertEqual(await store.record_workbench_failure(
             self.tenant_id, run_id, "worker-c", error="retry budget exhausted",
+            lease_token=retry_claim[0].lease_token,
         ), "failed")
 
         async with await self.connect() as conn:

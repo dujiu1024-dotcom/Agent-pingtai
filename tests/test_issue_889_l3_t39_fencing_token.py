@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import unittest
-from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
@@ -88,7 +87,8 @@ class PostgresRunLeaseFencingTokenTests(unittest.IsolatedAsyncioTestCase):
             "tenant-a", "run-a", "worker-a", lease_token=12,
         ))
         self.assertIn("lease_token=%s", connection.query)
-        self.assertEqual(connection.params[-2:], (12, 12))
+        self.assertEqual(connection.params[-2], "worker-a")
+        self.assertEqual(connection.params[-1:], (12,))
 
     async def test_owns_lease_checks_supplied_token(self):
         connection = _Connection(_Cursor(row={"exists": 1}))

@@ -3,8 +3,11 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.memory.service import (
-    InMemoryMemoryRepository, MemoryCandidate, MemoryPrincipal,
-    MemoryScope, MemoryService,
+    InMemoryMemoryRepository,
+    MemoryCandidate,
+    MemoryPrincipal,
+    MemoryScope,
+    MemoryService,
 )
 
 

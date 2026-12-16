@@ -37,6 +37,8 @@ describe('collaboration API adapters', () => {
 
   it('loads node and lifecycle events for the selected Run', async () => {
     await fetchCollaborationRunEvents('run-123')
-    expect(get).toHaveBeenCalledWith('/platform/v1/runs/run-123/events?limit=200')
+    expect(get).toHaveBeenCalledWith(
+      '/platform/v1/runs/run-123/events?limit=200',
+    )
   })
 })

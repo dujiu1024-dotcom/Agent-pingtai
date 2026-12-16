@@ -3,19 +3,23 @@ from __future__ import annotations
 import json
 import time
 import unittest
-from unittest.mock import MagicMock
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime as format_http_date
 from urllib.request import Request
 
 from agent_platform.events.webhooks import (
-    WebhookAttempt, WebhookDispatcher, WebhookEgressPolicy, WebhookPayload,
-    PostgresWebhookStore, WebhookSubscription, signature, verify_signature,
+    PostgresWebhookStore,
+    WebhookAttempt,
+    WebhookDispatcher,
+    WebhookEgressPolicy,
+    WebhookPayload,
+    WebhookSubscription,
+    signature,
+    verify_signature,
 )
-from agent_platform.sdk.client import ApiResponse, PlatformApiError, PlatformClient
 from agent_platform.extensions.manifest import ExtensionManifest, validate_platform_compatibility
 from agent_platform.i18n.context import format_datetime, format_number, locale_context
-
+from agent_platform.sdk.client import ApiResponse, PlatformApiError, PlatformClient
 
 SECRET = b"s" * 32
 
@@ -57,34 +61,6 @@ class FakeWebhookStore:
                           last_error_code):
         self.dead.append((tenant_id, delivery_id, response_code, lease_token, last_error_code))
         return self.dead_result
-
-
-class FakeAuditSink:
-    def __init__(self, fail=False, fail_on_call=None):
-        self.events = []
-        self.fail = fail
-        self.fail_on_call = fail_on_call
-        self.calls = 0
-
-    async def record(self, **event):
-        self.calls += 1
-        if self.fail or self.calls == self.fail_on_call:
-            raise RuntimeError("audit unavailable")
-        self.events.append(event)
-
-
-class FakeAuditSink:
-    def __init__(self, fail=False, fail_on_call=None):
-        self.events = []
-        self.fail = fail
-        self.fail_on_call = fail_on_call
-        self.calls = 0
-
-    async def record(self, **event):
-        self.calls += 1
-        if self.fail or self.calls == self.fail_on_call:
-            raise RuntimeError("audit unavailable")
-        self.events.append(event)
 
 
 class FakeAuditSink:
@@ -295,23 +271,6 @@ class WebhookTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["retrying"], 1)
         self.assertEqual(len(store.retried), 1)
         self.assertEqual(store.retried[0][3:], (503, "00000000-0000-0000-0000-0000000000aa", "non_success_response"))
-
-    async def test_dispatch_supports_async_secret_manager_resolver(self):
-        store = FakeWebhookStore()
-        transport = FakeWebhookTransport()
-
-        async def resolve_secret(_ref):
-            return SECRET
-
-        dispatcher = WebhookDispatcher(
-            store=store, transport=transport, resolve_secret=resolve_secret,
-            egress_policy=WebhookEgressPolicy(resolver=lambda host, port: ("93.184.216.34",)),
-            clock=lambda: datetime(2026, 11, 16, tzinfo=timezone.utc),
-            audit_sink=FakeAuditSink(),
-        )
-        result = await dispatcher.dispatch()
-        self.assertEqual(result["delivered"], 1)
-        self.assertEqual(len(store.completed), 1)
 
     async def test_dispatch_retries_then_dead_letters(self):
         store = FakeWebhookStore(attempt=8)

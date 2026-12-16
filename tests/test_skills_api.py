@@ -9,6 +9,7 @@ class SkillApiTests(unittest.TestCase):
         try:
             from fastapi import FastAPI
             from fastapi.testclient import TestClient
+
             from agent_platform.api.skills import create_skill_router
         except ImportError:
             self.skipTest("FastAPI is installed in the platform API test environment")

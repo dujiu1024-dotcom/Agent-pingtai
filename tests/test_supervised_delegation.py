@@ -5,7 +5,9 @@ import unittest
 
 from agent_platform.contracts import ModelTemplateRef, RunContext
 from agent_platform.runtime.delegation import (
-    DelegationPolicy, DelegationSpec, SupervisedDelegationService,
+    DelegationPolicy,
+    DelegationSpec,
+    SupervisedDelegationService,
 )
 from agent_platform.runtime.protocols import HarnessResult
 from agent_platform.workflows.expert_registry import ExpertProfile, InMemoryExpertRegistry

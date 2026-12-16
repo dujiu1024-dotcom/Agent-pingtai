@@ -21,7 +21,7 @@ async function verifyArtifact(root) {
   }
 
   const html = await readFile(indexPath, 'utf8')
-  if (!/<html[\\s>]/i.test(html) || !/<div[^>]+id=["']root["']/i.test(html)) {
+  if (!/<html[\s>]/i.test(html) || !/<div[^>]+id=["']root["']/i.test(html)) {
     fail(`invalid Vite application entry: ${indexPath}`)
   }
 
@@ -57,4 +57,6 @@ if (outputRoots[0] === outputRoots[1]) {
 if (process.exitCode) {
   process.exit(process.exitCode)
 }
-console.log('[parallel-artifact-check] both production and parallel artifacts are self-contained')
+console.log(
+  '[parallel-artifact-check] both production and parallel artifacts are self-contained',
+)

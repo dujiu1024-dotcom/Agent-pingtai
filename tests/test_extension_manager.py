@@ -3,7 +3,8 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.extensions.manager import (
-    ExtensionLifecycleManager, InMemoryExtensionStateStore,
+    ExtensionLifecycleManager,
+    InMemoryExtensionStateStore,
 )
 from agent_platform.extensions.manifest import ExtensionManifest
 

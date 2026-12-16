@@ -16,25 +16,47 @@ class PostgresApprovalVerifier:
 
     async def consume(
         self, *, tenant_id: str, approval_id: str, action_digest: str,
-        policy_version: str = "1",
+        policy_version: str = "1", run_id: str | None = None,
     ) -> bool:
         connection = await self._connection_factory()
+        # The legacy four-parameter form is kept for callers that predate Run
+        # binding; the Gateway always supplies run_id so an approval can never
+        # be replayed against a different Run.
+        if run_id is None:
+            query = """
+                UPDATE platform_approvals
+                SET status = 'consumed', consumed_at = now()
+                WHERE tenant_id = %s
+                  AND approval_id = %s
+                  AND action_hash = %s
+                  AND policy_version = %s
+                  AND status = 'approved'
+                  AND expires_at > now()
+                RETURNING approval_id
+            """
+            params: tuple[Any, ...] = (
+                tenant_id, UUID(approval_id), action_digest, policy_version,
+            )
+        else:
+            query = """
+                UPDATE platform_approvals
+                SET status = 'consumed', consumed_at = now()
+                WHERE tenant_id = %s
+                  AND approval_id = %s
+                  AND action_hash = %s
+                  AND policy_version = %s
+                  AND run_id = %s
+                  AND status = 'approved'
+                  AND expires_at > now()
+                RETURNING approval_id
+            """
+            params = (
+                tenant_id, UUID(approval_id), action_digest, policy_version,
+                UUID(run_id),
+            )
         async with connection:
             async with connection.transaction():
-                cursor = await connection.execute(
-                    """
-                    UPDATE platform_approvals
-                    SET status = 'consumed', consumed_at = now()
-                    WHERE tenant_id = %s
-                      AND approval_id = %s
-                      AND action_hash = %s
-                      AND policy_version = %s
-                      AND status = 'approved'
-                      AND expires_at > now()
-                    RETURNING approval_id
-                    """,
-                    (tenant_id, UUID(approval_id), action_digest, policy_version),
-                )
+                cursor = await connection.execute(query, params)
                 return await cursor.fetchone() is not None
 
 

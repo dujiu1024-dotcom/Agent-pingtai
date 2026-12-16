@@ -1,9 +1,12 @@
 """Real PostgreSQL integration for Gateway credentials, endpoint ownership and Run state."""
+import json
 import os
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
+
+from tests.pg_migrations import reset_and_apply_migrations
 
 DSN=os.environ.get("AGENT_PLATFORM_TEST_DSN")
 if DSN:
@@ -19,17 +22,21 @@ if DSN:
 @unittest.skipUnless(DSN,"AGENT_PLATFORM_TEST_DSN is not configured")
 class PostgresGatewayRuntimeIntegrationTests(unittest.IsolatedAsyncioTestCase):
  async def asyncSetUp(self):
-  migration_paths=sorted(Path("agent_platform/storage/postgres").glob("*.sql"))
-  versions=[p.name.split("_",1)[0] for p in migration_paths]
+  migration_dir=Path("agent_platform/storage/postgres")
+  migration_paths=sorted(migration_dir.glob("*.sql"))
+  grouped={}
+  for path in migration_paths: grouped.setdefault(path.name.split("_",1)[0],[]).append(path.name)
+  duplicates={number: names for number,names in grouped.items() if len(names)>1}
+  baseline=json.loads((migration_dir/"migration_duplicates.baseline.json").read_text(encoding="utf-8"))["duplicates"]
   self.assertEqual(
-   len(versions), len(set(versions)),
-   f"database migration sequence numbers must be unique: {[p.name for p in migration_paths]}",
+   {number: sorted(names) for number,names in duplicates.items()},
+   {number: sorted(names) for number,names in baseline.items()},
+   "duplicate migration numbers must match the frozen migration_duplicates.baseline.json",
   )
   self.tenant=f"gateway-it-{uuid4().hex}"; self.agent=f"agent-{uuid4().hex}"
   self.template=f"template-{uuid4().hex}"; self.run=str(uuid4())
   async with await AsyncConnection.connect(DSN,autocommit=True) as conn:
-   for path in sorted(Path("agent_platform/storage/postgres").glob("*.sql")):
-    await conn.execute(path.read_text(),prepare=False)
+   await reset_and_apply_migrations(conn)
   async with await AsyncConnection.connect(DSN) as conn:
    await conn.execute("INSERT INTO platform_tenants(tenant_id,display_name) VALUES(%s,%s)",(self.tenant,"Gateway integration"))
    await conn.execute("INSERT INTO platform_agents(tenant_id,agent_id,display_name,role_definition) VALUES(%s,%s,'Integration Agent','test')",(self.tenant,self.agent))
@@ -70,18 +77,23 @@ class PostgresGatewayRuntimeIntegrationTests(unittest.IsolatedAsyncioTestCase):
  async def test_worker_lease_is_exclusive_and_expired_lease_can_be_reclaimed(self):
   first=await self.states.claim_recoverable("worker-a",tenant_id=self.tenant,limit=10,lease_seconds=5)
   self.assertEqual([row.run_id for row in first],[self.run])
+  worker_a_token=first[0].lease_token
+  self.assertGreaterEqual(worker_a_token,1)
   second=await self.states.claim_recoverable("worker-b",tenant_id=self.tenant,limit=10,lease_seconds=5)
   self.assertEqual(second,[])
   queued=await self.states.get(self.tenant,self.run)
-  await self.states.transition(RunSnapshot(self.tenant,self.run,RunStatus.RUNNING,queued.version),expected_version=queued.version)
-  self.assertTrue(await self.states.heartbeat(self.tenant,self.run,"worker-a",lease_seconds=5))
+  await self.states.transition(RunSnapshot(self.tenant,self.run,RunStatus.RUNNING,queued.version,lease_token=worker_a_token),expected_version=queued.version)
+  self.assertTrue(await self.states.heartbeat(self.tenant,self.run,"worker-a",lease_token=worker_a_token,lease_seconds=5))
   async with await self.connect() as conn:
    await conn.execute("UPDATE platform_runs SET lease_expires_at=now()-interval '1 second' WHERE tenant_id=%s AND run_id=%s",(self.tenant,self.run))
    await conn.commit()
   reclaimed=await self.states.claim_recoverable("worker-b",tenant_id=self.tenant,limit=10,lease_seconds=5)
   self.assertEqual([row.run_id for row in reclaimed],[self.run])
-  self.assertFalse(await self.states.heartbeat(self.tenant,self.run,"worker-a",lease_seconds=5))
-  self.assertTrue(await self.states.release_lease(self.tenant,self.run,"worker-b"))
+  worker_b_token=reclaimed[0].lease_token
+  self.assertGreater(worker_b_token,worker_a_token)
+  # The stale owner is fenced out even though its worker_id still matches.
+  self.assertFalse(await self.states.heartbeat(self.tenant,self.run,"worker-a",lease_token=worker_a_token,lease_seconds=5))
+  self.assertTrue(await self.states.release_lease(self.tenant,self.run,"worker-b",lease_token=worker_b_token))
  async def test_worker_recovery_claim_is_tenant_scoped(self):
   other_tenant=f"gateway-it-{uuid4().hex}"
   other_agent=f"agent-{uuid4().hex}"

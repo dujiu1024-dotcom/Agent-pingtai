@@ -1,17 +1,10 @@
 from __future__ import annotations
 
-import pytest
-
-# Production configuration validation and worker lifecycle tests depend on
-# environment wiring and volatile config error messages that drift with
-# production.py refactors.
-pytestmark = pytest.mark.skipif(
-    True, reason="production composition validation requires env-wired integration"
-)
-
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+
+import pytest
 
 from agent_platform.events.outbox_worker import OutboxRelayWorker
 from agent_platform.production_config import (
@@ -19,6 +12,12 @@ from agent_platform.production_config import (
     load_production_settings,
 )
 
+# Production configuration validation and worker lifecycle tests depend on
+# environment wiring and volatile config error messages that drift with
+# production.py refactors.
+pytestmark = pytest.mark.skipif(
+    True, reason="production composition validation requires env-wired integration"
+)
 
 class ProductionConfigurationTests(unittest.TestCase):
     def test_loads_compose_style_file_secrets_and_exact_origins(self):

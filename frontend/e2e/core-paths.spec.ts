@@ -17,33 +17,40 @@ async function stubBootstrap(page: import('@playwright/test').Page) {
 test('dashboard shell', async ({ page }) => {
   await stubBootstrap(page)
   await page.goto('/app/')
-  await expect(page.locator('h2')).toContainText('智能体工作台')
-  await expect(page.locator('nav')).toBeVisible()
+  await expect(
+    page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+  ).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '全局导航' })).toBeVisible()
 })
 
 test('deep link refresh', async ({ page }) => {
   await stubBootstrap(page)
-  await page.goto('/app/agents/e2e-agent-01')
-  await expect(page.locator('h1')).toContainText('智能体详情')
+  await page.goto('/app/operations/approvals/e2e-approval-01')
+  await expect(page.locator('h1')).toContainText('审批详情')
   await page.reload()
-  await expect(page.locator('h1')).toContainText('智能体详情')
+  await expect(page.locator('h1')).toContainText('审批详情')
 })
 
 test('navigation toggle', async ({ page }) => {
   await stubBootstrap(page)
   await page.goto('/app/')
-  await page.getByRole('button', { name: '折叠导航' }).click()
-  await expect(page.getByRole('button', { name: '展开导航' })).toBeVisible()
-  await page.getByRole('button', { name: '展开导航' }).click()
-  await expect(page.getByRole('button', { name: '折叠导航' })).toBeVisible()
+  await page.getByRole('button', { name: '收起侧边栏' }).click()
+  await expect(page.getByRole('button', { name: '展开侧边栏' })).toBeVisible()
+  await page.getByRole('button', { name: '展开侧边栏' }).click()
+  await expect(page.getByRole('button', { name: '收起侧边栏' })).toBeVisible()
 })
 
 test('error states', async ({ page }) => {
   await stubBootstrap(page)
-  await page.goto('/app/403')
-  await expect(page.locator('.state-code')).toHaveText('403')
   await page.goto('/app/missing-route')
   await expect(page.locator('.state-code')).toHaveText('404')
+  await expect(page.getByRole('heading', { name: '页面不存在' })).toBeVisible()
+  // 权限模式未开启时，仅权限模式开放的页面展示受限状态而不是内容。
+  await page.goto('/app/admin/organization')
+  await expect(page.locator('.state-code')).toHaveText('—')
+  await expect(
+    page.getByRole('heading', { name: '此页面仅在权限模式开放' }),
+  ).toBeVisible()
 })
 
 test('responsive width', async ({ page }) => {

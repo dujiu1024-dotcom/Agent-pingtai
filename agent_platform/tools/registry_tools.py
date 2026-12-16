@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 from collections.abc import Sequence
 from typing import Any, Mapping
 from uuid import uuid4
@@ -19,8 +20,10 @@ from agent_platform.tools.gateway import ToolDefinition
 
 
 def _dsn() -> str:
-    import os
-    dsn = os.environ.get("FDE_DATABASE_URL") or os.environ.get("DATABASE_URL") or ""
+    # 与 API/worker 共用同一条 DSN 优先级链（AGENT_PLATFORM_DSN → DATABASE_URL
+    # → FDE_DATABASE_URL → POSTGRES_*），避免工具侧和进程侧连到不同库。
+    from agent_platform.configuration.environment import postgres_dsn
+    dsn = postgres_dsn()
     if not dsn:
         raise RuntimeError("DATABASE_URL not configured for registry tool handlers")
     return dsn
@@ -1129,7 +1132,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
     ),
     "registry_create_agent": ToolDefinition(
         name="registry_create_agent",
-        risk=RiskLevel.INTERNAL_REVERSIBLE,
+        risk=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
         handler=_create_agent_handler,
         description="Create and publish a new agent in the registry.",
         allowed_roles=("*",),
@@ -1138,7 +1141,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
     ),
     "registry_update_agent": ToolDefinition(
         name="registry_update_agent",
-        risk=RiskLevel.INTERNAL_REVERSIBLE,
+        risk=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
         handler=_update_agent_handler,
         description="Update an existing agent's definition (instructions, tools, name, etc.) and publish a new version.",
         allowed_roles=("*",),
@@ -1162,7 +1165,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
     # ── Finance Ledger Tools ──
     "ledger_create": ToolDefinition(
         name="ledger_create",
-        risk=RiskLevel.INTERNAL_REVERSIBLE,
+        risk=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
         handler=_ledger_create_handler,
         description="在本地创建一个空账本（JSON 文件），包含余额字段（收入/支出/结余）。路径是本地文件系统，不涉及外部服务。",
         allowed_roles=("*",),
@@ -1171,7 +1174,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
     ),
     "ledger_add_entry": ToolDefinition(
         name="ledger_add_entry",
-        risk=RiskLevel.INTERNAL_REVERSIBLE,
+        risk=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
         handler=_ledger_add_entry_handler,
         description="在账本中记录一笔收入或支出。自动更新累计余额。amount 必须是正数。",
         allowed_roles=("*",),
@@ -1209,7 +1212,7 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
     # ── Agent Factory ──
     "agent_factory": ToolDefinition(
         name="agent_factory",
-        risk=RiskLevel.INTERNAL_REVERSIBLE,
+        risk=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
         handler=_agent_factory_handler,
         description=(
             "一站式 agent 创建/更新：传 agent_id、name、responsibilities（职责描述）"
@@ -1252,6 +1255,28 @@ REGISTRY_TOOL_HANDLERS: dict[str, ToolDefinition] = {
 
 _REGISTRATION_LOCK = None  # threading.Lock is imported lazily to avoid early side-effects
 
+# ────────────────────────────────────────────────────────────────────────
+# B1-05 redline guard (layer ①)
+#
+# Money, installation and credential capabilities stay permanently outside the
+# agent toolbox. There is intentionally no allowlist: a name in these families
+# is refused regardless of who registers it or which risk level it claims.
+# ────────────────────────────────────────────────────────────────────────
+
+_RESERVED_TOOL_NAME_PATTERN = re.compile(
+    r"^(payment|install|credential)([._-]|$)", re.IGNORECASE,
+)
+
+# Agent-facing tools that must always require human approval. Risk may rise
+# (L3 stays L3) but must never drop back to automatic execution.
+_REDLINE_RISK_TOOLS: tuple[str, ...] = (
+    "ledger_create",
+    "ledger_add_entry",
+    "registry_create_agent",
+    "registry_update_agent",
+    "agent_factory",
+)
+
 
 def register_tool_def(tool_def: ToolDefinition) -> None:
     """Add (or replace) a ToolDefinition in the global registry.
@@ -1278,6 +1303,13 @@ def register_tool_def(tool_def: ToolDefinition) -> None:
     global _REGISTRATION_LOCK
     if not tool_def.name.strip():
         raise ValueError("ToolDefinition.name must not be empty")
+    # B1-05 layer ①: reject redline prefixes before touching the registry, so a
+    # refused plugin leaves no trace in REGISTRY_TOOL_HANDLERS.
+    if _RESERVED_TOOL_NAME_PATTERN.match(tool_def.name):
+        raise ValueError(
+            f"Tool {tool_def.name!r} is blocked by the platform redline: "
+            "payment/install/credential capabilities are never exposed to agents"
+        )
     # Prevent plugins from overwriting core entries.
     if tool_def.name in REGISTRY_TOOL_HANDLERS:
         # Check whether it's a core entry (defined above) vs. a plugin that
@@ -1320,6 +1352,41 @@ def auto_discover_trusted_handlers() -> None:
         importlib.import_module(module_name)
 
 
+def assert_trusted_registry_redline(
+    handlers: Mapping[str, ToolDefinition] | None = None,
+) -> None:
+    """B1-05 layer ②: assert the final trusted registry stays inside the redline.
+
+    Runs after :func:`auto_discover_trusted_handlers` so plugin registrations are
+    covered. Unlike a discovery failure, a redline violation must abort: the
+    process may not start with money/install/credential tools exposed to agents,
+    nor with an irreversible ledger/identity tool back at automatic execution.
+
+    Args:
+        handlers: Registry mapping to check; defaults to the live
+            ``REGISTRY_TOOL_HANDLERS``. Tests may pass a mutated copy.
+    """
+    registry = REGISTRY_TOOL_HANDLERS if handlers is None else handlers
+    reserved = sorted(
+        name for name in registry if _RESERVED_TOOL_NAME_PATTERN.match(name)
+    )
+    if reserved:
+        raise RuntimeError(
+            "trusted tool registry exposes redline prefixes "
+            f"(payment/install/credential): {reserved}"
+        )
+    downgraded = sorted(
+        name for name in _REDLINE_RISK_TOOLS
+        if name not in registry
+        or registry[name].risk != RiskLevel.EXTERNAL_OR_IRREVERSIBLE
+    )
+    if downgraded:
+        raise RuntimeError(
+            "redline tools must stay at RiskLevel.EXTERNAL_OR_IRREVERSIBLE "
+            f"(human approval required): {downgraded}"
+        )
+
+
 # Run discovery once at module load. Additional handlers imported later
 # (e.g. MCP adapters created dynamically) can call register_tool_def() directly.
 try:
@@ -1332,6 +1399,10 @@ except Exception:
         "core tools remain available.",
         exc_info=True,
     )
+
+# B1-05 layer ②: static assertion over the final registry. This is deliberately
+# outside the best-effort block above — a redline violation is not degradable.
+assert_trusted_registry_redline()
 
 
 def tool_schemas_for_llm() -> list[dict[str, Any]]:

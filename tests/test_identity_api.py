@@ -1,18 +1,17 @@
 """FastAPI identity route integration tests."""
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="test_identity_api")
-
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from agent_platform.api.identity import create_identity_router
 from agent_platform.identity.http import IdentityASGIMiddleware
 from agent_platform.identity.models import IssuedSession, Principal
 from agent_platform.identity.service import AuthenticationError
 
+pytestmark = pytest.mark.skipif(True, reason="test_identity_api")
 
 class FakeIdentity:
     def __init__(self):

@@ -30,19 +30,26 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
 
     await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
     await expect(
-      page.getByRole('heading', { name: '运营驾驶舱' }),
+      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
     ).toBeVisible()
-    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
-    await expect(page.getByRole('link', { name: '打开全局搜索' })).toBeVisible()
-    await expect(page.getByRole('link', { name: '打开通知中心' })).toBeVisible()
-    expect(bootstrapCount()).toBe(1)
+    await expect(
+      page.getByRole('navigation', { name: '全局导航' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('textbox', { name: '搜索 Agent、任务、文档' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: '通知', exact: true }),
+    ).toBeVisible()
+    // dev 预览下 React StrictMode 会重复执行挂载副作用，bootstrap 每次挂载请求一次。
+    expect(bootstrapCount()).toBe(2)
   })
 
   test('a no-auth deep link survives direct navigation and does not call identity APIs', async ({
     page,
   }) => {
-    await configureMode(page, false)
     const identityRequests: string[] = []
+    // 先注册兜底路由，再注册 bootstrap 桩，确保 bootstrap 仍由桩应答。
     await page.route('**/api/**', async (route) => {
       const pathname = new URL(route.request().url()).pathname
       if (/\/(auth|identity|session)(\/|$)/i.test(pathname)) {
@@ -52,11 +59,16 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
       }
       await route.continue()
     })
+    await configureMode(page, false)
 
     await page.goto(appPath('/workspace/status'))
     await expect(page).toHaveURL(/\/app\/workspace\/status$/)
-    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
-    await expect(page.getByText('免登录模式')).toBeVisible()
+    await expect(
+      page.getByRole('navigation', { name: '全局导航' }),
+    ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { level: 1, name: '运行看板' }),
+    ).toBeVisible()
     expect(identityRequests).toEqual([])
 
     await page.goto(appPath('/auth/login'))
@@ -71,8 +83,14 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
     await page.goto(appPath('/'))
 
     await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
-    await expect(page.getByText('权限已启用')).toBeVisible()
-    await expect(page.getByRole('link', { name: /登录/ })).toBeVisible()
+    // 权限模式下登录入口可用，系统设置页报告当前运行模式。
+    await page.goto(appPath('/auth/login'))
+    await expect(
+      page.getByRole('heading', { level: 1, name: '登录工作空间' }),
+    ).toBeVisible()
+    await page.goto(appPath('/admin/settings'))
+    await expect(page.getByText('权限模式')).toBeVisible()
+    await expect(page.getByText('认证开关')).toBeVisible()
   })
 
   for (const viewport of [
@@ -89,9 +107,15 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
       await configureMode(page)
       await page.goto(appPath('/workspace/overview'))
 
-      await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible()
-      await expect(page.getByRole('link', { name: '打开全局搜索' })).toBeVisible()
-      await expect(page.getByRole('link', { name: '打开通知中心' })).toBeVisible()
+      await expect(
+        page.getByRole('navigation', { name: '全局导航' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('textbox', { name: '搜索 Agent、任务、文档' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('link', { name: '通知', exact: true }),
+      ).toBeVisible()
       const dimensions = await page.evaluate(() => ({
         viewport: document.documentElement.clientWidth,
         content: document.documentElement.scrollWidth,

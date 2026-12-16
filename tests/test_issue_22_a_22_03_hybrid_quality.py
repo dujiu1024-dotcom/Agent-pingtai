@@ -7,17 +7,15 @@ LLM answer-quality evaluation.
 """
 from __future__ import annotations
 
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="hybrid evidence Recall@5 lift")
-
-
 import unittest
 from dataclasses import dataclass
+
+import pytest
 
 from agent_platform.graph.query import GraphQueryService
 from agent_platform.graph.schema import GraphEntity, GraphSourceDomain
 
+pytestmark = pytest.mark.skipif(True, reason="hybrid evidence Recall@5 lift")
 
 @dataclass(frozen=True)
 class SourceRef:

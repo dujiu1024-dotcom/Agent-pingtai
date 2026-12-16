@@ -60,8 +60,7 @@ function agentName(item: AgentItem): string {
 }
 
 function agentSummary(item: AgentItem): string {
-  const description =
-    item.definition?.description ?? item.definition?.summary
+  const description = item.definition?.description ?? item.definition?.summary
   return typeof description === 'string' ? description : ''
 }
 
@@ -98,9 +97,7 @@ export function QuickStartPage() {
   const agentsQuery = useQuery({
     queryKey: ['quickstart', 'agents'],
     queryFn: () =>
-      apiClient.get<{ items?: AgentItem[] }>(
-        '/platform/v1/registry/agents',
-      ),
+      apiClient.get<{ items?: AgentItem[] }>('/platform/v1/registry/agents'),
     retry: false,
   })
   const recentQuery = useQuery({
@@ -248,7 +245,9 @@ export function QuickStartPage() {
             <span className="qs-step">2</span>
             <div>
               <h2>写清要做的事</h2>
-              <p>描述目标、背景和期望交付物；Enter 确认，Shift + Enter 换行。</p>
+              <p>
+                描述目标、背景和期望交付物；Enter 确认，Shift + Enter 换行。
+              </p>
             </div>
           </header>
           <textarea
@@ -313,8 +312,7 @@ export function QuickStartPage() {
             className="qs-submit"
             type="button"
             disabled={
-              !canSubmit ||
-              (capabilitiesQuery.isSuccess && !taskExecutionReady)
+              !canSubmit || (capabilitiesQuery.isSuccess && !taskExecutionReady)
             }
             onClick={() => setConfirmOpen(true)}
           >
@@ -322,11 +320,7 @@ export function QuickStartPage() {
             {submitting ? '提交中…' : '检查任务并确认'}
           </button>
           {confirmOpen && !result && (
-            <div
-              className="qs-confirm"
-              role="region"
-              aria-label="任务确认"
-            >
+            <div className="qs-confirm" role="region" aria-label="任务确认">
               <strong>请确认任务信息</strong>
               <p>{message.trim()}</p>
               <dl>
@@ -341,12 +335,14 @@ export function QuickStartPage() {
                 <div>
                   <dt>优先级</dt>
                   <dd>
-                    {{
-                      low: '低',
-                      normal: '普通',
-                      high: '高',
-                      urgent: '紧急',
-                    }[priority]}
+                    {
+                      {
+                        low: '低',
+                        normal: '普通',
+                        high: '高',
+                        urgent: '紧急',
+                      }[priority]
+                    }
                   </dd>
                 </div>
               </dl>
@@ -384,9 +380,7 @@ export function QuickStartPage() {
                 <strong>已提交</strong>
                 <small>
                   任务 {result.task_id ?? '—'} · 状态{' '}
-                  {statusLabels[result.status ?? ''] ??
-                    result.status ??
-                    '未知'}
+                  {statusLabels[result.status ?? ''] ?? result.status ?? '未知'}
                 </small>
               </div>
               {result.task_id && (

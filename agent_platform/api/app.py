@@ -45,6 +45,7 @@ from agent_platform.api.webhook_deliveries import create_webhook_delivery_admin_
 from agent_platform.api.webhooks import create_webhook_admin_router
 from agent_platform.api.workbench import create_workbench_router
 from agent_platform.api.workflow_compiler import create_workflow_compiler_router
+from agent_platform.configuration.environment import parse_allowed_origins
 from agent_platform.events.admin import WebhookSubscriptionService
 from agent_platform.identity.http import (
     IdentityASGIMiddleware,
@@ -204,22 +205,14 @@ def create_platform_app(
         raise ValueError("auth_enabled=True requires identity service")
     if isinstance(allowed_origins, str):
         raise ValueError("allowed_origins must be a sequence of exact origins")
-    origins = tuple(origin.strip() for origin in allowed_origins if origin.strip())
+    # 与 production_config / Identity 中间件共用同一套 origin 解析实现：
+    # 生产域名必须是精确 HTTPS，回环地址允许 HTTP（Identity 中间件本就信任本机来源）。
+    try:
+        origins = parse_allowed_origins(allowed_origins, allow_localhost_http=True)
+    except ValueError as exc:
+        raise ValueError("allowed_origins must contain exact HTTPS origins only") from exc
     if not origins:
         raise ValueError("at least one exact HTTPS allowed_origin is required")
-    for origin in origins:
-        parsed = urlsplit(origin)
-        if (
-            parsed.scheme != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path
-            or parsed.query
-            or parsed.fragment
-            or "*" in parsed.netloc
-        ):
-            raise ValueError("allowed_origins must contain exact HTTPS origins only")
 
     audit_request_configured = any(value is not None for value in (
         audit_request_sink, audit_actor_resolver, audit_null_actor_tenant_resolver,

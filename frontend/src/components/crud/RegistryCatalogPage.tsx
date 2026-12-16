@@ -4,10 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { EmptyState, ErrorState, LoadingState } from '@/components/States'
 import { apiClient } from '@/lib/api/api-client'
-import {
-  resolveNames,
-  useRegistryCaches,
-} from '@/lib/registry-names'
+import { resolveNames, useRegistryCaches } from '@/lib/registry-names'
 import { valueLabel, formatDateTime } from '@/lib/i18n/labels'
 import { Modal } from './Modal'
 import './crud.css'
@@ -15,7 +12,10 @@ import './crud.css'
 export interface RegistryExtraColumn {
   key: string
   label: string
-  render: (definition: Record<string, unknown>, extra?: Record<string, unknown>) => React.ReactNode
+  render: (
+    definition: Record<string, unknown>,
+    extra?: Record<string, unknown>,
+  ) => React.ReactNode
 }
 
 export interface RegistryKindConfig {
@@ -260,49 +260,51 @@ export function RegistryCatalogPage({
                   )
                 }
                 return (
-                <tr key={item.item_id}>
-                  <td className="cell-nowrap">{item.item_id}</td>
-                  <td>{String(item.definition.name ?? '—')}</td>
-                  {config.extraColumns?.map((col) => (
-                    <td key={col.key}>{col.render(item.definition, extra)}</td>
-                  ))}
-                  <td>v{item.version}</td>
-                  <td>
-                    <span
-                      className={`registry-status registry-status--${item.status}`}
-                    >
-                      {valueLabel(item.status)}
-                    </span>
-                  </td>
-                  <td className="cell-nowrap">
-                    {formatDateTime(item.created_at)}
-                  </td>
-                  <td className="cell-nowrap crud-actions">
-                    <button
-                      className="text-link"
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void openEdit(item)}
-                    >
-                      编辑
-                    </button>
-                    <Link
-                      className="text-link"
-                      to={config.detailPath(item.item_id)}
-                    >
-                      详情
-                    </Link>
-                    {item.status !== 'disabled' && (
-                      <button
-                        className="text-link text-link--danger"
-                        type="button"
-                        onClick={() => disable(item)}
+                  <tr key={item.item_id}>
+                    <td className="cell-nowrap">{item.item_id}</td>
+                    <td>{String(item.definition.name ?? '—')}</td>
+                    {config.extraColumns?.map((col) => (
+                      <td key={col.key}>
+                        {col.render(item.definition, extra)}
+                      </td>
+                    ))}
+                    <td>v{item.version}</td>
+                    <td>
+                      <span
+                        className={`registry-status registry-status--${item.status}`}
                       >
-                        停用
+                        {valueLabel(item.status)}
+                      </span>
+                    </td>
+                    <td className="cell-nowrap">
+                      {formatDateTime(item.created_at)}
+                    </td>
+                    <td className="cell-nowrap crud-actions">
+                      <button
+                        className="text-link"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void openEdit(item)}
+                      >
+                        编辑
                       </button>
-                    )}
-                  </td>
-                </tr>
+                      <Link
+                        className="text-link"
+                        to={config.detailPath(item.item_id)}
+                      >
+                        详情
+                      </Link>
+                      {item.status !== 'disabled' && (
+                        <button
+                          className="text-link text-link--danger"
+                          type="button"
+                          onClick={() => disable(item)}
+                        >
+                          停用
+                        </button>
+                      )}
+                    </td>
+                  </tr>
                 )
               })}
             </tbody>

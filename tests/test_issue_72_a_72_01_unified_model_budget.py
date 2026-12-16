@@ -5,10 +5,10 @@ from datetime import datetime, timezone
 from decimal import Decimal
 
 from agent_platform.quotas.service import (
+    SAFE_DEFAULT_BUDGETS,
     BudgetExceeded,
     InMemoryQuotaStore,
     QuotaService,
-    SAFE_DEFAULT_BUDGETS,
 )
 
 

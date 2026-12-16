@@ -5,8 +5,9 @@ import os
 import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
+
+from tests.pg_migrations import reset_and_apply_migrations
 
 DSN=os.environ.get("AGENT_PLATFORM_TEST_DSN")
 if DSN:
@@ -34,8 +35,7 @@ class KnowledgeMemoryPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tenant_id="km-"+uuid4().hex
         async with await AsyncConnection.connect(DSN,autocommit=True) as conn:
-            for path in sorted(Path("agent_platform/storage/postgres").glob("*.sql")):
-                await conn.execute(path.read_text(),prepare=False)
+            await reset_and_apply_migrations(conn)
         async with await AsyncConnection.connect(DSN) as conn:
             await conn.execute("INSERT INTO platform_tenants(tenant_id,display_name) VALUES(%s,%s)",(self.tenant_id,"Knowledge Memory IT"))
             await conn.commit()
@@ -194,17 +194,27 @@ class KnowledgeMemoryPostgresIntegrationTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(denied, [])
         self.assertEqual(len(permitted), 1)
+        # Chunk ACLs guard individual chunks: the unmarked public chunk stays
+        # visible to every tenant principal, while the restricted chunk is only
+        # returned for principals holding an explicit read grant.
         self.assertEqual(
-            await self.knowledge.list_visible_chunks(
-                KnowledgePrincipal(tenant_id=self.tenant_id, user_id="denied"),
-                document.document_id, 1,
-            ), [],
+            [
+                item.chunk_id
+                for item in await self.knowledge.list_visible_chunks(
+                    KnowledgePrincipal(tenant_id=self.tenant_id, user_id="denied"),
+                    document.document_id, 1,
+                )
+            ],
+            [allowed_chunk.chunk_id],
         )
         visible_chunks = await self.knowledge.list_visible_chunks(
             KnowledgePrincipal(tenant_id=self.tenant_id, user_id="permitted"),
             document.document_id, 1,
         )
-        self.assertEqual([item.chunk_id for item in visible_chunks], [restricted_chunk.chunk_id])
+        self.assertEqual(
+            [item.chunk_id for item in visible_chunks],
+            [allowed_chunk.chunk_id, restricted_chunk.chunk_id],
+        )
         citation = permitted[0].retrieval_trace["citation"]
         self.assertEqual(citation["document_id"], document.document_id)
         self.assertEqual(citation["chunk_id"], restricted_chunk.chunk_id)

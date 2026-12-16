@@ -5,7 +5,10 @@ const areas = [
     title: '知识库与 RAG',
     description: '知识集合、文档、Chunk、索引状态、检索测试与引用证据。',
     path: '/operations/knowledge-bases',
-    related: [{ label: '知识图谱', path: '/operations/knowledge-graph' }, { label: 'RAG 实验台', path: '/operations/rag-playground' }],
+    related: [
+      { label: '知识图谱', path: '/operations/knowledge-graph' },
+      { label: 'RAG 实验台', path: '/operations/rag-playground' },
+    ],
     owner: '#760',
   },
   {
@@ -40,7 +43,10 @@ const areas = [
     title: '评测数据与运行',
     description: '数据集版本、样本、评测运行、结果与评测洞察。',
     path: '/operations/evaluation/datasets',
-    related: [{ label: '评测运行', path: '/operations/evaluation/runs' }, { label: '评测洞察', path: '/operations/evaluation/insights' }],
+    related: [
+      { label: '评测运行', path: '/operations/evaluation/runs' },
+      { label: '评测洞察', path: '/operations/evaluation/insights' },
+    ],
     owner: '#763',
   },
 ]
@@ -72,19 +78,44 @@ export function BusinessManagementHub() {
       <div className="page-heading">
         <p className="eyebrow">业务管理 / 统一入口</p>
         <h1>业务管理中心</h1>
-        <p>统一进入知识、记忆、会话、文件、审批与评测业务域。实体 CRUD 和详情由各自唯一归属页面负责，本页只提供导航与跨域路径，不复制数据或权限逻辑。</p>
+        <p>
+          统一进入知识、记忆、会话、文件、审批与评测业务域。实体 CRUD
+          和详情由各自唯一归属页面负责，本页只提供导航与跨域路径，不复制数据或权限逻辑。
+        </p>
       </div>
 
       <div className="generic-table-wrap">
         <table className="generic-table">
-          <thead><tr><th>业务域</th><th>管理范围</th><th>实现归属</th><th>入口</th></tr></thead>
+          <thead>
+            <tr>
+              <th>业务域</th>
+              <th>管理范围</th>
+              <th>实现归属</th>
+              <th>入口</th>
+            </tr>
+          </thead>
           <tbody>
             {areas.map((area) => (
               <tr key={area.path}>
-                <td><strong>{area.title}</strong></td>
+                <td>
+                  <strong>{area.title}</strong>
+                </td>
                 <td>{area.description}</td>
                 <td>{area.owner}</td>
-                <td><Link className="text-link" to={area.path}>打开管理页面</Link>{area.related.map((item) => <span key={item.path}> · <Link className="text-link" to={item.path}>{item.label}</Link></span>)}</td>
+                <td>
+                  <Link className="text-link" to={area.path}>
+                    打开管理页面
+                  </Link>
+                  {area.related.map((item) => (
+                    <span key={item.path}>
+                      {' '}
+                      ·{' '}
+                      <Link className="text-link" to={item.path}>
+                        {item.label}
+                      </Link>
+                    </span>
+                  ))}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -94,20 +125,37 @@ export function BusinessManagementHub() {
       <h2 className="detail-section-title">跨域引用路径</h2>
       <div className="generic-table-wrap">
         <table className="generic-table">
-          <thead><tr><th>业务旅程</th><th>实体穿透顺序</th><th>说明</th><th>起点</th></tr></thead>
+          <thead>
+            <tr>
+              <th>业务旅程</th>
+              <th>实体穿透顺序</th>
+              <th>说明</th>
+              <th>起点</th>
+            </tr>
+          </thead>
           <tbody>
             {journeys.map((journey) => (
               <tr key={journey.title}>
-                <td><strong>{journey.title}</strong></td>
+                <td>
+                  <strong>{journey.title}</strong>
+                </td>
                 <td>{journey.steps.join(' → ')}</td>
                 <td>{journey.note}</td>
-                <td><Link className="text-link" to={journey.path}>进入</Link></td>
+                <td>
+                  <Link className="text-link" to={journey.path}>
+                    进入
+                  </Link>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <p className="detail-empty">安全边界：内容 ACL、记忆敏感字段、会话消息及文件下载均由后端鉴权；本入口不预取业务全文、不持久化敏感内容，也不生成跨域授权结论。缺失的详情或 API 能力由对应子 Issue 跟踪。</p>
+      <p className="detail-empty">
+        安全边界：内容
+        ACL、记忆敏感字段、会话消息及文件下载均由后端鉴权；本入口不预取业务全文、不持久化敏感内容，也不生成跨域授权结论。缺失的详情或
+        API 能力由对应子 Issue 跟踪。
+      </p>
     </section>
   )
 }

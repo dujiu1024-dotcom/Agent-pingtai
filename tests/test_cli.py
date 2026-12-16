@@ -1,13 +1,5 @@
 """CLI 入口冒烟：真跑命令，不 mock。"""
 
-import pytest
-
-# agency.py 模块已重构移除；入口脚本不再作为独立模块存在。
-pytestmark = pytest.mark.skipif(
-    True, reason="agency.py CLI entrypoint removed in refactor; "
-                 "tests would require a real CLI binary installation"
-)
-
 import os
 import re
 import subprocess
@@ -15,6 +7,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import pytest
+
+# agency.py 模块已重构移除；入口脚本不再作为独立模块存在。
+pytestmark = pytest.mark.skipif(
+    True, reason="agency.py CLI entrypoint removed in refactor; "
+                 "tests would require a real CLI binary installation"
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 

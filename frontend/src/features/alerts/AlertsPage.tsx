@@ -46,7 +46,8 @@ const STATUS_LABELS: Record<string, string> = {
   resolved: '已解决',
 }
 
-const severityLabel = (value: string) => SEVERITY_LABELS[value] ?? valueLabel(value)
+const severityLabel = (value: string) =>
+  SEVERITY_LABELS[value] ?? valueLabel(value)
 
 const statusLabel = (value: string) => STATUS_LABELS[value] ?? valueLabel(value)
 
@@ -67,7 +68,9 @@ export function AlertsPage() {
   const alertsQuery = useQuery({
     queryKey: ['observability', 'alerts'],
     queryFn: () =>
-      apiClient.get<AlertListResponse>('/platform/v1/observability/alerts?limit=100'),
+      apiClient.get<AlertListResponse>(
+        '/platform/v1/observability/alerts?limit=100',
+      ),
     retry: false,
   })
 
@@ -78,7 +81,9 @@ export function AlertsPage() {
       ),
     onSuccess: async () => {
       setActionError('')
-      await queryClient.invalidateQueries({ queryKey: ['observability', 'alerts'] })
+      await queryClient.invalidateQueries({
+        queryKey: ['observability', 'alerts'],
+      })
     },
     onError: (error) => setActionError(errorText(error)),
   })
@@ -101,9 +106,13 @@ export function AlertsPage() {
         <div>
           <p className="eyebrow">智能体运营 / 告警中心</p>
           <h1>告警中心</h1>
-          <p>查看当前租户的未关闭告警，并执行确认或标记解决。数据来自服务端告警事件存储。</p>
+          <p>
+            查看当前租户的未关闭告警，并执行确认或标记解决。数据来自服务端告警事件存储。
+          </p>
         </div>
-        {alertsQuery.isSuccess && <span className="alerts-count">待处理 {count} 条</span>}
+        {alertsQuery.isSuccess && (
+          <span className="alerts-count">待处理 {count} 条</span>
+        )}
       </div>
 
       {actionError && (
@@ -144,10 +153,14 @@ export function AlertsPage() {
                   </p>
                 </div>
                 <div className="alert-badges">
-                  <span className={`alert-badge alert-badge--${alert.severity}`}>
+                  <span
+                    className={`alert-badge alert-badge--${alert.severity}`}
+                  >
                     {severityLabel(alert.severity)}
                   </span>
-                  <span className={`alert-badge alert-badge--status-${alert.status}`}>
+                  <span
+                    className={`alert-badge alert-badge--status-${alert.status}`}
+                  >
                     {statusLabel(alert.status)}
                   </span>
                 </div>

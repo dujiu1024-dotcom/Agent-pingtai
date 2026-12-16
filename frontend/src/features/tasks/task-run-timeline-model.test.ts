@@ -53,10 +53,7 @@ describe('buildTaskRunTimelineEntries', () => {
         { task: task('task-b'), runId: 'run-b' },
         { task: task('task-a'), runId: 'run-a' },
       ],
-      [
-        [event('event-b', sameTime)],
-        [event('event-a', sameTime)],
-      ],
+      [[event('event-b', sameTime)], [event('event-a', sameTime)]],
     )
     expect(result.map(({ runId }) => runId)).toEqual(['run-a', 'run-b'])
   })

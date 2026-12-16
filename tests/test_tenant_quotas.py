@@ -5,7 +5,10 @@ import pytest
 
 try:
     from agent_platform.quotas.service import (
-        QuotaPolicy, QuotaDimension, QuotaExceeded, QuotaPolicyMissing,
+        QuotaDimension,
+        QuotaExceeded,
+        QuotaPolicy,
+        QuotaPolicyMissing,
     )
 except ImportError as exc:  # pragma: no cover - quota API was rewritten; old symbols gone
     pytestmark = pytest.mark.skipif(True, reason=f"quota API was rewritten: {exc}")
@@ -13,7 +16,8 @@ except ImportError as exc:  # pragma: no cover - quota API was rewritten; old sy
 
 try:
     from agent_platform.quotas.service import (
-        InMemoryQuotaStore, QuotaService,
+        InMemoryQuotaStore,
+        QuotaService,
     )
 except ImportError as exc:  # pragma: no cover
     pytestmark = pytest.mark.skipif(True, reason=f"quota service import failed: {exc}")

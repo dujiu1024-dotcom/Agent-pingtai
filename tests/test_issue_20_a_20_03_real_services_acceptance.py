@@ -11,9 +11,10 @@ import asyncio
 import json
 import os
 import unittest
-from pathlib import Path
 from urllib.request import Request, urlopen
 from uuid import uuid4
+
+from tests.pg_migrations import reset_and_apply_migrations
 
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
@@ -74,10 +75,7 @@ class A2003RealServicesAcceptanceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tenant_id = f"a20-03-{uuid4().hex}"
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
-            for migration_path in sorted(
-                Path("agent_platform/storage/postgres").glob("*.sql")
-            ):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn)
             await conn.execute(
                 "INSERT INTO platform_tenants (tenant_id, display_name) VALUES (%s, %s)",
                 (self.tenant_id, "A-20-03 real services acceptance"),
@@ -223,7 +221,9 @@ class A2003RealServicesAcceptanceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("webhook.delivery.attempt", actions)
         self.assertIn("webhook.delivery", actions)
         self.assertTrue(all(event["tenant_id"] == self.tenant_id for event in audit))
-        self.assertNotIn(signing_secret, json.dumps(audit))
+        # Audit rows carry native datetime values from psycopg; serialise them
+        # with str so the whole payload is still scanned for the raw secret.
+        self.assertNotIn(signing_secret, json.dumps(audit, default=str))
 
 
 if __name__ == "__main__":

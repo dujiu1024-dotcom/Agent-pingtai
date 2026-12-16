@@ -82,7 +82,10 @@ export function RunReplayPage() {
   const control = (name: string, body?: Record<string, unknown>) =>
     run(async () => {
       if (!state) return
-      const next = await apiClient.post<ReplayState>(`${base}/${state.session_id}/${name}`, body ?? {})
+      const next = await apiClient.post<ReplayState>(
+        `${base}/${state.session_id}/${name}`,
+        body ?? {},
+      )
       setState(next)
     })
 
@@ -104,7 +107,9 @@ export function RunReplayPage() {
         <div>
           <p className="eyebrow">任务中心 / 运行回放</p>
           <h1>运行回放</h1>
-          <p>读取持久化上下文快照与 trace 时间线，逐步回放单个 Run 的执行过程。</p>
+          <p>
+            读取持久化上下文快照与 trace 时间线，逐步回放单个 Run 的执行过程。
+          </p>
         </div>
       </div>
 
@@ -122,7 +127,11 @@ export function RunReplayPage() {
             {busy ? '打开中…' : '打开回放'}
           </button>
         </form>
-        {error && <p className="replay-error" role="alert">{error}</p>}
+        {error && (
+          <p className="replay-error" role="alert">
+            {error}
+          </p>
+        )}
       </section>
 
       {state && (
@@ -132,15 +141,46 @@ export function RunReplayPage() {
               <div>
                 <h2>会话状态</h2>
                 <p>
-                  进度 {state.cursor} / {state.total}，{state.paused ? '已暂停' : '播放中'}
+                  进度 {state.cursor} / {state.total}，
+                  {state.paused ? '已暂停' : '播放中'}
                 </p>
               </div>
               <div className="replay-actions">
-                <button type="button" onClick={() => void control('step')} disabled={busy}>单步</button>
-                <button type="button" onClick={() => void control('back')} disabled={busy}>上一步</button>
-                <button type="button" onClick={() => void control('pause')} disabled={busy || state.paused}>暂停</button>
-                <button type="button" onClick={() => void control('resume')} disabled={busy || !state.paused}>恢复</button>
-                <button type="button" onClick={() => void control('fast_forward')} disabled={busy}>快进到底</button>
+                <button
+                  type="button"
+                  onClick={() => void control('step')}
+                  disabled={busy}
+                >
+                  单步
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void control('back')}
+                  disabled={busy}
+                >
+                  上一步
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void control('pause')}
+                  disabled={busy || state.paused}
+                >
+                  暂停
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void control('resume')}
+                  disabled={busy || !state.paused}
+                >
+                  恢复
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void control('fast_forward')}
+                  disabled={busy}
+                >
+                  快进到底
+                </button>
               </div>
             </header>
 
@@ -154,17 +194,37 @@ export function RunReplayPage() {
                   inputMode="numeric"
                 />
               </label>
-              <button type="button" onClick={seek} disabled={busy}>跳转</button>
-              <button type="button" onClick={() => void control('rerun', { sequence: Number(sequence) || 0 })} disabled={busy}>
+              <button type="button" onClick={seek} disabled={busy}>
+                跳转
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void control('rerun', { sequence: Number(sequence) || 0 })
+                }
+                disabled={busy}
+              >
                 从序号重跑
               </button>
             </div>
 
             <dl className="replay-context">
-              <div><dt>阶段</dt><dd>{String(context.phase ?? '—')}</dd></div>
-              <div><dt>版本</dt><dd>{String(context.version ?? '—')}</dd></div>
-              <div><dt>记忆快照</dt><dd>{String(context.memory_snapshot_ref ?? '—')}</dd></div>
-              <div><dt>快照修订</dt><dd>{String(context.snapshot_revision ?? '—')}</dd></div>
+              <div>
+                <dt>阶段</dt>
+                <dd>{String(context.phase ?? '—')}</dd>
+              </div>
+              <div>
+                <dt>版本</dt>
+                <dd>{String(context.version ?? '—')}</dd>
+              </div>
+              <div>
+                <dt>记忆快照</dt>
+                <dd>{String(context.memory_snapshot_ref ?? '—')}</dd>
+              </div>
+              <div>
+                <dt>快照修订</dt>
+                <dd>{String(context.snapshot_revision ?? '—')}</dd>
+              </div>
             </dl>
           </section>
 
@@ -172,11 +232,17 @@ export function RunReplayPage() {
             <header className="replay-header">
               <div>
                 <h2>当前事件</h2>
-                <p>{current ? `序号 ${current.sequence} · ${current.event_type}` : '尚未单步或时间线为空。'}</p>
+                <p>
+                  {current
+                    ? `序号 ${current.sequence} · ${current.event_type}`
+                    : '尚未单步或时间线为空。'}
+                </p>
               </div>
             </header>
             {current ? (
-              <pre className="replay-json">{JSON.stringify(current.payload, null, 2)}</pre>
+              <pre className="replay-json">
+                {JSON.stringify(current.payload, null, 2)}
+              </pre>
             ) : (
               <p className="replay-empty">该 Run 暂无持久化 trace 事件。</p>
             )}
@@ -209,8 +275,14 @@ export function RunReplayPage() {
                         <td>{event.sequence}</td>
                         <td>{event.event_type}</td>
                         <td>{event.step_id ?? '—'}</td>
-                        <td>{event.occurred_at ? new Date(event.occurred_at).toLocaleString() : '—'}</td>
-                        <td className="replay-summary">{JSON.stringify(event.payload)}</td>
+                        <td>
+                          {event.occurred_at
+                            ? new Date(event.occurred_at).toLocaleString()
+                            : '—'}
+                        </td>
+                        <td className="replay-summary">
+                          {JSON.stringify(event.payload)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

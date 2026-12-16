@@ -1,8 +1,7 @@
-// @ts-nocheck
 import { useEffect } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Bell, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 
 import { ErrorState, LoadingState } from '@/components/States'
 import { apiClient } from '@/lib/api/api-client'
@@ -43,7 +42,11 @@ export function NotificationPopover({ onClose }: { onClose: () => void }) {
           <strong>通知</strong>
           <small>{query.data?.count ?? items.length} 条通知</small>
         </div>
-        <button className="text-link" type="button" onClick={() => void query.refetch()}>
+        <button
+          className="text-link"
+          type="button"
+          onClick={() => void query.refetch()}
+        >
           刷新
         </button>
       </header>
@@ -51,7 +54,11 @@ export function NotificationPopover({ onClose }: { onClose: () => void }) {
         {query.isPending && <LoadingState label="正在加载通知" />}
         {query.isError && (
           <ErrorState
-            description={query.error instanceof Error ? query.error.message : '通知加载失败'}
+            description={
+              query.error instanceof Error
+                ? query.error.message
+                : '通知加载失败'
+            }
             onRetry={() => void query.refetch()}
           />
         )}
@@ -65,18 +72,25 @@ export function NotificationPopover({ onClose }: { onClose: () => void }) {
             to={item.path}
             onClick={onClose}
           >
-            <span className={`notification-level notification-level--${item.level}`} aria-hidden="true" />
+            <span
+              className={`notification-level notification-level--${item.level}`}
+              aria-hidden="true"
+            />
             <span className="notification-body">
               <strong>{item.title}</strong>
               <small>{item.detail}</small>
-              {item.at && <small>{new Date(item.at).toLocaleString('zh-CN')}</small>}
+              {item.at && (
+                <small>{new Date(item.at).toLocaleString('zh-CN')}</small>
+              )}
             </span>
             <ChevronRight size={15} aria-hidden="true" />
           </Link>
         ))}
       </div>
       <footer className="notification-popover-footer">
-        <Link to="/notifications" onClick={onClose}>查看全部通知</Link>
+        <Link to="/notifications" onClick={onClose}>
+          查看全部通知
+        </Link>
       </footer>
     </section>
   )

@@ -19,7 +19,6 @@ from agent_platform.control_plane.sessions_assets import (
 )
 
 
-
 class AcceptScanner:
     async def scan(self, filename: str, media_type: str, content: bytes) -> bool:
         return True

@@ -16,8 +16,7 @@ const PROMPT_LABELS: Record<string, string> = {
   'tenant:3:fde:smoke': '冒烟测试（可忽略）',
 }
 
-const promptLabel = (promptId: string) =>
-  PROMPT_LABELS[promptId] ?? promptId
+const promptLabel = (promptId: string) => PROMPT_LABELS[promptId] ?? promptId
 
 type PromptRow = {
   prompt_id: string
@@ -95,9 +94,9 @@ const effectiveVersion = (value: string, versions: VersionRow[]): string => {
 export function PromptLifecyclePage() {
   const queryClient = useQueryClient()
   const [selectedPromptId, setSelectedPromptId] = useState('')
-  const [activeTab, setActiveTab] = useState<'versions' | 'release' | 'render' | 'audit'>(
-    'versions',
-  )
+  const [activeTab, setActiveTab] = useState<
+    'versions' | 'release' | 'render' | 'audit'
+  >('versions')
   const [targetVersion, setTargetVersion] = useState('')
   const [canaryPercentage, setCanaryPercentage] = useState('10')
   const [newTemplate, setNewTemplate] = useState('')
@@ -113,7 +112,9 @@ export function PromptLifecyclePage() {
   const [actionError, setActionError] = useState('')
   const [auditPage, setAuditPage] = useState(1)
 
-  useEffect(() => { setAuditPage(1) }, [selectedPromptId, activeTab])
+  useEffect(() => {
+    setAuditPage(1)
+  }, [selectedPromptId, activeTab])
 
   const promptsQuery = useQuery({
     queryKey: ['prompt-lifecycle', 'prompts'],
@@ -445,7 +446,9 @@ export function PromptLifecyclePage() {
                   <span className="prompt-count">{versions.length} 个版本</span>
                 </header>
 
-                {versionsQuery.isPending && <LoadingState label="正在加载版本" />}
+                {versionsQuery.isPending && (
+                  <LoadingState label="正在加载版本" />
+                )}
 
                 {versionsQuery.isError && (
                   <ErrorState
@@ -482,7 +485,10 @@ export function PromptLifecyclePage() {
                                 ? item.variables.join('、')
                                 : '无变量'}
                             </td>
-                            <td className="prompt-nowrap" title={item.content_hash}>
+                            <td
+                              className="prompt-nowrap"
+                              title={item.content_hash}
+                            >
                               {shortHash(item.content_hash)}
                             </td>
                             <td className="prompt-nowrap">
@@ -600,7 +606,9 @@ export function PromptLifecyclePage() {
                     max={100}
                     step={0.1}
                     value={canaryPercentage}
-                    onChange={(event) => setCanaryPercentage(event.target.value)}
+                    onChange={(event) =>
+                      setCanaryPercentage(event.target.value)
+                    }
                   />
                 </label>
               </div>
@@ -732,7 +740,9 @@ export function PromptLifecyclePage() {
                 <span className="prompt-count">{auditRows.length} 条</span>
               </header>
 
-              {auditQuery.isPending && <LoadingState label="正在加载变更审计" />}
+              {auditQuery.isPending && (
+                <LoadingState label="正在加载变更审计" />
+              )}
 
               {auditQuery.isError && (
                 <ErrorState
@@ -761,32 +771,40 @@ export function PromptLifecyclePage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {auditRows.slice((auditPage - 1) * 20, auditPage * 20).map((row, index) => (
-                        <tr
-                          key={String(
-                            row.event_id ?? `${row.prompt_id ?? ''}-${index}`,
-                          )}
-                        >
-                          <td className="prompt-nowrap">
-                            {formatDateTime(row.created_at)}
-                          </td>
-                          <td>{actionLabel(row.action)}</td>
-                          <td>{row.actor_id ?? '—'}</td>
-                          <td>
-                            {row.details === null || row.details === undefined ? (
-                              '—'
-                            ) : (
-                              <details className="prompt-detail">
-                                <summary>展开</summary>
-                                <pre>{localizedJson(row.details)}</pre>
-                              </details>
+                      {auditRows
+                        .slice((auditPage - 1) * 20, auditPage * 20)
+                        .map((row, index) => (
+                          <tr
+                            key={String(
+                              row.event_id ?? `${row.prompt_id ?? ''}-${index}`,
                             )}
-                          </td>
-                        </tr>
-                      ))}
+                          >
+                            <td className="prompt-nowrap">
+                              {formatDateTime(row.created_at)}
+                            </td>
+                            <td>{actionLabel(row.action)}</td>
+                            <td>{row.actor_id ?? '—'}</td>
+                            <td>
+                              {row.details === null ||
+                              row.details === undefined ? (
+                                '—'
+                              ) : (
+                                <details className="prompt-detail">
+                                  <summary>展开</summary>
+                                  <pre>{localizedJson(row.details)}</pre>
+                                </details>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
                     </tbody>
                   </table>
-                  <Pagination total={auditRows.length} page={auditPage} pageSize={20} onPageChange={setAuditPage} />
+                  <Pagination
+                    total={auditRows.length}
+                    page={auditPage}
+                    pageSize={20}
+                    onPageChange={setAuditPage}
+                  />
                 </div>
               )}
             </section>

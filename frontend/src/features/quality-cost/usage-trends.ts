@@ -17,7 +17,9 @@ export type DailyUsageTrend = {
 }
 
 /** Aggregate only fields actually returned by the usage ledger; missing prices stay missing. */
-export function buildDailyUsageTrend(events: UsageTrendEvent[]): DailyUsageTrend[] {
+export function buildDailyUsageTrend(
+  events: UsageTrendEvent[],
+): DailyUsageTrend[] {
   const days = new Map<string, DailyUsageTrend>()
   for (const event of events) {
     const timestamp = Date.parse(event.occurred_at)
@@ -25,12 +27,20 @@ export function buildDailyUsageTrend(events: UsageTrendEvent[]): DailyUsageTrend
     const date = new Date(timestamp).toISOString().slice(0, 10)
     let day = days.get(date)
     if (!day) {
-      day = { date, inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: null, pricedEvents: 0, unpricedEvents: 0 }
+      day = {
+        date,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        costUsd: null,
+        pricedEvents: 0,
+        unpricedEvents: 0,
+      }
       days.set(date, day)
     }
     const input = Number(event.input_tokens ?? 0)
     const output = Number(event.output_tokens ?? 0)
-    const total = Number(event.total_tokens ?? (input + output))
+    const total = Number(event.total_tokens ?? input + output)
     day.inputTokens += Number.isFinite(input) ? input : 0
     day.outputTokens += Number.isFinite(output) ? output : 0
     day.totalTokens += Number.isFinite(total) ? total : 0

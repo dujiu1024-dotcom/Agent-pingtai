@@ -303,8 +303,16 @@ export const fileConfig: CrudConfig = {
       label: '文件类型',
       groups: [
         { label: '全部', test: () => true },
-        { label: '文本', test: (v) => typeof v === 'string' && (v.startsWith('text/') || v.includes('json') || v.includes('xml')) },
-        { label: '图片', test: (v) => typeof v === 'string' && v.startsWith('image/') },
+        {
+          label: '文本',
+          test: (v) =>
+            typeof v === 'string' &&
+            (v.startsWith('text/') || v.includes('json') || v.includes('xml')),
+        },
+        {
+          label: '图片',
+          test: (v) => typeof v === 'string' && v.startsWith('image/'),
+        },
         { label: 'PDF', test: (v) => v === 'application/pdf' },
       ],
     },
@@ -768,7 +776,8 @@ export const connectorConfig: CrudConfig = {
       return apiClient.post('/platform/v1/connectors', {
         connection_id: trimmed(values.connection_id),
         provider: trimmed(values.provider),
-        display_name: trimmed(values.display_name) || trimmed(values.connection_id),
+        display_name:
+          trimmed(values.display_name) || trimmed(values.connection_id),
         scopes,
         secret_ref: maybe(values.secret_ref),
         credential: hasCredential ? credential : undefined,
@@ -823,13 +832,7 @@ export const webhookConfig: CrudConfig = {
   entityLabel: 'Webhook 订阅',
   listPath: '/platform/v1/webhooks',
   idField: 'subscription_id',
-  columns: [
-    'subscription_id',
-    'url',
-    'topics',
-    'status',
-    'created_at',
-  ],
+  columns: ['subscription_id', 'url', 'topics', 'status', 'created_at'],
   fields: [
     {
       key: 'url',

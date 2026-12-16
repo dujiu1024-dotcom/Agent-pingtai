@@ -4,7 +4,9 @@ import unittest
 
 from agent_platform.control_plane.registry import InMemoryRegistryRepository, RegistryService
 from agent_platform.control_plane.skill_manifest import (
-    SkillManifestError, create_skill_draft, parse_skill_document,
+    SkillManifestError,
+    create_skill_draft,
+    parse_skill_document,
     validate_skill_bundle_paths,
 )
 

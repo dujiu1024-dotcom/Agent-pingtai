@@ -1,4 +1,3 @@
-// @ts-nocheck
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
@@ -50,10 +49,16 @@ export function LoginPage() {
   if (!enabled) {
     return <Navigate to="/workspace/overview" replace />
   }
-  if (status === 'loading') return <div className="bootstrap-screen"><LoadingState label="正在校验登录会话" /></div>
+  if (status === 'loading')
+    return (
+      <div className="bootstrap-screen">
+        <LoadingState label="正在校验登录会话" />
+      </div>
+    )
   if (status === 'authenticated') {
     const from = (location.state as { from?: string } | null)?.from
-    const safeFrom = from?.startsWith('/') && !from.startsWith('//') ? from : undefined
+    const safeFrom =
+      from?.startsWith('/') && !from.startsWith('//') ? from : undefined
     return <Navigate to={safeFrom || '/workspace/overview'} replace />
   }
 
@@ -139,7 +144,12 @@ export function InitializePage() {
   if (!enabled) {
     return <Navigate to="/workspace/overview" replace />
   }
-  if (status === 'loading') return <div className="bootstrap-screen"><LoadingState label="正在校验登录会话" /></div>
+  if (status === 'loading')
+    return (
+      <div className="bootstrap-screen">
+        <LoadingState label="正在校验登录会话" />
+      </div>
+    )
   if (status === 'authenticated') {
     return <Navigate to="/workspace/overview" replace />
   }

@@ -5,11 +5,11 @@ import unittest
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
-from agent_platform.runtime.workbench_tasks import RunExecutionWorker
 from agent_platform.runtime.production_composition import (
     ProductionRunExecution,
     build_production_run_execution,
 )
+from agent_platform.runtime.workbench_tasks import RunExecutionWorker
 
 
 class FakeRunStore:
@@ -24,7 +24,7 @@ class ClaimedTaskDisappearsStore(FakeRunStore):
 
     async def claim_workbench_tasks(self, worker_id, *, limit, lease_seconds):
         self.claim_args = (worker_id, limit, lease_seconds)
-        return [SimpleNamespace(tenant_id="tenant-a", run_id="run-1")]
+        return [SimpleNamespace(tenant_id="tenant-a", run_id="run-1", lease_token=1)]
 
     async def get_run_record(self, tenant_id, run_id):
         return {"task_id": "task-1"}
@@ -32,7 +32,7 @@ class ClaimedTaskDisappearsStore(FakeRunStore):
     async def get_task_record(self, tenant_id, run_id):
         return None
 
-    async def release_lease(self, tenant_id, run_id, worker_id):
+    async def release_lease(self, tenant_id, run_id, worker_id, *, lease_token=None):
         self.released.append((tenant_id, run_id, worker_id))
 
 
@@ -45,6 +45,18 @@ class FakeLimiter:
     @asynccontextmanager
     async def slot(self, **_kwargs):
         yield
+
+
+def _stub_platform_app():
+    """Minimal stand-in for create_platform_app, including the web routes that
+    production's post-assembly route health check requires."""
+    from fastapi import FastAPI
+
+    from agent_platform.web.app import create_platform_web_router
+
+    app = FastAPI()
+    app.include_router(create_platform_web_router())
+    return app
 
 
 class ProductionRunCompositionTests(unittest.IsolatedAsyncioTestCase):
@@ -173,11 +185,10 @@ class TrustedBuilderDiscoveryTests(unittest.TestCase):
 
 class ProductionEntrypointWiringTests(unittest.TestCase):
     def test_api_role_can_disable_in_process_run_worker(self):
-        import os
         import asyncio
+        import os
         from unittest.mock import patch
 
-        from fastapi import FastAPI
         from agent_platform.production_config import ProductionSettings
 
         settings = ProductionSettings(
@@ -191,7 +202,7 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
             "ALLOWED_ORIGINS": "https://platform.example.com",
             "AGENT_PLATFORM_RUN_WORKER_ENABLED": "false",
         }), patch(
-            "agent_platform.production.create_platform_app", return_value=FastAPI()
+            "agent_platform.production.create_platform_app", return_value=_stub_platform_app()
         ):
             from agent_platform.production import create_production_app
             app = create_production_app(
@@ -209,8 +220,8 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        from fastapi import FastAPI
         from redis.asyncio import Redis
+
         from agent_platform.production_config import ProductionSettings
 
         fake_redis = SimpleNamespace(ping=lambda: True)
@@ -231,7 +242,7 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
             patch.dict(os.environ, environment),
             patch.object(Redis, "from_url", return_value=fake_redis),
             patch.object(production, "load_trusted_workflow_compiler_resolver", return_value=None),
-            patch.object(production, "create_platform_app", return_value=FastAPI()) as create_app,
+            patch.object(production, "create_platform_app", return_value=_stub_platform_app()) as create_app,
         ):
             app = production.create_production_app(
                 settings=settings,
@@ -263,7 +274,6 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
         import os
         from unittest.mock import patch
 
-        from fastapi import FastAPI
         from agent_platform.production_config import ProductionSettings
 
         fake_redis = SimpleNamespace(ping=lambda: True)
@@ -309,7 +319,7 @@ class ProductionEntrypointWiringTests(unittest.TestCase):
             return runtime
 
         with patch.object(
-            production, "create_platform_app", return_value=FastAPI()
+            production, "create_platform_app", return_value=_stub_platform_app()
         ) as create_platform_app:
             app = production.create_production_app(
                 settings=settings,

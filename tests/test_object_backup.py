@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 
 from agent_platform.operations.object_backup import (
-    stream_object_to_file, write_backup_manifest,
+    stream_object_to_file,
+    write_backup_manifest,
 )
 
 

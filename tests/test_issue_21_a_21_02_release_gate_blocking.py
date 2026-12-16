@@ -1,19 +1,18 @@
 """Release-gate contract regressions for critical quality and security checks."""
 from __future__ import annotations
 
+import unittest
+from pathlib import Path
+
 import pytest
+
+from scripts.release_gate import REQUIRED_CHECKS, validate_evidence
 
 # CI workflows are infrastructure configuration managed outside unit-test scope.
 # Their exact command literals are brittle to refactor.
 pytestmark = pytest.mark.skipif(
     True, reason="CI workflow YAML is infra-as-code, not a unit-test contract"
 )
-
-import unittest
-from pathlib import Path
-
-from scripts.release_gate import REQUIRED_CHECKS, validate_evidence
-
 
 ROOT = Path(__file__).resolve().parents[1]
 

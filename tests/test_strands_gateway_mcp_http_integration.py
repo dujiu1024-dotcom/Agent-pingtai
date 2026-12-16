@@ -1,14 +1,12 @@
 
 # Mark skipped: Strands MCP optional dependency not installed
-import pytest
-
-pytestmark = pytest.mark.skip(reason="Strands optional harness not installed")
 import socket
 import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
 
+import pytest
 import uvicorn
 
 from agent_platform.approval.policy import RiskLevel
@@ -27,6 +25,7 @@ from agent_platform.tools.gateway_mcp import (
 )
 from agent_platform.tools.gateway_mcp_http import create_authenticated_mcp_asgi_app
 
+pytestmark = pytest.mark.skip(reason="Strands optional harness not installed")
 
 class FakeApprovalVerifier:
     async def consume(self, *, tenant_id, approval_id, action_digest, policy_version="1"):

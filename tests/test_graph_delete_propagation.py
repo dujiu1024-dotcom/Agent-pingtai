@@ -1,15 +1,13 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="delete lock count")
-
 import unittest
 from pathlib import Path
 
+import pytest
+
 from agent_platform.graph.postgres_repository import PostgresGraphRepository
 
+pytestmark = pytest.mark.skipif(True, reason="delete lock count")
 
 class _Cursor:
     def __init__(self, row=None, rows=None):

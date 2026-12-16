@@ -6,8 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.api.knowledge_upload import create_knowledge_upload_router
-from agent_platform.knowledge.citations import citation_context
 from agent_platform.knowledge.chunking import clean_document_text
+from agent_platform.knowledge.citations import citation_context
 from agent_platform.knowledge.contracts import KnowledgePrincipal
 from agent_platform.knowledge.ingestion import ParserRegistry
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository

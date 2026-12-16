@@ -53,23 +53,48 @@ jobs:
         run: pnpm build
       - name: Parallel rollout artifact build
         if: always()
-        run: pnpm exec vite build --mode parallel
+        run: pnpm exec vite build --mode parallel --outDir ../agent_platform/web/static-parallel
       - name: Verify production and parallel artifacts are isolated and complete
         if: always()
         run: node scripts/verify-parallel-artifact.mjs
       - name: Install Playwright browser
         if: always()
-        run: pnpm exec playwright install --with-deps chromium
-      - name: Core UI E2E (desktop, tablet and mobile)
+        run: |
+          # Hosted runner images occasionally carry a third-party apt source that
+          # fails apt-get update (e.g. packages.microsoft.com 403), which makes
+          # `--with-deps` exit before the browser is downloaded. Fall back to a
+          # browser-only install so a broken mirror cannot fail every UI test with
+          # "Executable doesn't exist".
+          pnpm exec playwright install --with-deps chromium \
+            || pnpm exec playwright install chromium
+      - name: Resolve optional E2E environment
         if: always()
         env:
-          PLATFORM_E2E_BASE_URL: ${{ vars.PLATFORM_E2E_BASE_URL }}
-          PLATFORM_E2E_TENANT_ID: ${{ secrets.PLATFORM_E2E_TENANT_ID }}
-          PLATFORM_E2E_EMAIL: ${{ secrets.PLATFORM_E2E_EMAIL }}
-          PLATFORM_E2E_PASSWORD: ${{ secrets.PLATFORM_E2E_PASSWORD }}
-          PLATFORM_E2E_MODEL_TEMPLATE_ID: ${{ vars.PLATFORM_E2E_MODEL_TEMPLATE_ID }}
-          PLATFORM_E2E_PROJECT_ID: ${{ vars.PLATFORM_E2E_PROJECT_ID }}
-          PLATFORM_E2E_SESSION_ID: ${{ vars.PLATFORM_E2E_SESSION_ID }}
+          RAW_BASE_URL: ${{ vars.PLATFORM_E2E_BASE_URL }}
+          RAW_TENANT_ID: ${{ secrets.PLATFORM_E2E_TENANT_ID }}
+          RAW_EMAIL: ${{ secrets.PLATFORM_E2E_EMAIL }}
+          RAW_PASSWORD: ${{ secrets.PLATFORM_E2E_PASSWORD }}
+          RAW_MODEL_TEMPLATE_ID: ${{ vars.PLATFORM_E2E_MODEL_TEMPLATE_ID }}
+          RAW_PROJECT_ID: ${{ vars.PLATFORM_E2E_PROJECT_ID }}
+          RAW_SESSION_ID: ${{ vars.PLATFORM_E2E_SESSION_ID }}
+        run: |
+          # Unset repository variables and secrets arrive as empty strings. Passing
+          # them through would override the Playwright defaults and disable the
+          # built-in webServer, so only non-empty values are exported.
+          inject() {
+            if [ -n "${2:-}" ]; then
+              echo "$1=$2" >> "$GITHUB_ENV"
+            fi
+          }
+          inject PLATFORM_E2E_BASE_URL "$RAW_BASE_URL"
+          inject PLATFORM_E2E_TENANT_ID "$RAW_TENANT_ID"
+          inject PLATFORM_E2E_EMAIL "$RAW_EMAIL"
+          inject PLATFORM_E2E_PASSWORD "$RAW_PASSWORD"
+          inject PLATFORM_E2E_MODEL_TEMPLATE_ID "$RAW_MODEL_TEMPLATE_ID"
+          inject PLATFORM_E2E_PROJECT_ID "$RAW_PROJECT_ID"
+          inject PLATFORM_E2E_SESSION_ID "$RAW_SESSION_ID"
+      - name: Core UI E2E (desktop, tablet and mobile)
+        if: always()
         run: pnpm test:e2e
       - name: Upload Playwright report
         if: always()
@@ -98,6 +123,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
       - name: Install Chromium
-        run: pnpm exec playwright install --with-deps chromium
+        run: |
+          pnpm exec playwright install --with-deps chromium \
+            || pnpm exec playwright install chromium
       - name: Auth and cutover E2E
         run: pnpm exec playwright test e2e/auth-cutover.spec.ts

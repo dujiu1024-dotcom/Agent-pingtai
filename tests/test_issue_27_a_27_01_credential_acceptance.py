@@ -70,6 +70,32 @@ class MemoryCredentialRepository:
         self.grants[(grant.tenant_id, grant.credential_id,
                      grant.consumer_type, grant.consumer_id)] = grant
 
+    async def create_with_audit(self, record: CredentialRecord, *, audit):
+        await self.create(record)
+        await audit.record(
+            tenant_id=record.tenant_id, actor_id=record.created_by,
+            action="credential.created", subject_id=record.credential_id,
+            outcome="succeeded", detail={"credential_type": record.credential_type},
+        )
+
+    async def grant_with_audit(self, grant: CredentialGrant, *, audit):
+        await self.grant(grant)
+        await audit.record(
+            tenant_id=grant.tenant_id, actor_id=grant.granted_by,
+            action="credential.granted", subject_id=grant.credential_id,
+            outcome="succeeded", detail={"consumer_id": grant.consumer_id},
+        )
+
+    async def revoke_with_audit(self, *, tenant_id, credential_id, actor_id, audit):
+        changed = await self.revoke(tenant_id=tenant_id, credential_id=credential_id)
+        if changed:
+            await audit.record(
+                tenant_id=tenant_id, actor_id=actor_id,
+                action="credential.revoked", subject_id=credential_id,
+                outcome="succeeded", detail={},
+            )
+        return changed
+
     async def get_grant(self, *, tenant_id, credential_id, consumer_type, consumer_id):
         return self.grants.get((tenant_id, credential_id, consumer_type, consumer_id))
 

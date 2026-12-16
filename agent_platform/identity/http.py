@@ -172,10 +172,12 @@ class IdentityASGIMiddleware:
 
     @staticmethod
     def _normalize_origin(value: str) -> str:
-        parsed = urlsplit(value)
-        if not parsed.netloc or parsed.path or parsed.query or parsed.fragment:
-            raise ValueError("CORS origins must be exact origins")
-        return f"{parsed.scheme or 'https'}://{parsed.netloc.lower()}"
+        # 与 production_config / api.app 共用同一套 exact-origin 解析。
+        from agent_platform.configuration.environment import exact_origin
+        try:
+            return exact_origin(value)
+        except ValueError as exc:
+            raise ValueError("CORS origins must be exact origins") from exc
 
     @staticmethod
     def _is_localhost_origin(origin: str) -> bool:

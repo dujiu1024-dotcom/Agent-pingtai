@@ -439,7 +439,9 @@ export function Dashboard() {
       to: '/workspace/tasks',
       label: '成功率',
       value: successRate !== undefined ? `${successRate.toFixed(1)}%` : '—',
-      note: allTasks.length ? `${doneCount}/${allTasks.length} 已完成` : '暂无任务',
+      note: allTasks.length
+        ? `${doneCount}/${allTasks.length} 已完成`
+        : '暂无任务',
       noteMuted: true,
       icon: <CheckCircle2 size={16} strokeWidth={2} />,
       tone: 'green' as const,
@@ -625,7 +627,9 @@ export function Dashboard() {
                           : '更新时间未知'}
                       </small>
                     </div>
-                    <span className={`status-pill status-${status.toLowerCase()}`}>
+                    <span
+                      className={`status-pill status-${status.toLowerCase()}`}
+                    >
                       {statusLabel(status)}
                     </span>
                   </li>
@@ -658,7 +662,9 @@ export function Dashboard() {
           <header className="card-heading">
             <h2>系统概览</h2>
             <div className="overview-actions">
-              {healthLabel && <span className="status-pill">{healthLabel}</span>}
+              {healthLabel && (
+                <span className="status-pill">{healthLabel}</span>
+              )}
               <select
                 className="mini-select"
                 aria-label="时间范围"
@@ -769,7 +775,9 @@ export function Dashboard() {
               {recentEvents.slice(0, 3).map((event) => (
                 <li key={event.event_id}>
                   <span className="feed-dot" aria-hidden="true" />
-                  <time>{new Date(event.occurred_at).toLocaleTimeString()}</time>
+                  <time>
+                    {new Date(event.occurred_at).toLocaleTimeString()}
+                  </time>
                   <span>
                     {event.model_key} · {number(event.total_tokens)} tokens
                   </span>

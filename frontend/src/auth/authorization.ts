@@ -30,8 +30,9 @@ export function hasAnyPermission(
   subject: PermissionSubject | null | undefined,
   permissions: readonly string[] = [],
 ): boolean {
-  return permissions.length === 0 || permissions.some((permission) =>
-    hasPermission(subject, permission),
+  return (
+    permissions.length === 0 ||
+    permissions.some((permission) => hasPermission(subject, permission))
   )
 }
 

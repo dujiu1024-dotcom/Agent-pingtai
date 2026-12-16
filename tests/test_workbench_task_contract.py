@@ -9,6 +9,7 @@ class WorkbenchTaskContractTests(unittest.TestCase):
         try:
             from fastapi import FastAPI
             from fastapi.testclient import TestClient
+
             from agent_platform.api.workbench import create_workbench_router
         except ImportError:
             self.skipTest("FastAPI is required for workbench API contract tests")

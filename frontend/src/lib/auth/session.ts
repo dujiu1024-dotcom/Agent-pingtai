@@ -28,12 +28,19 @@ export async function fetchSession(): Promise<SessionInfo | null> {
   }
 }
 
+export interface LoginResult {
+  authenticated: boolean
+  tenant_id: string
+  expires_at: string
+  csrf_header?: string
+}
+
 export async function login(input: {
   tenantId: string
   email: string
   password: string
-}): Promise<void> {
-  await authClient.post('/auth/login', {
+}): Promise<LoginResult> {
+  return authClient.post<LoginResult>('/auth/login', {
     tenant_id: input.tenantId.trim(),
     email: input.email.trim(),
     password: input.password,

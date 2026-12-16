@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 
 from agent_platform.observability.trace_context import current_trace_context
-from agent_platform.observability.trace_spans import current_trace_span
 from agent_platform.observability.trace_middleware import TraceContextASGIMiddleware
+from agent_platform.observability.trace_spans import current_trace_span
 
 
 class TraceContextMiddlewareTests(unittest.IsolatedAsyncioTestCase):

@@ -2,11 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { apiClient } from '@/lib/api'
-import {
-  displayValue,
-  fieldLabel,
-  localizedJson,
-} from '@/lib/i18n/labels'
+import { displayValue, fieldLabel, localizedJson } from '@/lib/i18n/labels'
 import { EmptyState, ErrorState, LoadingState } from '@/components/States'
 import { Pagination } from '@/components/Pagination'
 
@@ -25,7 +21,8 @@ function toList(raw: unknown): unknown[] {
 
 function cell(key: string, v: unknown): ReactNode {
   if (v === null || v === undefined) return '—'
-  if (Array.isArray(v)) return v.map((item) => displayValue(key, item)).join('、')
+  if (Array.isArray(v))
+    return v.map((item) => displayValue(key, item)).join('、')
   if (typeof v === 'object') {
     try {
       const keys = Object.keys(v as Record<string, unknown>)
@@ -92,10 +89,7 @@ export function GenericListPage(props: GenericListPageProps) {
   const rows = toList(q.data)
   const totalPages = Math.max(1, Math.ceil(rows.length / pageSize))
   const safePage = Math.min(page, totalPages)
-  const pagedRows = rows.slice(
-    (safePage - 1) * pageSize,
-    safePage * pageSize,
-  )
+  const pagedRows = rows.slice((safePage - 1) * pageSize, safePage * pageSize)
 
   return (
     <section className="page-content">
@@ -120,18 +114,20 @@ export function GenericListPage(props: GenericListPageProps) {
               <tbody>
                 {pagedRows.map((row, i) => (
                   <tr key={i}>
-                    {Object.entries(row as Record<string, unknown>).map(([k, v]) => (
-                      <td
-                        key={k}
-                        className={
-                          k.endsWith('_at') || k.endsWith('_id')
-                            ? 'cell-nowrap'
-                            : undefined
-                        }
-                      >
-                        {cell(k, v)}
-                      </td>
-                    ))}
+                    {Object.entries(row as Record<string, unknown>).map(
+                      ([k, v]) => (
+                        <td
+                          key={k}
+                          className={
+                            k.endsWith('_at') || k.endsWith('_id')
+                              ? 'cell-nowrap'
+                              : undefined
+                          }
+                        >
+                          {cell(k, v)}
+                        </td>
+                      ),
+                    )}
                   </tr>
                 ))}
               </tbody>

@@ -4,7 +4,9 @@ import unittest
 
 from agent_platform.control_plane.registry import InMemoryRegistryRepository, RegistryService
 from agent_platform.runtime.registry_snapshot import (
-    InMemoryRunSnapshotStore, RunRegistrySnapshot, RunRegistrySnapshotService,
+    InMemoryRunSnapshotStore,
+    RunRegistrySnapshot,
+    RunRegistrySnapshotService,
 )
 
 

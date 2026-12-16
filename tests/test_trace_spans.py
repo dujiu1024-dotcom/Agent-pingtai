@@ -5,7 +5,8 @@ import unittest
 
 from agent_platform.observability.trace_context import TraceContext, TraceContextScope
 from agent_platform.observability.trace_spans import (
-    current_trace_span, trace_span,
+    current_trace_span,
+    trace_span,
 )
 
 

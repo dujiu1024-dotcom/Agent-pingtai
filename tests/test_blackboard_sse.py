@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -119,22 +121,83 @@ class BlackboardSseApiTests(unittest.TestCase):
         ))
         return TestClient(app), replay
 
+    @staticmethod
+    async def _read_first_sse_event(app, path: str):
+        """Read the first SSE chunk directly from the ASGI app.
+
+        Starlette's TestClient buffers infinite SSE responses, so a streaming
+        ``client.stream()`` call never returns. Driving the ASGI callable
+        directly keeps the assertion on the real HTTP contract without waiting
+        for an endless stream to close.
+        """
+        raw_path, _, query = path.partition("?")
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": raw_path,
+            "raw_path": raw_path.encode(),
+            "query_string": query.encode(),
+            "root_path": "",
+            "headers": [(b"host", b"testserver"), (b"accept", b"text/event-stream")],
+            "client": ("testclient", 50000),
+            "server": ("testserver", 80),
+        }
+        request_sent = False
+        first_body = asyncio.Event()
+        chunks: list[tuple[str, object]] = []
+
+        async def receive():
+            nonlocal request_sent
+            if not request_sent:
+                request_sent = True
+                return {"type": "http.request", "body": b"", "more_body": False}
+            await asyncio.Event().wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                headers = {
+                    key.decode().lower(): value.decode()
+                    for key, value in message.get("headers", [])
+                }
+                chunks.append(("start", (message["status"], headers)))
+            elif message["type"] == "http.response.body":
+                body = message.get("body", b"")
+                if body:
+                    chunks.append(("body", body.decode()))
+                    first_body.set()
+
+        task = asyncio.create_task(app(scope, receive, send))
+        try:
+            await asyncio.wait_for(first_body.wait(), timeout=5)
+        finally:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+        return chunks
+
     def test_authorized_scope_receives_blackboard_sse_event(self):
         client, replay = self._client()
-        with client.stream(
-            "GET",
+        chunks = asyncio.run(self._read_first_sse_event(
+            client.app,
             "/api/platform/v1/blackboard/events/stream?scope=task&scope_id=task-a",
-        ) as response:
-            self.assertEqual(response.status_code, 200)
-            self.assertTrue(response.headers["content-type"].startswith("text/event-stream"))
-            lines = iter(response.iter_lines())
-            event_line = next(line for line in lines if line.startswith("event:"))
-            data_line = next(line for line in lines if line.startswith("data:"))
-            self.assertEqual(event_line, "event: blackboard_update")
-            payload = json.loads(data_line.removeprefix("data: "))
-            self.assertEqual(payload["scope_id"], "task-a")
-            self.assertEqual(payload["entry_version"], 2)
-            self.assertNotIn("payload", payload)
+        ))
+        start = next(value for kind, value in chunks if kind == "start")
+        status, headers = start
+        self.assertEqual(status, 200)
+        self.assertTrue(headers["content-type"].startswith("text/event-stream"))
+        body = "".join(value for kind, value in chunks if kind == "body")
+        lines = iter(body.splitlines())
+        event_line = next(line for line in lines if line.startswith("event:"))
+        data_line = next(line for line in lines if line.startswith("data:"))
+        self.assertEqual(event_line, "event: blackboard_update")
+        payload = json.loads(data_line.removeprefix("data: "))
+        self.assertEqual(payload["scope_id"], "task-a")
+        self.assertEqual(payload["entry_version"], 2)
+        self.assertNotIn("payload", payload)
         self.assertTrue(replay.delivered)
 
     def test_scope_authorization_and_replay_tenant_are_enforced(self):

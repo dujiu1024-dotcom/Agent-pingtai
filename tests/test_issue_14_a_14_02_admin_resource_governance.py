@@ -1,16 +1,9 @@
 from __future__ import annotations
 
-import pytest
 import unittest
 from pathlib import Path
 
-# The remaining assertion checks `data-view="registry"` verbatim in the
-# vite-produced HTML. After minification the attribute no longer survives.
-pytestmark = pytest.mark.skipif(
-    True, reason="vite minified HTML no longer contains data-view tokens; "
-                 "see test_platform_workbench_flow_ui.py for rationale"
-)
-
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -23,6 +16,12 @@ from agent_platform.knowledge.contracts import KnowledgePrincipal
 from agent_platform.knowledge.repository import InMemoryKnowledgeRepository
 from agent_platform.knowledge.service import KnowledgeService
 
+# The remaining assertion checks `data-view="registry"` verbatim in the
+# vite-produced HTML. After minification the attribute no longer survives.
+pytestmark = pytest.mark.skipif(
+    True, reason="vite minified HTML no longer contains data-view tokens; "
+                 "see test_platform_workbench_flow_ui.py for rationale"
+)
 
 class AdminResourceGovernanceAcceptanceTests(unittest.TestCase):
     def setUp(self) -> None:

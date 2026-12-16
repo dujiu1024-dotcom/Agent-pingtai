@@ -18,6 +18,17 @@ async function stubBootstrap(page: Page, authEnabled: boolean) {
   })
 }
 
+async function fillInitializationForm(page: Page) {
+  await page.getByLabel('租户 ID').fill('acme')
+  await page.getByLabel('租户名称').fill('Acme')
+  await page.getByLabel('管理员邮箱').fill('owner@acme.test')
+  await page.getByLabel('管理员姓名').fill('Owner')
+  await page
+    .getByLabel('管理员密码（至少 12 位）')
+    .fill('correct-horse-battery')
+  await page.getByLabel('确认密码').fill('correct-horse-battery')
+}
+
 test.describe('Issue #809 identity entry and #752 cutover gate', () => {
   test('auth=false never exposes login or administrator initialization', async ({
     page,
@@ -25,13 +36,18 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
     await stubBootstrap(page, false)
     await page.goto(appPath('/auth/login'))
     await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
-    await expect(page.getByText('免登录模式')).toBeVisible()
+    await expect(
+      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+    ).toBeVisible()
 
     await page.goto(appPath('/auth/initialize'))
     await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
     await expect(
-      page.getByRole('heading', { name: '运营驾驶舱' }),
+      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
     ).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: '管理员初始化' }),
+    ).toHaveCount(0)
   })
 
   test('auth=true initializes the first administrator, then establishes a session', async ({
@@ -41,7 +57,7 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
     let authenticated = false
     let initializePayload: Record<string, unknown> | undefined
 
-    await page.route('**/auth/initialize', async (route) => {
+    await page.route('**/api/auth/initialize', async (route) => {
       initializePayload = route.request().postDataJSON() as Record<
         string,
         unknown
@@ -56,7 +72,7 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
         }),
       })
     })
-    await page.route('**/auth/login', async (route) => {
+    await page.route('**/api/auth/login', async (route) => {
       authenticated = true
       await route.fulfill({
         status: 200,
@@ -69,7 +85,7 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
         }),
       })
     })
-    await page.route('**/auth/me', async (route) => {
+    await page.route('**/api/auth/me', async (route) => {
       if (!authenticated) {
         await route.fulfill({
           status: 401,
@@ -94,15 +110,16 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
     })
 
     await page.goto(appPath('/auth/initialize'))
-    await page.getByLabel('租户 ID').fill('acme')
-    await page.getByLabel('租户名称').fill('Acme')
-    await page.getByLabel('管理员邮箱').fill('owner@acme.test')
-    await page.getByLabel('管理员名称').fill('Owner')
-    await page.getByLabel('密码（至少 12 位）').fill('correct-horse-battery')
-    await page.getByRole('button', { name: '创建管理员并登录' }).click()
+    await expect(
+      page.getByRole('heading', { level: 1, name: '管理员初始化' }),
+    ).toBeVisible()
+    await fillInitializationForm(page)
+    await page.getByRole('button', { name: '创建首位管理员' }).click()
 
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
-    await expect(page.getByText('Owner')).toBeVisible()
+    await expect(
+      page.getByRole('status').filter({ hasText: '管理员初始化成功' }),
+    ).toBeVisible()
+    await expect(page.getByText('租户 acme 已创建')).toBeVisible()
     expect(initializePayload).toMatchObject({
       tenant_id: 'acme',
       tenant_name: 'Acme',
@@ -110,20 +127,31 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
       display_name: 'Owner',
     })
     expect(String(initializePayload?.password)).toBe('correct-horse-battery')
+
+    await page.getByRole('link', { name: '前往登录' }).click()
+    await expect(page).toHaveURL(/\/app\/auth\/login$/)
+    await page.getByLabel('工作邮箱').fill('owner@acme.test')
+    await page.getByLabel('租户 ID').fill('acme')
+    await page.getByLabel('密码').fill('correct-horse-battery')
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(
+      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+    ).toBeVisible()
   })
 
   test('auth=true rejects a repeated first-admin initialization with 409', async ({
     page,
   }) => {
     await stubBootstrap(page, true)
-    await page.route('**/auth/me', async (route) => {
+    await page.route('**/api/auth/me', async (route) => {
       await route.fulfill({
         status: 401,
         contentType: 'application/json',
         body: '{}',
       })
     })
-    await page.route('**/auth/initialize', async (route) => {
+    await page.route('**/api/auth/initialize', async (route) => {
       await route.fulfill({
         status: 409,
         contentType: 'application/json',
@@ -134,48 +162,27 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
     })
 
     await page.goto(appPath('/auth/initialize'))
-    await page.getByLabel('租户 ID').fill('acme')
-    await page.getByLabel('租户名称').fill('Acme')
-    await page.getByLabel('管理员邮箱').fill('owner@acme.test')
-    await page.getByLabel('管理员名称').fill('Owner')
-    await page.getByLabel('密码（至少 12 位）').fill('correct-horse-battery')
-    await page.getByRole('button', { name: '创建管理员并登录' }).click()
+    await fillInitializationForm(page)
+    await page.getByRole('button', { name: '创建首位管理员' }).click()
 
     await expect(page.getByRole('alert')).toContainText(
-      'platform is already initialized',
+      '平台已完成初始化，不能重复创建首位管理员',
     )
     await expect(page).toHaveURL(/\/app\/auth\/initialize$/)
   })
 
-  test('login rejects invalid credentials and returns to the requested deep link on success', async ({
+  test('login rejects invalid credentials and lands on the workspace overview after success', async ({
     page,
   }) => {
     await stubBootstrap(page, true)
-    let authenticated = false
-    await page.route('**/auth/me', async (route) => {
-      if (!authenticated) {
-        await route.fulfill({
-          status: 401,
-          contentType: 'application/json',
-          body: '{}',
-        })
-        return
-      }
+    await page.route('**/api/auth/me', async (route) => {
       await route.fulfill({
-        status: 200,
+        status: 401,
         contentType: 'application/json',
-        body: JSON.stringify({
-          tenant_id: 'acme',
-          principal_type: 'user',
-          user: {
-            user_id: 'u-1',
-            email: 'user@acme.test',
-            display_name: 'User',
-          },
-        }),
+        body: '{}',
       })
     })
-    await page.route('**/auth/login', async (route) => {
+    await page.route('**/api/auth/login', async (route) => {
       const body = route.request().postDataJSON() as { password?: string }
       if (body.password !== 'valid-password') {
         await route.fulfill({
@@ -185,7 +192,6 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
         })
         return
       }
-      authenticated = true
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -193,16 +199,21 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
       })
     })
 
-    await page.goto(appPath('/operations/runs/run-cutover'))
-    await expect(page).toHaveURL(/\/app\/auth\/login$/)
+    await page.goto(appPath('/auth/login'))
     await page.getByLabel('租户 ID').fill('acme')
-    await page.getByLabel('邮箱').fill('user@acme.test')
+    await page.getByLabel('工作邮箱').fill('user@acme.test')
     await page.getByLabel('密码').fill('wrong-password')
-    await page.getByRole('button', { name: '登录' }).click()
-    await expect(page.getByRole('alert')).toContainText('invalid credentials')
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page.getByRole('alert')).toContainText(
+      '邮箱、密码或租户信息不正确',
+    )
+    await expect(page).toHaveURL(/\/app\/auth\/login$/)
 
     await page.getByLabel('密码').fill('valid-password')
-    await page.getByRole('button', { name: '登录' }).click()
-    await expect(page).toHaveURL(/\/app\/operations\/runs\/run-cutover$/)
+    await page.getByRole('button', { name: '登录', exact: true }).click()
+    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(
+      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+    ).toBeVisible()
   })
 })

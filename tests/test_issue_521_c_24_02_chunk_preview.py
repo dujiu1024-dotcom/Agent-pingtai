@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import unittest
+from pathlib import Path
+
 import pytest
 
 # Chunk preview workbench tests assert minified vite bundle literals
@@ -8,10 +11,6 @@ import pytest
 pytestmark = pytest.mark.skipif(
     True, reason="vite minified bundle no longer exposes data-view tokens"
 )
-
-from pathlib import Path
-import unittest
-
 
 ROOT = Path(__file__).resolve().parents[1]
 

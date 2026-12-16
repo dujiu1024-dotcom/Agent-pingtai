@@ -14,18 +14,21 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
+from tests.pg_migrations import reset_and_apply_migrations
+
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
 REDIS_URL = os.environ.get("AGENT_PLATFORM_TEST_REDIS_URL")
 
 if DSN and REDIS_URL:
     from psycopg import AsyncConnection
     from psycopg.rows import dict_row
+
+    from agent_platform.blackboard.postgres_repository import PostgresBlackboardRepository
+    from agent_platform.contracts import BlackboardEntry, EntryKind, EntryStatus, Scope
     from agent_platform.events.consumer import RedisStreamsConsumer
     from agent_platform.events.outbox import OutboxRelay, PostgresOutboxStore
     from agent_platform.events.receipts import PostgresEventReceiptStore
     from agent_platform.events.redis_streams import RedisStreamsTransport
-    from agent_platform.blackboard.postgres_repository import PostgresBlackboardRepository
-    from agent_platform.contracts import BlackboardEntry, EntryKind, EntryStatus, Scope
 
 
 @unittest.skipUnless(
@@ -35,14 +38,15 @@ if DSN and REDIS_URL:
 class RedisOutboxLossRecoveryTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tenant_id = f"outbox-loss-{uuid4().hex}"
-        self.topic = "integration.redis-loss-replay"
+        # The production Blackboard path emits its Outbox rows on this topic;
+        # the unique stream prefix keeps the recovery stream isolated.
+        self.topic = "blackboard.entry_proposed"
         self.stream_prefix = f"platform-outbox-loss-{uuid4().hex}"
         self.entry_id = str(uuid4())
 
         async with await AsyncConnection.connect(DSN, autocommit=True) as conn:
             migration_dir = Path("agent_platform/storage/postgres")
-            for migration_path in sorted(migration_dir.glob("*.sql")):
-                await conn.execute(migration_path.read_text(), prepare=False)
+            await reset_and_apply_migrations(conn, migration_dir)
 
         async def connect():
             return await AsyncConnection.connect(DSN, row_factory=dict_row)

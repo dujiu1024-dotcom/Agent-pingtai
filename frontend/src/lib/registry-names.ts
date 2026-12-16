@@ -15,8 +15,14 @@ export interface RegistryNameRow {
   status: string
 }
 
-const ALL_KINDS = ['agent', 'tool', 'skill', 'workflow', 'model_template', 'model_provider', 'routing_policy'] as const
-export type RegistryKind = typeof ALL_KINDS[number]
+export type RegistryKind =
+  | 'agent'
+  | 'tool'
+  | 'skill'
+  | 'workflow'
+  | 'model_template'
+  | 'model_provider'
+  | 'routing_policy'
 
 function fetchKind(kind: RegistryKind) {
   return apiClient.get<{ items: RegistryNameRow[] }>(
@@ -26,25 +32,60 @@ function fetchKind(kind: RegistryKind) {
 
 /** 缓存所有常用 kind 的 registry 列表，供映射使用。 */
 export function useRegistryCaches() {
-  const toolQ = useQuery({ queryKey: ['registry', 'tool'], queryFn: () => fetchKind('tool'), retry: false })
-  const skillQ = useQuery({ queryKey: ['registry', 'skill'], queryFn: () => fetchKind('skill'), retry: false })
-  const workflowQ = useQuery({ queryKey: ['registry', 'workflow'], queryFn: () => fetchKind('workflow'), retry: false })
-  const agentQ = useQuery({ queryKey: ['registry', 'agent'], queryFn: () => fetchKind('agent'), retry: false })
-  const modelQ = useQuery({ queryKey: ['registry', 'model_template'], queryFn: () => fetchKind('model_template'), retry: false })
-  const providerQ = useQuery({ queryKey: ['registry', 'model_provider'], queryFn: () => fetchKind('model_provider'), retry: false })
+  const toolQ = useQuery({
+    queryKey: ['registry', 'tool'],
+    queryFn: () => fetchKind('tool'),
+    retry: false,
+  })
+  const skillQ = useQuery({
+    queryKey: ['registry', 'skill'],
+    queryFn: () => fetchKind('skill'),
+    retry: false,
+  })
+  const workflowQ = useQuery({
+    queryKey: ['registry', 'workflow'],
+    queryFn: () => fetchKind('workflow'),
+    retry: false,
+  })
+  const agentQ = useQuery({
+    queryKey: ['registry', 'agent'],
+    queryFn: () => fetchKind('agent'),
+    retry: false,
+  })
+  const modelQ = useQuery({
+    queryKey: ['registry', 'model_template'],
+    queryFn: () => fetchKind('model_template'),
+    retry: false,
+  })
+  const providerQ = useQuery({
+    queryKey: ['registry', 'model_provider'],
+    queryFn: () => fetchKind('model_provider'),
+    retry: false,
+  })
 
   return {
     toolNames: useMemo(() => buildNameMap(toolQ.data?.items), [toolQ.data]),
     skillNames: useMemo(() => buildNameMap(skillQ.data?.items), [skillQ.data]),
-    workflowNames: useMemo(() => buildNameMap(workflowQ.data?.items), [workflowQ.data]),
+    workflowNames: useMemo(
+      () => buildNameMap(workflowQ.data?.items),
+      [workflowQ.data],
+    ),
     agentNames: useMemo(() => buildNameMap(agentQ.data?.items), [agentQ.data]),
-    modelTemplateNames: useMemo(() => buildNameMap(modelQ.data?.items), [modelQ.data]),
-    modelProviderNames: useMemo(() => buildNameMap(providerQ.data?.items), [providerQ.data]),
+    modelTemplateNames: useMemo(
+      () => buildNameMap(modelQ.data?.items),
+      [modelQ.data],
+    ),
+    modelProviderNames: useMemo(
+      () => buildNameMap(providerQ.data?.items),
+      [providerQ.data],
+    ),
   }
 }
 
 /** 把 registry items 数组转成 { [item_id]: definition.name } 映射表。 */
-export function buildNameMap(items: RegistryNameRow[] | undefined | null): Record<string, string> {
+export function buildNameMap(
+  items: RegistryNameRow[] | undefined | null,
+): Record<string, string> {
   const map: Record<string, string> = {}
   if (!items) return map
   for (const item of items) {

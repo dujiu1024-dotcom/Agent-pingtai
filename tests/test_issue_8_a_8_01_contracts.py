@@ -17,10 +17,6 @@ from agent_platform.control_plane.data_connectors import (
     DataConnectorService,
     InMemoryConnectorRepository,
 )
-from agent_platform.control_plane.legacy_conversation_adapter import (
-    LegacyConversationAdapter,
-    LegacyMappingError,
-)
 from agent_platform.control_plane.sessions_assets import (
     AssetStatus,
     InMemoryObjectStorage,
@@ -391,27 +387,6 @@ class ResourceAuditContractTests(unittest.TestCase):
             self.assertEqual(event["tenant_id"], "tenant-a")
             self.assertEqual(event["actor_id"], "user-a")
         self.assertNotIn("hello", str(audit.events))
-
-class LegacyAdapterContractTests(unittest.TestCase):
-    def test_legacy_mapping_requires_explicit_ownership_and_project_approval(self):
-        adapter = LegacyConversationAdapter()
-        row = {"conversation_id": "legacy-1", "owner_id": "user-a", "project_id": "old-project"}
-        with self.assertRaises(LegacyMappingError):
-            adapter.adapt_session(row, tenant_id="tenant-a")
-        with self.assertRaises(LegacyMappingError):
-            adapter.adapt_session(
-                {"conversation_id": "legacy-2"}, tenant_id="tenant-a",
-                approved_project_id="project-a",
-            )
-        mapped = adapter.adapt_session(
-            row, tenant_id="tenant-a", approved_project_id="project-a",
-        )
-        self.assertEqual(mapped.project_id, "project-a")
-        with self.assertRaises(LegacyMappingError):
-            adapter.adapt_message(
-                {"message_id": "legacy-msg", "role": "user", "content": "hi"},
-                tenant_id="tenant-a", session_id="", actor_id="user-a",
-            )
 
 
 class SessionFileVersionAuditTests(unittest.TestCase):

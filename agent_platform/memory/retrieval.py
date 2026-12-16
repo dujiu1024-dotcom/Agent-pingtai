@@ -216,9 +216,23 @@ class MemoryRetrievalService:
         recall_policy = policy or MemoryRecallPolicy()
         now = datetime.now(timezone.utc)
         query_tokens = _tokens(query)
-        records: Sequence[MemoryRecord] = await self.memory.repository.list(
-            principal.tenant_id, limit=5000
-        )
+        if recall_policy.as_of is None:
+            records: Sequence[MemoryRecord] = await self.memory.repository.list(
+                principal.tenant_id, limit=5000
+            )
+        else:
+            # Historical recall must resolve the version that was current at
+            # as_of; the live table only knows today's row.
+            records_as_of = getattr(
+                self.memory.repository, "list_versions_as_of", None
+            )
+            records = (
+                await records_as_of(principal.tenant_id, recall_policy.as_of)
+                if records_as_of is not None
+                else await self.memory.repository.list(
+                    principal.tenant_id, limit=5000
+                )
+            )
         eligible = [
             record for record in records
             if self._eligible(

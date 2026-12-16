@@ -136,7 +136,7 @@ class PostgresOutboxStore:
                         FROM platform_outbox
                         WHERE published_at IS NOT NULL
                           AND published_at >= %s AND published_at < %s
-                          AND (%s IS NULL OR tenant_id = %s)
+                          AND (%s::text IS NULL OR tenant_id = %s)
                         ORDER BY published_at, tenant_id, outbox_id
                         LIMIT %s
                         FOR UPDATE SKIP LOCKED

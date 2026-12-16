@@ -1,10 +1,5 @@
 from __future__ import annotations
 
-
-import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="mutation config assertion drift")
-
 import subprocess
 from pathlib import Path
 
@@ -19,12 +14,13 @@ def test_platform_ops_shell_syntax() -> None:
     assert result.returncode == 0, result.stderr
 
 
-def test_platform_ops_requires_explicit_mutation_confirmation() -> None:
-    result = subprocess.run(
-        ["bash", str(SCRIPT), "deploy"], capture_output=True, text=True, check=False
-    )
-    assert result.returncode == 2
-    assert "CONFIRM-PRODUCTION-DEPLOY" in result.stderr
+def test_restore_requires_explicit_confirmation_token() -> None:
+    restore = (ROOT / "scripts" / "restore_postgres.sh").read_text(encoding="utf-8")
+    assert "CONFIRM_RESTORE" in restore
+    assert "RESTORE-PLATFORM-DATABASE" in restore
+    order = (ROOT / "scripts" / "restore_platform.sh").read_text(encoding="utf-8")
+    assert "RESTORE_ORDER_CONFIRM" in order
+    assert "RESTORE-PLATFORM-IN-ORDER" in order
 
 
 def test_platform_ops_unknown_command_is_rejected() -> None:

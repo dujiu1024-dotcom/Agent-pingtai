@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
 
 const organizationPayload = {
   items: [
@@ -40,22 +41,38 @@ const accessPayload = {
   ],
 }
 
-async function stubBootstrap(page: import('@playwright/test').Page) {
+// 组织与成员 / 角色与权限仅在权限模式开放，需同时准备 auth.enabled=true 与会话。
+async function stubAuthMode(page: Page) {
   await page.route('**/api/platform/v1/bootstrap', async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({
-        auth: { enabled: false },
+        auth: { enabled: true },
         version: 'e2e',
         capabilities: [],
+      }),
+    })
+  })
+  await page.route('**/api/auth/me', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        tenant_id: 'acme',
+        principal_type: 'user',
+        user: {
+          user_id: 'u-1',
+          email: 'owner@acme.test',
+          display_name: 'Owner',
+        },
       }),
     })
   })
 }
 
 test('organization route renders live admin data', async ({ page }) => {
-  await stubBootstrap(page)
+  await stubAuthMode(page)
   await page.route('**/api/platform/v1/admin/organization', async (route) => {
     await route.fulfill({
       status: 200,
@@ -64,13 +81,24 @@ test('organization route renders live admin data', async ({ page }) => {
     })
   })
   await page.goto('/app/admin/organization')
-  await expect(page.getByRole('heading', { name: '组织与成员' })).toBeVisible()
+  await expect(
+    page.getByRole('heading', { level: 1, name: '组织与成员' }),
+  ).toBeVisible()
+
+  const tabs = page.getByRole('tablist', { name: '分区切换' })
+  await expect(tabs.getByRole('tab', { name: /租户/ })).toBeVisible()
+  await expect(tabs.getByRole('tab', { name: /成员账号/ })).toBeVisible()
+  // 每个分区同一时刻只渲染一个表格区块。
+  await expect(page.locator('.admin-section')).toHaveCount(1)
+  await expect(page.getByText('Acme')).toBeVisible()
+
+  await tabs.getByRole('tab', { name: /成员账号/ }).click()
   await expect(page.getByText('owner@acme.test')).toBeVisible()
-  await expect(page.locator('.admin-section')).toHaveCount(3)
+  await expect(page.locator('.admin-section')).toHaveCount(1)
 })
 
 test('RBAC route renders live access-control data', async ({ page }) => {
-  await stubBootstrap(page)
+  await stubAuthMode(page)
   await page.route('**/api/platform/v1/admin/access-control', async (route) => {
     await route.fulfill({
       status: 200,
@@ -79,7 +107,18 @@ test('RBAC route renders live access-control data', async ({ page }) => {
     })
   })
   await page.goto('/app/admin/access-control')
-  await expect(page.getByRole('heading', { name: '角色与权限' })).toBeVisible()
+  // /admin/access-control 是历史路径，当前规范路由为 /admin/rbac。
+  await expect(page).toHaveURL(/\/app\/admin\/rbac$/)
+  await expect(
+    page.getByRole('heading', { level: 1, name: '角色与权限' }),
+  ).toBeVisible()
+
+  const tabs = page.getByRole('tablist', { name: '分区切换' })
+  await expect(tabs.getByRole('tab')).toHaveCount(3)
+  await expect(page.locator('.admin-section')).toHaveCount(1)
+  await expect(page.getByText('所有者')).toBeVisible()
+
+  await tabs.getByRole('tab', { name: /角色权限/ }).click()
   await expect(page.getByText('platform.admin')).toBeVisible()
-  await expect(page.locator('.admin-section')).toHaveCount(3)
+  await expect(page.locator('.admin-section')).toHaveCount(1)
 })

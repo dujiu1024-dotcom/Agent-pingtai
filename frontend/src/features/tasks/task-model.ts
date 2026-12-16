@@ -25,12 +25,22 @@ export const TASK_LIST_COLUMNS = [
 ] as const
 export type TaskListColumnKey = (typeof TASK_LIST_COLUMNS)[number]['key']
 export const DEFAULT_TASK_LIST_COLUMNS: TaskListColumnKey[] = [
-  'title', 'status', 'priority', 'project', 'agent', 'created', 'run',
+  'title',
+  'status',
+  'priority',
+  'project',
+  'agent',
+  'created',
+  'run',
 ]
-export function normalizeTaskListColumns(value: string | null): TaskListColumnKey[] {
+export function normalizeTaskListColumns(
+  value: string | null,
+): TaskListColumnKey[] {
   if (!value) return [...DEFAULT_TASK_LIST_COLUMNS]
   const allowed = new Set<string>(TASK_LIST_COLUMNS.map((column) => column.key))
-  const selected = [...new Set(value.split(',').filter((key) => allowed.has(key)))] as TaskListColumnKey[]
+  const selected = [
+    ...new Set(value.split(',').filter((key) => allowed.has(key))),
+  ] as TaskListColumnKey[]
   return selected.includes('title') ? selected : ['title', ...selected]
 }
 export type TaskRecord = {
@@ -183,14 +193,22 @@ export function classifyRunEvents(events: RunEvent[]): {
   for (const event of events) {
     const type = event.type
     const payload =
-      event.payload && typeof event.payload === 'object' && !Array.isArray(event.payload)
+      event.payload &&
+      typeof event.payload === 'object' &&
+      !Array.isArray(event.payload)
         ? (event.payload as Record<string, unknown>)
         : null
     if (/(step|node|tool)[._:-]/i.test(type)) steps.push(event)
     if (
       /(log|error|exception)/i.test(type) ||
-      Boolean(payload && ['level', 'message', 'log', 'error', 'stack_trace'].some((key) => key in payload))
-    ) logs.push(event)
+      Boolean(
+        payload &&
+          ['level', 'message', 'log', 'error', 'stack_trace'].some(
+            (key) => key in payload,
+          ),
+      )
+    )
+      logs.push(event)
   }
   return { steps, logs }
 }
@@ -213,15 +231,30 @@ export function unwrapRecord<T>(v: unknown): T {
   if (v && typeof v === 'object' && 'data' in v) return (v as { data: T }).data
   return v as T
 }
-export function filterRunEvents(events: RunEvent[], typeFilter = 'all', search = ''): RunEvent[] {
+export function filterRunEvents(
+  events: RunEvent[],
+  typeFilter = 'all',
+  search = '',
+): RunEvent[] {
   const needle = search.trim().toLocaleLowerCase()
   return events.filter((event) => {
     const eventType = event.event_type ?? event.type
     if (typeFilter !== 'all' && eventType !== typeFilter) return false
     if (!needle) return true
-    return [eventType, event.summary, event.actor, event.actor_id, event.source, event.request_id, event.trace_id, event.event_id]
+    return [
+      eventType,
+      event.summary,
+      event.actor,
+      event.actor_id,
+      event.source,
+      event.request_id,
+      event.trace_id,
+      event.event_id,
+    ]
       .filter((value): value is string => typeof value === 'string')
-      .join(' ').toLocaleLowerCase().includes(needle)
+      .join(' ')
+      .toLocaleLowerCase()
+      .includes(needle)
   })
 }
 
@@ -240,9 +273,11 @@ export function formatDuration(ms?: number | null): string {
   return s < 60 ? `${Math.round(ms)} ms` : `${Math.floor(s / 60)}m ${s % 60}s`
 }
 
-
 /** Parse one Server-Sent Events frame from the Run event broker. */
-export function parseRunEventFrame(frame: string, runId: string): RunEvent | null {
+export function parseRunEventFrame(
+  frame: string,
+  runId: string,
+): RunEvent | null {
   let eventId = ''
   let eventName = ''
   const dataLines: string[] = []
@@ -250,7 +285,10 @@ export function parseRunEventFrame(frame: string, runId: string): RunEvent | nul
     if (!line || line.startsWith(':')) continue
     const separator = line.indexOf(':')
     const field = separator < 0 ? line : line.slice(0, separator)
-    const value = (separator < 0 ? '' : line.slice(separator + 1)).replace(/^ /, '')
+    const value = (separator < 0 ? '' : line.slice(separator + 1)).replace(
+      /^ /,
+      '',
+    )
     if (field === 'id') eventId = value
     else if (field === 'event') eventName = value
     else if (field === 'data') dataLines.push(value)
@@ -259,33 +297,60 @@ export function parseRunEventFrame(frame: string, runId: string): RunEvent | nul
   let data: Record<string, unknown>
   try {
     const parsed: unknown = JSON.parse(dataLines.join('\n'))
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+      return null
     data = parsed as Record<string, unknown>
   } catch {
     return null
   }
   const sequence = typeof data.sequence === 'number' ? data.sequence : undefined
-  const resolvedId = eventId || (typeof data.event_id === 'string' ? data.event_id : sequence != null ? `${runId}:${sequence}` : '')
-  const type = typeof data.event_type === 'string' ? data.event_type : typeof data.type === 'string' ? data.type : eventName
+  const resolvedId =
+    eventId ||
+    (typeof data.event_id === 'string'
+      ? data.event_id
+      : sequence != null
+        ? `${runId}:${sequence}`
+        : '')
+  const type =
+    typeof data.event_type === 'string'
+      ? data.event_type
+      : typeof data.type === 'string'
+        ? data.type
+        : eventName
   if (!resolvedId || !type) return null
   const occurredAt = data.occurred_at ?? data.timestamp
   return {
     event_id: resolvedId,
     type,
     occurred_at: typeof occurredAt === 'string' ? occurredAt : undefined,
-    actor: typeof data.actor === 'string' ? data.actor : typeof data.actor_id === 'string' ? data.actor_id : undefined,
+    actor:
+      typeof data.actor === 'string'
+        ? data.actor
+        : typeof data.actor_id === 'string'
+          ? data.actor_id
+          : undefined,
     source: typeof data.source === 'string' ? data.source : undefined,
-    request_id: typeof data.request_id === 'string' ? data.request_id : undefined,
+    request_id:
+      typeof data.request_id === 'string' ? data.request_id : undefined,
     trace_id: typeof data.trace_id === 'string' ? data.trace_id : undefined,
     sequence,
-    summary: typeof data.summary === 'string' ? data.summary : typeof data.message === 'string' ? data.message : undefined,
+    summary:
+      typeof data.summary === 'string'
+        ? data.summary
+        : typeof data.message === 'string'
+          ? data.message
+          : undefined,
     payload: data.payload ?? data,
   }
 }
 
 /** Merge replayed/live events without duplicating IDs; sequence remains authoritative. */
-export function mergeRunEvents(existing: RunEvent[], incoming: RunEvent[]): RunEvent[] {
+export function mergeRunEvents(
+  existing: RunEvent[],
+  incoming: RunEvent[],
+): RunEvent[] {
   const byId = new Map<string, RunEvent>()
-  for (const event of [...existing, ...incoming]) byId.set(event.event_id, event)
+  for (const event of [...existing, ...incoming])
+    byId.set(event.event_id, event)
   return sortEvents([...byId.values()])
 }

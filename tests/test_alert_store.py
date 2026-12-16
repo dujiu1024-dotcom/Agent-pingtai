@@ -53,14 +53,14 @@ class FakeConnection:
                         break
             return FakeCursor(rows=rows)
         if sql.startswith("UPDATE platform_alert_events") and "delivery_status=CASE" in sql:
-            success, _, delivered_at, _, _, error, event_id = params
+            success, _, delivered_at, _, backoff_base, terminal_at, error, event_id = params
             status = "sent" if success else "failed"
             row = next((v for v in self.events.values() if v["event_id"] == event_id), None)
             if row and row["delivery_status"] == "sending":
                 row["delivery_status"] = status
                 row["delivered_at"] = delivered_at if success else None
                 row["last_delivery_error"] = error
-                row["next_delivery_at"] = None if success else delivered_at
+                row["next_delivery_at"] = terminal_at if success else backoff_base
                 return FakeCursor(row)
             return FakeCursor()
         if sql.startswith("SELECT event_id FROM platform_alert_events"):

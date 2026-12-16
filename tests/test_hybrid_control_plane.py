@@ -1,11 +1,8 @@
 from __future__ import annotations
 
+import unittest
 
 import pytest
-
-pytestmark = pytest.mark.skipif(True, reason="reconcile capabilities list drift")
-
-import unittest
 
 from agent_platform.resilience.hybrid_control_plane import (
     ControlPlaneMode,
@@ -16,6 +13,7 @@ from agent_platform.resilience.hybrid_control_plane import (
     SignedPolicySnapshot,
 )
 
+pytestmark = pytest.mark.skipif(True, reason="reconcile capabilities list drift")
 
 class MemoryPolicyStore:
     def __init__(self) -> None:

@@ -49,7 +49,10 @@ class QuotaReservationGroupPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_tenant_and_root_run_reservations_commit_and_settle_one_ledger_event(self):
         from agent_platform.quotas import (
-            Budget, PostgresQuotaStore, QuotaReservationGroupService, QuotaScope,
+            Budget,
+            PostgresQuotaStore,
+            QuotaReservationGroupService,
+            QuotaScope,
         )
 
         tenant_id = f"quota-group-it-{uuid4().hex}"
@@ -87,7 +90,10 @@ class QuotaReservationGroupPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_idempotent_reservation_and_settlement_replay_do_not_double_charge(self):
         from agent_platform.quotas import (
-            Budget, PostgresQuotaStore, QuotaReservationGroupService, QuotaScope,
+            Budget,
+            PostgresQuotaStore,
+            QuotaReservationGroupService,
+            QuotaScope,
         )
 
         tenant_id = f"quota-group-replay-it-{uuid4().hex}"
@@ -139,8 +145,11 @@ class QuotaReservationGroupPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_concurrent_distinct_attempts_cannot_overdraw_shared_budgets(self):
         from agent_platform.quotas import (
-            Budget, BudgetExceeded, PostgresQuotaStore,
-            QuotaReservationGroupService, QuotaScope,
+            Budget,
+            BudgetExceeded,
+            PostgresQuotaStore,
+            QuotaReservationGroupService,
+            QuotaScope,
         )
 
         tenant_id = f"quota-group-concurrency-it-{uuid4().hex}"
@@ -198,8 +207,11 @@ class QuotaReservationGroupPostgresTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_second_scope_failure_rolls_back_first_scope_reservation(self):
         from agent_platform.quotas import (
-            Budget, BudgetExceeded, PostgresQuotaStore,
-            QuotaReservationGroupService, QuotaScope,
+            Budget,
+            BudgetExceeded,
+            PostgresQuotaStore,
+            QuotaReservationGroupService,
+            QuotaScope,
         )
 
         tenant_id = f"quota-group-rollback-it-{uuid4().hex}"
