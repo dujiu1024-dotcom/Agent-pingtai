@@ -381,12 +381,9 @@ class LangGraphRunExecutor:
      expected_version=current.version,
     )
     return None
-  elif current.last_error!="previous worker lease expired":
-   await self.lifecycle.finish(
-    tenant_id,run_id,RunStatus.FAILED,
-    error="interrupted Run has no checkpoint; automatic recovery refused",
-   )
-   return None
+  # 没有 checkpoint 的中断无法“续跑”，但队列任务持有持久化 input 和固定的
+  # registry 快照，按 queued 语义从头重跑即可；直接判失败会让本可重试的任务
+  # 在重启后报 “interrupted Run has no checkpoint”。
   running=await self.lifecycle.store.transition(
    RunSnapshot(tenant_id,run_id,RunStatus.RUNNING,current.version,
     current.checkpoint_ref),expected_version=current.version,

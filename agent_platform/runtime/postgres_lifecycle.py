@@ -522,8 +522,8 @@ class PostgresRunStateStore(RunStateStore):
     )
     SELECT tenant_id,run_id,status,version,checkpoint_ref,last_error,updated_at,lease_token
     FROM claimed ORDER BY priority DESC,run_id ASC""",
-    (tenant_id,tenant_id,
-     '运行已终止：重试次数已用尽，未能正常收尾',
+    ('运行已终止：重试次数已用尽，未能正常收尾',
+     tenant_id,tenant_id,
      tenant_id,tenant_id,limit,worker_id,lease_seconds))
    return [self._snapshot(row) for row in await cur.fetchall()]
 
@@ -638,7 +638,7 @@ class PostgresRunStateStore(RunStateStore):
       version=version+1,updated_at=now()
     WHERE tenant_id=%s AND run_id=%s AND worker_id=%s AND lease_token=%s
       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
-    RETURNING tenant_id,run_id,task_id,created_by,last_error
+    RETURNING tenant_id,run_id,task_id,created_by,last_error,status
    ), failed_event AS (
     INSERT INTO platform_task_events
       (tenant_id,event_id,task_id,run_id,event_type,actor_id,payload)
