@@ -41,23 +41,13 @@ from agent_platform.scheduling.feishu import FeishuNotifier, load_feishu_config
 
 logger = logging.getLogger("agent_platform.feishu.listener")
 
-# 当前进程扮演的机器人：FEISHU_BOT=keeper 走资料管理员命令层，否则走秘书意图路由。
+# 当前进程扮演的机器人：FEISHU_BOT=keeper 走资料管理员命令层，否则走平台路由。
 _BOT_ROLE = os.environ.get("FEISHU_BOT", "").strip()
 
 PLATFORM_BASE_URL = os.environ.get("PLATFORM_BASE_URL", "https://127.0.0.1:8000")
 PLATFORM_AGENT_ID = os.environ.get("FEISHU_AGENT_ID", "local-assistant")
 DEFAULT_AGENT = os.environ.get("FEISHU_DEFAULT_AGENT", PLATFORM_AGENT_ID)
 AGENT_CACHE_SECONDS = 120  # 缩短缓存到 2 分钟，agent 发布/更新后更快生效
-AGENT_KEYWORDS_RAW = os.environ.get("FEISHU_AGENT_KEYWORDS") or ""
-AGENT_KEYWORDS = AGENT_KEYWORDS_RAW if AGENT_KEYWORDS_RAW.strip() else (
-    # 默认覆盖所有已发布 agent 的高频意图词；空字符串意味着只靠 bigram/description 匹配。
-    # 单一事实源：Registry /api/platform/v1/registry/agent 里的 agent 清单，每次新增 agent 必须同步到此。
-    "hr:招,招聘,招人,招个,招一名,招一位,简历,面试,入职,离职,绩效,薪酬,薪资,人力,人事,秘书,岗位,候选人,JD,offer,晋升,调岗,裁员;"
-    "finance:财务,账,账本,账目,支出,收入,流水,记账,报表,预算,账单,付款,收款,发票,报销,工资,成本,盈利,亏损,算账;"
-    "ops:运维,服务器,服务器运维,记账,账本,ledger,服务器维护;"
-    "test-ops:运维,部署,上线,宕机,挂了,崩溃,重启,告警,报警,监控,服务,系统,日志,报错,故障,排查,恢复,扩容,带宽,挂;"
-    "local-assistant:老板,助理,万能,帮我,转派,任务,查账本,做报表,看团队,万能助理"
-)
 TASK_POLL_SECONDS = 3
 # 长任务可能执行十几分钟，回传等待上限必须跟着执行超时走。
 try:
@@ -67,7 +57,7 @@ except (TypeError, ValueError):
 
 HELP_TEXT = (
     "FDE 平台飞书指令：\n"
-    "直接发消息 → 自动识别意图并交给对应智能体\n"
+    "直接发消息 → 由平台按规则/默认 Agent 路由并交给对应智能体\n"
     "/agents 列出可用智能体\n"
     "/agent <名称> <内容> 指定智能体\n"
     "/status 平台状态与任务概览\n"
@@ -176,13 +166,13 @@ class PlatformClient:
         return await self._get("/health/ready")
 
     async def submit_task(
-        self, prompt: str, agent_id: str = PLATFORM_AGENT_ID,
+        self, prompt: str, agent_id: str | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
-        body: dict[str, Any] = {
-            "agent_id": agent_id or PLATFORM_AGENT_ID,
-            "input": {"prompt": prompt},
-        }
+        body: dict[str, Any] = {"input": {"prompt": prompt}}
+        # B2-02：不传 agent_id 时由平台执行四级确定性路由。
+        if agent_id:
+            body["agent_id"] = agent_id
         if idempotency_key:
             body["idempotency_key"] = idempotency_key
         return await self._post("/api/platform/v1/workbench/tasks", body)
@@ -207,42 +197,22 @@ class PlatformClient:
         return list(payload.get("items") or [])
 
 
-def _bigrams(text: str) -> set[str]:
-    cleaned = re.sub(r"[\s\W_]+", "", text.lower())
-    if not cleaned:
-        return set()
-    if len(cleaned) == 1:
-        return {cleaned}
-    return {cleaned[index:index + 2] for index in range(len(cleaned) - 1)}
-
-
-def _keyword_map(raw: str) -> dict[str, tuple[str, ...]]:
-    """解析 FEISHU_AGENT_KEYWORDS，格式：hr:招聘,简历;assistant:闲聊"""
-    mapping: dict[str, list[str]] = {}
-    for block in raw.split(";"):
-        agent_id, _, words = block.partition(":")
-        agent_id = agent_id.strip()
-        if not agent_id:
-            continue
-        for word in re.split(r"[,，\s]+", words):
-            if word.strip():
-                mapping.setdefault(agent_id, []).append(word.strip())
-    return {key: tuple(value) for key, value in mapping.items()}
-
-
 class AgentRouter:
-    """按注册表里的智能体描述做轻量意图匹配。
+    """平台路由的飞书适配层（B2-02）。
 
-    推理顺序：显式指定 > 关键词 / 描述相似度 > 默认智能体。
-    只读取注册表的公开定义，不额外调用模型，避免拖慢单条消息的响应。
+    规则匹配、租户默认 Agent 与平台兜底一律由平台决定；listener 只保留显式
+    ``/agent`` / ``#agent`` 解析和展示名查询，不再做本地加权或描述相似度匹配。
     """
 
     def __init__(self, platform: PlatformClient, default_agent: str = DEFAULT_AGENT) -> None:
         self._platform = platform
         self._default = default_agent or PLATFORM_AGENT_ID
-        self._keywords = _keyword_map(AGENT_KEYWORDS)
         self._cached_at = 0.0
         self._agents: list[dict[str, Any]] = []
+
+    @property
+    def default_agent(self) -> str:
+        return self._default
 
     async def available(self, *, refresh: bool = False) -> list[dict[str, Any]]:
         now = time.time()
@@ -269,7 +239,7 @@ class AgentRouter:
             self._cached_at = now
         return self._agents
 
-    def _explicit(self, text: str) -> tuple[str, str] | None:
+    def explicit(self, text: str) -> tuple[str, str] | None:
         match = re.match(r"^/agent\s+(\S+)\s*(.*)$", text, re.IGNORECASE | re.DOTALL)
         if match:
             return match.group(1), match.group(2).strip()
@@ -278,44 +248,14 @@ class AgentRouter:
             return match.group(1), match.group(2).strip()
         return None
 
-    @staticmethod
-    def _score(text: str, agent: dict[str, Any], keywords: tuple[str, ...]) -> float:
-        score = 0.0
-        for word in keywords:
-            if word and word in text:
-                score += 3.0
-        message_grams = _bigrams(text)
-        if message_grams:
-            description_grams = _bigrams(f"{agent['name']} {agent['description']}")
-            if description_grams:
-                score += len(message_grams & description_grams) / len(message_grams) * 2
-        return score
-
-    async def resolve(self, text: str) -> tuple[str, str, str]:
-        """返回 (agent_id, 展示名, 原因)。"""
+    async def display_name(self, agent_id: str) -> str:
         agents = await self.available()
-        explicit = self._explicit(text)
-        if explicit:
-            agent_id, rest = explicit
-            if rest:
-                match = next(
-                    (item for item in agents
-                     if agent_id.lower() in {item["agent_id"].lower(), item["name"].lower()}),
-                    None,
-                )
-                return agent_id, match["name"] if match else agent_id, "指定"
-        best: tuple[float, str, str] | None = None
-        for agent in agents:
-            keywords = self._keywords.get(agent["agent_id"], ())
-            score = self._score(text, agent, keywords)
-            if score <= 0:
-                continue
-            if best is None or score > best[0]:
-                best = (score, agent["agent_id"], agent["name"])
-        if best is None:
-            match = next((a for a in agents if a["agent_id"] == self._default), None)
-            return self._default, match["name"] if match else self._default, "默认"
-        return best[1], best[2], "意图"
+        match = next(
+            (item for item in agents
+             if agent_id.lower() in {item["agent_id"].lower(), item["name"].lower()}),
+            None,
+        )
+        return match["name"] if match else (agent_id or "未知智能体")
 
 
 def _mask_id(value: str) -> str:
@@ -353,6 +293,26 @@ def _task_title(task: dict[str, Any]) -> str:
         cleaned = raw.strip().replace("\n", " ")
         return cleaned[:40] + ("…" if len(cleaned) > 40 else "")
     return "未命名任务"
+
+
+ROUTING_REASON_LABELS = {
+    "explicit": "指定",
+    "rule": "规则命中",
+    "tenant_default": "租户默认",
+    "platform_fallback": "平台兜底",
+}
+
+
+def _routing_reason_text(
+    routing: dict[str, Any], explicit_agent_id: str | None,
+) -> str:
+    reason = str(routing.get("reason") or ("explicit" if explicit_agent_id else ""))
+    if reason == "rule":
+        pattern = routing.get("matched_pattern")
+        return f"规则 {pattern}" if pattern else "规则命中"
+    return ROUTING_REASON_LABELS.get(
+        reason, "指定" if explicit_agent_id else "平台路由",
+    )
 
 
 def _result_text(task: dict[str, Any]) -> str:
@@ -444,10 +404,32 @@ class FeishuCommandService:
         if not prompt:
             await self._reply(message_id, "用法：/run <要执行的内容>，或直接发消息。")
             return
-        agent_id, agent_name, reason = await self._router.resolve(prompt)
+        explicit = self._router.explicit(prompt)
+        explicit_agent_id = None
+        if explicit:
+            explicit_agent_id, rest = explicit
+            if rest:
+                prompt = rest
+        try:
+            # B2-02：不显式指定时交给平台做四级确定性路由。
+            task = await self._platform.submit_task(
+                prompt, explicit_agent_id, idempotency_key=message_id,
+            )
+        except Exception:
+            if explicit_agent_id:
+                raise
+            logger.exception("平台路由失败，降级为默认 Agent")
+            task = await self._platform.submit_task(
+                prompt, self._router.default_agent, idempotency_key=message_id,
+            )
+        routing = task.get("routing") if isinstance(task.get("routing"), dict) else {}
+        agent_id = str(
+            routing.get("agent_id") or task.get("agent_id")
+            or explicit_agent_id or self._router.default_agent
+        )
+        agent_name = await self._router.display_name(agent_id)
+        reason = _routing_reason_text(routing, explicit_agent_id)
         logger.info("飞书消息路由 agent=%s reason=%s", agent_id, reason)
-        # 飞书 message_id 天然唯一，直接当幂等键——后端收到相同 message_id 会返回已有任务。
-        task = await self._platform.submit_task(prompt, agent_id, idempotency_key=message_id)
         task_id = str(task.get("task_id") or "")
         await self._reply(
             message_id,

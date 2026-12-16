@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+from agent_platform.control_plane.agent_routing import FALLBACK_REASONS, ROUTING_REASONS
 from agent_platform.control_plane.registry import RegistryService
 from agent_platform.quotas.service import BudgetExceeded
 from agent_platform.runtime.execution import LangGraphRunExecutor
@@ -124,6 +125,21 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "checkpoint_ref": row.get("checkpoint_ref"),
         "registry_snapshot_digest": row.get("registry_snapshot_digest"),
         "dispatch_ready": bool(row.get("dispatch_ready", False)),
+        "routing": _routing_view(row),
+    }
+
+
+def _routing_view(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    reason = row.get("routing_reason")
+    if not reason:
+        return None
+    rule_id = row.get("routing_rule_id")
+    return {
+        "agent_id": row.get("agent_id"),
+        "reason": reason,
+        "fallback_used": reason in FALLBACK_REASONS,
+        "rule_id": str(rule_id) if rule_id else None,
+        "matched_pattern": row.get("routing_matched_pattern"),
     }
 
 
@@ -385,6 +401,8 @@ class RegistryBackedTaskCenterService:
         input: Mapping[str, Any], idempotency_key: str | None = None,
         run_id: str | None = None, priority: int = 100,
         parent_run_id: str | None = None, budget_lineage_key: str | None = None,
+        routing_reason: str | None = None, routing_rule_id: str | None = None,
+        routing_matched_pattern: str | None = None,
     ) -> Mapping[str, Any]:
         self._check_tenant(tenant_id)
         if not actor_id.strip():
@@ -398,6 +416,8 @@ class RegistryBackedTaskCenterService:
             or not idempotency_key.strip() or len(idempotency_key) > 200
         ):
             raise WorkbenchTaskError("idempotency_key must contain 1 to 200 characters")
+        if routing_reason is not None and routing_reason not in ROUTING_REASONS:
+            raise WorkbenchTaskError("routing_reason is invalid")
 
         if run_id is not None:
             try:
@@ -486,6 +506,12 @@ class RegistryBackedTaskCenterService:
         if parent_run_id is not None:
             create_run_args["parent_run_id"] = parent_run_id
             create_run_args["budget_lineage_key"] = budget_lineage_key
+        if routing_reason is not None:
+            create_run_args["routing_reason"] = routing_reason
+            if routing_rule_id:
+                create_run_args["routing_rule_id"] = routing_rule_id
+            if routing_matched_pattern:
+                create_run_args["routing_matched_pattern"] = routing_matched_pattern
         created = await self.run_store.create_task_run(**create_run_args)
         if not created:
             existing = await self.run_store.get_task_by_idempotency(
@@ -531,6 +557,15 @@ class RegistryBackedTaskCenterService:
         self._check_tenant(tenant_id)
         row = await self.run_store.get_task_record(
             tenant_id, task_id, actor_id=actor_id,
+        )
+        return _task_view(row) if row is not None else None
+
+    async def get_task_by_idempotency(
+        self, *, tenant_id: str, actor_id: str, idempotency_key: str,
+    ) -> Mapping[str, Any] | None:
+        self._check_tenant(tenant_id)
+        row = await self.run_store.get_task_by_idempotency(
+            tenant_id, actor_id, idempotency_key,
         )
         return _task_view(row) if row is not None else None
 

@@ -33,6 +33,11 @@ from agent_platform.blackboard.postgres_repository import PostgresBlackboardRepo
 from agent_platform.blackboard.replay import PostgresBlackboardEventReplay
 from agent_platform.connectors.providers import build_default_providers
 from agent_platform.contracts import Scope
+from agent_platform.control_plane.agent_routing import (
+    load_platform_default_agent,
+    platform_default_is_active,
+    set_platform_default_agent,
+)
 from agent_platform.control_plane.data_connectors import DataConnectorService
 from agent_platform.control_plane.file_processing import (
     FileProcessingWorker,
@@ -1172,6 +1177,41 @@ def create_production_app(
             await conn.close()
 
     app.router.on_startup.append(ensure_default_quota_policies)
+
+    async def ensure_agent_routing_platform_default() -> None:
+        """B2-02：平台兜底 Agent 必配，缺失或不可用时启动失败。
+
+        本地单用户部署允许用 AGENT_PLATFORM_ROUTING_DEFAULT_AGENT 或默认
+        local-assistant 幂等补种，并在 Agent 尚未入库时降级为告警；生产部署
+        必须显式写入 platform_agent_routing_platform_default 且 Agent 处于
+        active/已发布状态。
+        """
+        current = await load_platform_default_agent(connection_factory)
+        if not current:
+            configured = os.environ.get("AGENT_PLATFORM_ROUTING_DEFAULT_AGENT", "").strip()
+            seed = configured or ("local-assistant" if local_owner_email else "")
+            if not seed:
+                raise RuntimeError(
+                    "platform agent routing default is required: insert one row into "
+                    "platform_agent_routing_platform_default or set "
+                    "AGENT_PLATFORM_ROUTING_DEFAULT_AGENT"
+                )
+            await set_platform_default_agent(connection_factory, seed)
+            current = seed
+        if await platform_default_is_active(connection_factory, current):
+            return
+        message = (
+            "platform agent routing default is not active/published: "
+            f"{current!r}; configure an active Agent before serving traffic"
+        )
+        if local_owner_email:
+            import logging
+            logging.getLogger(__name__).warning(message)
+            return
+        raise RuntimeError(message)
+
+    if run_execution is not None:
+        app.router.on_startup.append(ensure_agent_routing_platform_default)
 
     # 运营看板由平台自身提供；旧系统页面与接口不再挂载。
     app.include_router(create_board_page_router())

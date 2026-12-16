@@ -34,7 +34,9 @@ class PostgresRunStateStore(RunStateStore):
   preparation_owner:str, registry_snapshot:Sequence[Mapping[str,Any]], priority:int=100,
   project_id:str|None=None, session_id:str|None=None, workflow_id:str|None=None,
   idempotency_key:str|None=None, request_digest:str|None=None,
-  parent_run_id:str|None=None, budget_lineage_key:str|None=None)->bool:
+  parent_run_id:str|None=None, budget_lineage_key:str|None=None,
+  routing_reason:str|None=None, routing_rule_id:str|None=None,
+  routing_matched_pattern:str|None=None)->bool:
   if not tenant_id.strip() or not actor_id.strip() or not agent_id.strip() or not template_id.strip():
    raise ValueError("tenant, actor, Agent and model template are required")
   if not preparation_owner.strip():
@@ -49,6 +51,11 @@ class PostgresRunStateStore(RunStateStore):
   UUID(parent_run_id) if parent_run_id is not None else None
   if budget_lineage_key is not None and not budget_lineage_key.strip():
    raise ValueError("budget_lineage_key must be non-empty")
+  if routing_reason is not None and routing_reason not in (
+   "explicit","rule","tenant_default","platform_fallback",
+  ):
+   raise ValueError("routing_reason is invalid")
+  routing_rule_value=(routing_rule_id or "").strip() or None
   try:
    from psycopg.types.json import Jsonb
   except ImportError as exc:
@@ -59,14 +66,15 @@ class PostgresRunStateStore(RunStateStore):
     cur=await c.execute("""INSERT INTO platform_runs
      (tenant_id,run_id,project_id,session_id,task_id,agent_id,agent_version,template_id,template_version,
       workflow_id,status,priority,input,created_by,idempotency_key,request_digest,registry_snapshot,dispatch_ready,
-      preparation_owner,preparation_lease_expires_at)
-     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,false,%s,now()+(60 * interval '1 second'))
+      preparation_owner,preparation_lease_expires_at,routing_reason,routing_rule_id,routing_matched_pattern)
+     VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'queued',%s,%s,%s,%s,%s,%s,false,%s,now()+(60 * interval '1 second'),%s,%s,%s)
      ON CONFLICT (tenant_id,created_by,idempotency_key)
        WHERE idempotency_key IS NOT NULL DO NOTHING
      RETURNING run_id""",
      (tenant_id,run_uuid,project_id,session_id,str(run_uuid),agent_id,agent_version,template_id,
       template_version,workflow_id,priority,Jsonb(dict(input)),actor_id,idempotency_key,request_digest,
-      Jsonb([dict(item) for item in registry_snapshot]),preparation_owner))
+      Jsonb([dict(item) for item in registry_snapshot]),preparation_owner,routing_reason,
+      routing_rule_value,routing_matched_pattern))
     inserted=await cur.fetchone()
     if inserted is not None:
      return True
@@ -167,7 +175,7 @@ class PostgresRunStateStore(RunStateStore):
    query="""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,registry_snapshot,started_at,finished_at,created_at,updated_at,
-    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready
+    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern
     FROM platform_runs WHERE tenant_id=%s AND task_id=%s"""
    params:list[Any]=[tenant_id,task_id]
    if actor_id is not None:
@@ -192,7 +200,7 @@ class PostgresRunStateStore(RunStateStore):
    cur=await c.execute("""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
-    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready
+    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern
     FROM platform_runs WHERE tenant_id=%s AND created_by=%s AND idempotency_key=%s""",
     (tenant_id,actor_id,idempotency_key))
    row=await cur.fetchone()
@@ -205,7 +213,7 @@ class PostgresRunStateStore(RunStateStore):
    cur=await c.execute("""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
-    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready
+    checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern
     FROM platform_runs WHERE tenant_id=%s AND created_by=%s
     ORDER BY created_at DESC LIMIT %s""",(tenant_id,actor_id,limit))
    rows=await cur.fetchall()

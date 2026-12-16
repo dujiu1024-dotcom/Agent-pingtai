@@ -89,5 +89,132 @@ class WorkbenchCapabilityTests(unittest.TestCase):
         )
         self.assertEqual(invalid.status_code, 422)
 
+    def test_task_submission_without_agent_uses_four_level_routing(self):
+        try:
+            from types import SimpleNamespace
+
+            from fastapi import FastAPI
+            from fastapi.testclient import TestClient
+
+            from agent_platform.api.workbench import create_workbench_router
+            from agent_platform.control_plane.agent_routing import RoutingDecision
+        except ImportError:
+            self.skipTest("FastAPI is installed in the platform API test environment")
+
+        captured = {}
+
+        class TaskService:
+            tenant_id = "tenant-a"
+
+            async def submit_task(self, **kwargs):
+                captured.update(kwargs)
+                return {
+                    "task_id": "task-1", "agent_id": kwargs["agent_id"],
+                    "routing": {
+                        "agent_id": kwargs["agent_id"],
+                        "reason": kwargs["routing_reason"],
+                        "fallback_used": True,
+                    },
+                }
+
+        class RoutingService:
+            async def route(self, *, text, explicit_agent_id=None):
+                self.text = text
+                return RoutingDecision(
+                    agent_id="local-assistant", reason="platform_fallback",
+                )
+
+        async def resolve_principal(_request):
+            return SimpleNamespace(tenant_id="tenant-a", user_id="user-a")
+
+        async def resolve_service(_principal):
+            return TaskService()
+
+        async def resolve_routing(_principal):
+            return RoutingService()
+
+        async def authorize(_principal, _resource, _action):
+            return True
+
+        app = FastAPI()
+        app.include_router(create_workbench_router(
+            features={"task_execution": True},
+            resolve_principal=resolve_principal,
+            resolve_task_service=resolve_service,
+            authorize_task=authorize,
+            resolve_agent_routing=resolve_routing,
+        ))
+        response = TestClient(app).post(
+            "/api/platform/v1/workbench/tasks",
+            json={"input": {"prompt": "帮我处理报销"}},
+        )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(captured["agent_id"], "local-assistant")
+        self.assertEqual(captured["routing_reason"], "platform_fallback")
+        self.assertEqual(response.json()["routing"]["reason"], "platform_fallback")
+        self.assertTrue(response.json()["routing"]["fallback_used"])
+
+    def test_idempotent_replay_returns_original_routing_without_rerouting(self):
+        try:
+            from types import SimpleNamespace
+
+            from fastapi import FastAPI
+            from fastapi.testclient import TestClient
+
+            from agent_platform.api.workbench import create_workbench_router
+        except ImportError:
+            self.skipTest("FastAPI is installed in the platform API test environment")
+
+        existing = {
+            "task_id": "task-1", "agent_id": "finance",
+            "routing": {
+                "agent_id": "finance", "reason": "rule",
+                "fallback_used": False, "rule_id": "r-finance",
+            },
+        }
+        routed = {"called": False}
+
+        class TaskService:
+            tenant_id = "tenant-a"
+
+            async def get_task_by_idempotency(self, **_kwargs):
+                return existing
+
+            async def submit_task(self, **_kwargs):
+                raise AssertionError("replay must not submit again")
+
+        class RoutingService:
+            async def route(self, **_kwargs):
+                routed["called"] = True
+                raise AssertionError("replay must not re-route")
+
+        async def resolve_principal(_request):
+            return SimpleNamespace(tenant_id="tenant-a", user_id="user-a")
+
+        async def resolve_service(_principal):
+            return TaskService()
+
+        async def resolve_routing(_principal):
+            return RoutingService()
+
+        async def authorize(_principal, _resource, _action):
+            return True
+
+        app = FastAPI()
+        app.include_router(create_workbench_router(
+            features={"task_execution": True},
+            resolve_principal=resolve_principal,
+            resolve_task_service=resolve_service,
+            authorize_task=authorize,
+            resolve_agent_routing=resolve_routing,
+        ))
+        response = TestClient(app).post(
+            "/api/platform/v1/workbench/tasks",
+            json={"input": {"prompt": "帮我处理报销"}, "idempotency_key": "k-1"},
+        )
+        self.assertEqual(response.status_code, 202)
+        self.assertEqual(response.json()["routing"]["reason"], "rule")
+        self.assertFalse(routed["called"])
+
 if __name__ == "__main__":
     unittest.main()

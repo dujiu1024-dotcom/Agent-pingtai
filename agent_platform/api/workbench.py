@@ -5,12 +5,19 @@ this module does not create a second agent runtime or bypass Run/Gateway policy.
 """
 from __future__ import annotations
 
+import logging
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 
+from agent_platform.control_plane.agent_routing import (
+    AgentRoutingService,
+    AgentRoutingUnavailable,
+    RoutingDecision,
+    routing_text,
+)
 from agent_platform.identity.models import Principal
 
 try:
@@ -29,10 +36,16 @@ class TaskCenterService(Protocol):
         project_id: str | None, session_id: str | None,
         input: Mapping[str, Any], idempotency_key: str | None = None,
         priority: int = 100,
+        routing_reason: str | None = None, routing_rule_id: str | None = None,
+        routing_matched_pattern: str | None = None,
     ) -> Mapping[str, Any]: ...
 
     async def get_task(
         self, *, tenant_id: str, task_id: str, actor_id: str,
+    ) -> Mapping[str, Any] | None: ...
+
+    async def get_task_by_idempotency(
+        self, *, tenant_id: str, actor_id: str, idempotency_key: str,
     ) -> Mapping[str, Any] | None: ...
 
     async def list_task_runs(
@@ -68,6 +81,9 @@ class TaskCenterService(Protocol):
 PrincipalResolver = Callable[[Request], Awaitable[Principal]]
 TaskServiceResolver = Callable[[Principal], Awaitable[TaskCenterService]]
 TaskAuthorizer = Callable[[Principal, str, str], Awaitable[bool]]
+AgentRoutingResolver = Callable[[Principal], Awaitable[AgentRoutingService]]
+
+logger = logging.getLogger(__name__)
 
 
 def create_workbench_router(
@@ -76,6 +92,7 @@ def create_workbench_router(
     resolve_principal: PrincipalResolver | None = None,
     resolve_task_service: TaskServiceResolver | None = None,
     authorize_task: TaskAuthorizer | None = None,
+    resolve_agent_routing: AgentRoutingResolver | None = None,
     connection_factory: Any = None,
     redis_client: Any = None,
 ) -> APIRouter:
@@ -136,8 +153,44 @@ def create_workbench_router(
                 raise HTTPException(400, "JSON object is required")
             agent_id = str(body.get("agent_id") or "").strip()
             task_input = body.get("input")
-            if not agent_id or not isinstance(task_input, dict) or not task_input:
-                raise HTTPException(400, "agent_id and non-empty input object are required")
+            if not isinstance(task_input, dict) or not task_input:
+                raise HTTPException(400, "non-empty input object is required")
+            idempotency_key = (
+                str(body["idempotency_key"]) if body.get("idempotency_key") else None
+            )
+            routing = None
+            if not agent_id and idempotency_key:
+                # 幂等重放必须返回原任务与原决策，不能按当前规则重新路由。
+                lookup = getattr(service, "get_task_by_idempotency", None)
+                if callable(lookup):
+                    existing = await lookup(
+                        tenant_id=principal.tenant_id, actor_id=principal.user_id,
+                        idempotency_key=idempotency_key,
+                    )
+                    if existing is not None:
+                        return dict(existing)
+            if not agent_id:
+                # B2-02：未显式指定时走四级确定性路由，不返回 422。
+                if resolve_agent_routing is None:
+                    raise HTTPException(
+                        400, "agent_id is required: automatic routing is not configured",
+                    )
+                try:
+                    routing_service = await resolve_agent_routing(principal)
+                    routing = await routing_service.route(
+                        text=routing_text(task_input),
+                    )
+                except AgentRoutingUnavailable as exc:
+                    raise HTTPException(409, str(exc)) from exc
+                agent_id = routing.agent_id
+                if routing.fallback_used:
+                    logger.info(
+                        "workbench task routed by fallback tenant=%s reason=%s agent=%s",
+                        principal.tenant_id, routing.reason, agent_id,
+                    )
+            elif agent_id:
+                # 显式指定也要回传完整决策，保证任务详情能回答“为什么派给它”。
+                routing = RoutingDecision(agent_id=agent_id, reason="explicit")
             project_id = str(body["project_id"]) if body.get("project_id") else None
             session_id = str(body["session_id"]) if body.get("session_id") else None
             if not await authorize_task(principal, agent_id, "execute"):
@@ -154,18 +207,24 @@ def create_workbench_router(
                     "tenant_id": principal.tenant_id, "actor_id": principal.user_id,
                     "agent_id": agent_id, "project_id": project_id,
                     "session_id": session_id, "input": task_input,
-                    "idempotency_key": (
-                        str(body["idempotency_key"])
-                        if body.get("idempotency_key") else None
-                    ),
+                    "idempotency_key": idempotency_key,
                     "priority": priority,
                 }
+                if routing is not None:
+                    submit_kwargs["routing_reason"] = routing.reason
+                    if routing.rule_id:
+                        submit_kwargs["routing_rule_id"] = routing.rule_id
+                    if routing.matched_pattern:
+                        submit_kwargs["routing_matched_pattern"] = routing.matched_pattern
                 result = await service.submit_task(**submit_kwargs)
             except PermissionError as exc:
                 raise HTTPException(403, str(exc)) from exc
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
-            return dict(result)
+            payload = dict(result)
+            if routing is not None:
+                payload.setdefault("routing", routing.as_dict())
+            return payload
 
         @router.get("/tasks/{task_id}")
         async def get_task(task_id: str, request: Request):
