@@ -15,17 +15,22 @@ async function stubBootstrap(page: import('@playwright/test').Page) {
 }
 
 test.describe('Issue #818 navigation, top bar and route guard', () => {
-  test('renders seven primary navigation entries and keeps active state in sync with routes', async ({
+  test('renders the four primary navigation entries and keeps active state in sync with routes', async ({
     page,
   }) => {
     await stubBootstrap(page)
-    await page.goto('/app/workspace/overview')
+    await page.goto('/app/workspace/tasks')
 
     const shell = page.locator('.app-shell')
     await expect(shell).toHaveAttribute('data-v', 'home')
 
     const navigation = page.getByRole('navigation', { name: '全局导航' })
-    for (const label of [
+    for (const label of ['我的事', '日程', '账', '成本']) {
+      await expect(navigation.getByRole('link', { name: label })).toBeVisible()
+    }
+    await expect(navigation.getByRole('link')).toHaveCount(4)
+    // C7：旧入口不再出现在主导航，但路由保留可达（见下方直访断言）。
+    for (const legacy of [
       '工作台',
       '3D 办公室',
       '任务中心',
@@ -34,28 +39,28 @@ test.describe('Issue #818 navigation, top bar and route guard', () => {
       '成本分摊',
       '系统管理',
     ]) {
-      await expect(navigation.getByRole('link', { name: label })).toBeVisible()
+      await expect(navigation.getByRole('link', { name: legacy })).toHaveCount(
+        0,
+      )
     }
-    // 七个一级入口之外还有通知中心入口。
-    await expect(navigation.getByRole('link')).toHaveCount(8)
-    const homeLink = navigation.getByRole('link', { name: '工作台' })
-    const officeLink = navigation.getByRole('link', { name: '3D 办公室' })
-    await expect(homeLink).toHaveAttribute('aria-current', 'page')
-    await expect(homeLink).toHaveCSS('color', 'rgb(255, 255, 255)')
-    await expect(officeLink).toHaveCSS('color', 'rgb(205, 215, 240)')
-    await officeLink.hover()
-    await expect(officeLink).toHaveCSS('color', 'rgb(255, 255, 255)')
+    const myWorkLink = navigation.getByRole('link', { name: '我的事' })
+    await expect(myWorkLink).toHaveAttribute('aria-current', 'page')
 
-    await officeLink.click()
+    const costLink = navigation.getByRole('link', { name: '成本' })
+    const restColor = await costLink.evaluate(
+      (el) => getComputedStyle(el).color,
+    )
+    await costLink.hover()
+    await expect(costLink).not.toHaveCSS('color', restColor)
+
+    await costLink.click()
+    await expect(page).toHaveURL(/\/app\/workspace\/quality-cost$/)
+    await expect(costLink).toHaveAttribute('aria-current', 'page')
+
+    // 旧入口保留可达：直访 3D 办公室仍切换外壳版本。
+    await page.goto('/app/workspace/office')
     await expect(page).toHaveURL(/\/app\/workspace\/office$/)
     await expect(shell).toHaveAttribute('data-v', 'office')
-
-    await navigation.getByRole('link', { name: '任务中心' }).click()
-    await expect(page).toHaveURL(/\/app\/workspace\/tasks$/)
-    await expect(shell).toHaveAttribute('data-v', 'home')
-    await expect(
-      navigation.getByRole('link', { name: '任务中心' }),
-    ).toHaveAttribute('aria-current', 'page')
   })
 
   test('exposes top-bar search, notifications, avatar and collapsed-sidebar feedback', async ({
@@ -68,9 +73,7 @@ test.describe('Issue #818 navigation, top bar and route guard', () => {
       page.getByRole('textbox', { name: '搜索 Agent、任务、文档' }),
     ).toBeVisible()
     await expect(page.getByPlaceholder('搜索 Agent、任务、文档…')).toBeVisible()
-    await expect(
-      page.getByRole('link', { name: '通知', exact: true }),
-    ).toBeVisible()
+    await expect(page.getByRole('button', { name: '通知' })).toBeVisible()
     await expect(page.locator('.topbar .user-avatar')).toBeVisible()
 
     await page.getByRole('button', { name: '收起侧边栏' }).click()
@@ -90,13 +93,13 @@ test.describe('Issue #818 navigation, top bar and route guard', () => {
     await stubBootstrap(page)
 
     await page.goto('/app/auth/login')
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     await expect(page.locator('.app-shell')).toHaveAttribute('data-v', 'home')
 
     await page.goto('/app/auth/initialize')
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     await expect(
-      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+      page.getByRole('heading', { level: 1, name: '今天要做什么？' }),
     ).toBeVisible()
   })
 })

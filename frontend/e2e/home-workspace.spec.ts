@@ -132,7 +132,8 @@ test('Home workspace renders API-backed task, popular Agent and activity panels'
   await stubBootstrap(page)
   await stubWorkbench(page)
 
-  await page.goto('/app/')
+  // 默认落地已改为指令中心；工作台面板仍保留在 /workspace/overview（C7 直访可达）。
+  await page.goto('/app/workspace/overview')
   await expect(
     page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
   ).toBeVisible()
@@ -142,9 +143,7 @@ test('Home workspace renders API-backed task, popular Agent and activity panels'
   if ((page.viewportSize()?.width ?? 0) > 900) {
     await expect(page.getByRole('link', { name: 'Agent 助手' })).toBeVisible()
   } else {
-    await expect(
-      navigation.getByRole('link', { name: '3D 办公室' }),
-    ).toBeVisible()
+    await expect(navigation.getByRole('link', { name: '我的事' })).toBeVisible()
   }
   await expect(page.getByRole('button', { name: '主题' })).toBeVisible()
 
@@ -167,9 +166,8 @@ test('Home workspace renders API-backed task, popular Agent and activity panels'
   await expect(page.getByText('等待审批的任务')).toBeVisible()
   await expect(page.getByText('正在运行的任务')).toHaveCount(0)
 
-  await expect(
-    page.getByRole('navigation', { name: '全局导航' }).getByRole('link', {
-      name: 'Workflow',
-    }),
-  ).toBeVisible()
+  // C7：Workflow 等旧入口从主导航隐藏，但路由仍可直接访问。
+  await page.goto('/app/admin/workflows')
+  await expect(page).toHaveURL(/\/app\/admin\/workflows$/)
+  await expect(page.locator('h1')).toBeVisible()
 })

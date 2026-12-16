@@ -4,6 +4,7 @@ import asyncio
 import os
 import unittest
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -59,6 +60,8 @@ if DSN:
         ServiceIdentityService,
     )
     from agent_platform.identity.tenants import create_tenant_with_owner
+    from agent_platform.quotas.concurrency import QuotaConcurrencyLimiter
+    from agent_platform.quotas.service import Budget, InMemoryQuotaStore, QuotaService
     from agent_platform.runtime.lifecycle import RunLifecycleManager, RunStatus
     from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
     from agent_platform.runtime.postgres_registry_snapshot import PostgresRunSnapshotStore
@@ -1406,7 +1409,8 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
                WHERE tenant_id=%s AND role_id='tenant_admin'""",
             (self.tenant_id,),
         )
-        self.assertEqual((await cursor.fetchone())["n"], 11)
+        # 11 个基础权限 + B2-05 的 finance.read/write/approve。
+        self.assertEqual((await cursor.fetchone())["n"], 14)
 
     async def test_bootstrap_refuses_a_tenant_that_already_has_members(self):
         await bootstrap_tenant_owner(
@@ -1677,6 +1681,182 @@ class PostgresTenantBootstrapIntegrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(memory_events[0]["payload"]["actor_id"], "actor-a")
 
 
+
+    async def test_zombie_sweep_preserves_error_emits_event_and_notification(self):
+        try:
+            from agent_platform.api.notifications import _task_event_items
+        except ImportError:
+            self.skipTest("FastAPI is required for notification assertions")
+
+        store = PostgresRunStateStore(self.connect)
+        run_id = str(uuid4())
+        real_error = "ValueError: provider timeout token=[REDACTED]"
+        await store.create_task_run(
+            tenant_id=self.tenant_id, run_id=run_id, actor_id="actor-zombie",
+            agent_id="agent-registry-only", agent_version=1,
+            template_id="template-registry-only", template_version=1,
+            input={"prompt": "will be reaped"}, project_id=None, session_id=None,
+            preparation_owner="prep-zombie", idempotency_key=f"zombie-{run_id}",
+            request_digest="e" * 64,
+            registry_snapshot=[
+                {"kind": "agent", "item_id": "agent-registry-only", "version": 1},
+                {"kind": "model_template", "item_id": "template-registry-only", "version": 1},
+                {"kind": "model_provider", "item_id": "provider-registry-only", "version": 1},
+            ],
+        )
+        async with await self.connect() as conn:
+            await conn.execute(
+                """UPDATE platform_runs SET dispatch_ready=true, status='running',
+                   worker_attempts=3, max_worker_attempts=3, last_error=%s,
+                   lease_expires_at=now()-interval '1 minute'
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (real_error, self.tenant_id, run_id),
+            )
+            await conn.commit()
+
+        await store.claim_workbench_tasks(
+            "zombie-worker", tenant_id=self.tenant_id, limit=10, lease_seconds=30,
+        )
+        record = await store.get_task_record(
+            self.tenant_id, run_id, actor_id="actor-zombie",
+        )
+        self.assertEqual(record["status"], "failed")
+        self.assertEqual(record["last_error"], real_error)
+
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT event.event_id, event.task_id, event.event_type,
+                          event.payload, event.occurred_at,
+                          run.agent_id, run.last_error, run.started_at, run.finished_at, run.usage
+                   FROM platform_task_events AS event
+                   JOIN platform_runs AS run
+                     ON run.tenant_id=event.tenant_id AND run.run_id=event.run_id
+                   WHERE event.tenant_id=%s AND event.task_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            events = [dict(row) for row in await cur.fetchall()]
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event_type"], "task.failed")
+        self.assertEqual(events[0]["payload"]["last_error"], real_error)
+
+        notifications = _task_event_items(events)
+        self.assertEqual(len(notifications), 1)
+        self.assertEqual(notifications[0]["kind"], "task_failed")
+        self.assertIn("ValueError: provider timeout", notifications[0]["detail"])
+        self.assertIn("[REDACTED]", notifications[0]["detail"])
+
+        # 再扫一次不得重复产生事件。
+        await store.claim_workbench_tasks(
+            "zombie-worker", tenant_id=self.tenant_id, limit=10, lease_seconds=30,
+        )
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT count(*) AS total FROM platform_task_events
+                   WHERE tenant_id=%s AND task_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            self.assertEqual(int((await cur.fetchone())["total"]), 1)
+
+    async def test_missing_project_queue_budget_fails_fast_without_burning_attempts(self):
+        # D5：默认队列有预算、project scope 没有预算时，配置错误必须直接终态
+        # failed 并留下具体 scope，不能每 2s claim 一次把 attempts 烧到 5。
+        from agent_platform.runtime.workbench_tasks import RunExecutionWorker
+
+        store = PostgresRunStateStore(self.connect)
+        quota_service = QuotaService(InMemoryQuotaStore())
+        now = datetime.now(timezone.utc)
+        for scope_type, scope_id, limit in (
+            ("queue", "default", 8),
+            ("worker_pool", "local", 4),
+        ):
+            await quota_service.configure(Budget(
+                tenant_id=self.tenant_id, scope_type=scope_type, scope_id=scope_id,
+                period_start=now - timedelta(minutes=1),
+                period_end=now + timedelta(hours=1),
+                hard_concurrency=limit,
+            ))
+
+        run_id = str(uuid4())
+        await store.create_task_run(
+            tenant_id=self.tenant_id, run_id=run_id, actor_id="actor-d5",
+            agent_id="agent-a", agent_version=1, template_id="template-a",
+            template_version=1, input={"prompt": "project scoped"},
+            project_id="project-unbudgeted", session_id=None,
+            preparation_owner="prep-d5", idempotency_key=f"d5-{run_id}",
+            request_digest="d" * 64, registry_snapshot=[],
+        )
+        async with await self.connect() as conn:
+            await conn.execute(
+                """UPDATE platform_runs SET registry_snapshot_digest=%s
+                   WHERE tenant_id=%s AND run_id=%s""",
+                ("d" * 64, self.tenant_id, run_id),
+            )
+            await conn.commit()
+        self.assertTrue(await store.mark_task_ready(
+            self.tenant_id, run_id, "d" * 64, "prep-d5",
+        ))
+
+        worker = RunExecutionWorker(
+            run_store=store,
+            executor_resolver=lambda *_args: self.fail(
+                "executor must not run without a queue budget"
+            ),
+            lifecycle_resolver=lambda _tenant: None,
+            worker_id="worker-d5",
+            lease_seconds=30,
+            concurrency_limiter=QuotaConcurrencyLimiter(quota_service),
+            worker_pool_scope_id="local",
+            queue_scope_resolver=lambda record: str(record.get("project_id") or "default"),
+        )
+
+        outcomes = await worker.run_once()
+        self.assertEqual(outcomes["failed"], 1)
+
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT status, worker_attempts, last_error FROM platform_runs
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            row = await cur.fetchone()
+            cur = await conn.execute(
+                """SELECT event_type, payload FROM platform_task_events
+                   WHERE tenant_id=%s AND task_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            events = [dict(item) for item in await cur.fetchall()]
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(int(row["worker_attempts"]), 0)
+        self.assertIn(
+            "queue concurrency budget not configured: queue/project-unbudgeted",
+            row["last_error"],
+        )
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0]["event_type"], "task.failed")
+        self.assertIn(
+            "queue concurrency budget not configured: queue/project-unbudgeted",
+            events[0]["payload"]["last_error"],
+        )
+
+        # 再跑多轮：终态后不再 claim，attempts 不增长、失败事件不重复。
+        for _ in range(5):
+            await worker.run_once()
+        async with await self.connect() as conn:
+            cur = await conn.execute(
+                """SELECT status, worker_attempts FROM platform_runs
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            row = await cur.fetchone()
+            cur = await conn.execute(
+                """SELECT count(*) AS total FROM platform_task_events
+                   WHERE tenant_id=%s AND task_id=%s""",
+                (self.tenant_id, run_id),
+            )
+            total = int((await cur.fetchone())["total"])
+        self.assertEqual(row["status"], "failed")
+        self.assertEqual(int(row["worker_attempts"]), 0)
+        self.assertEqual(total, 1)
 
     async def test_workbench_worker_lease_takeover_retry_and_dead_letter(self):
         store = PostgresRunStateStore(self.connect)

@@ -92,7 +92,14 @@ class QuotaConcurrencyTests(unittest.IsolatedAsyncioTestCase):
             tenant_id="tenant-a", run_id=str(uuid4()),
             scope_type="queue", scope_id="priority",
         ):
-            await asyncio.sleep(0.035)
+            # 续租由后台任务按 0.01s 间隔触发；用轮询等待两次续租而不是固定
+            # sleep，避免繁忙的 CI 机器上定时器抖动导致假失败。
+            deadline = asyncio.get_running_loop().time() + 2
+            while (
+                store.heartbeats < 2
+                and asyncio.get_running_loop().time() < deadline
+            ):
+                await asyncio.sleep(0.01)
         self.assertGreaterEqual(store.heartbeats, 2)
 
     async def test_maintenance_worker_reclaims_stale_reservations(self):

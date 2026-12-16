@@ -18,8 +18,8 @@ from agent_platform.api.graph import GraphAccessScope
 from agent_platform.api.office import OfficeStateService, create_office_router
 from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.api.scheduler import create_scheduler_router
-from agent_platform.approval.policy import RiskLevel
-from agent_platform.approval.postgres import PostgresAuditReader
+from agent_platform.approval.policy import ActionRequest, RiskLevel
+from agent_platform.approval.postgres import PostgresApprovalVerifier, PostgresAuditReader
 from agent_platform.approval.service import ApprovalService, PostgresApprovalRepository
 from agent_platform.batch.executor import BatchTemplate
 from agent_platform.batch.service import (
@@ -33,6 +33,11 @@ from agent_platform.blackboard.postgres_repository import PostgresBlackboardRepo
 from agent_platform.blackboard.replay import PostgresBlackboardEventReplay
 from agent_platform.connectors.providers import build_default_providers
 from agent_platform.contracts import Scope
+from agent_platform.control_plane.agent_routing import (
+    load_platform_default_agent,
+    platform_default_is_active,
+    set_platform_default_agent,
+)
 from agent_platform.control_plane.data_connectors import DataConnectorService
 from agent_platform.control_plane.file_processing import (
     FileProcessingWorker,
@@ -57,6 +62,8 @@ from agent_platform.events.webhook_worker import build_production_webhook_delive
 from agent_platform.events.webhooks import PostgresWebhookStore, WebhookPayload
 from agent_platform.extensions.postgres import PostgresTrustedPublisherKeyRepository
 from agent_platform.extensions.publishers import TrustedPublisherKeyRegistry
+from agent_platform.finance.ledger import FINANCE_APPROVAL_ACTION, FinanceLedgerService
+from agent_platform.finance.postgres import PostgresFinanceLedgerRepository
 from agent_platform.graph.governance import GraphGovernanceService
 from agent_platform.graph.postgres_governance import PostgresGraphGovernanceRepository
 from agent_platform.graph.postgres_repository import PostgresGraphRepository
@@ -433,14 +440,73 @@ def create_production_app(
         resolve_sessions = None
         authorize_session = None
 
-    approval_service = ApprovalService(PostgresApprovalRepository(connection_factory))
+    finance_self_approval = os.environ.get(
+        "AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL", "false",
+    ).strip().lower()
+    if finance_self_approval not in {"true", "false", "1", "0", "yes", "no"}:
+        raise RuntimeError("AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL must be a boolean")
+    finance_self_approval_enabled = finance_self_approval in {"true", "1", "yes"}
 
-    async def authorize_approval(principal: Any, _action: str, _resource: str) -> bool:
+    approval_service = ApprovalService(
+        PostgresApprovalRepository(connection_factory),
+        self_approval_allowed=(
+            lambda record: (
+                finance_self_approval_enabled
+                and record.action == FINANCE_APPROVAL_ACTION
+            )
+        ),
+    )
+
+    finance_repository = PostgresFinanceLedgerRepository(connection_factory)
+    finance_approval_verifier = PostgresApprovalVerifier(connection_factory)
+
+    async def verify_finance_approval(
+        *, tenant_id: str, actor_id: str, approval_id: str, action: str,
+        resource: str, parameters: Mapping[str, Any],
+    ) -> bool:
+        request = ActionRequest(
+            action=action, resource=resource, parameters=parameters, actor_id=actor_id,
+        )
+        return await finance_approval_verifier.consume(
+            tenant_id=tenant_id, approval_id=approval_id,
+            action_digest=request.digest(),
+            policy_version=approval_service.policy_version,
+            run_id=None,
+        )
+
+    async def resolve_finance_service(principal: Any) -> FinanceLedgerService:
+        return FinanceLedgerService(
+            finance_repository, verify_approval=verify_finance_approval,
+        )
+
+    async def authorize_finance(principal: Any, permission_key: str) -> bool:
         try:
             await identity_service.authorize(
                 principal=principal,
                 resource=ResourceRef("tenant", principal.tenant_id),
-                permission_key="tool.execute",
+                permission_key=permission_key,
+            )
+        except AuthorizationDenied:
+            return False
+        return True
+
+    async def finance_audit(event: Mapping[str, Any]) -> None:
+        await audit_writer.record(
+            tenant_id=event["tenant_id"], actor_id=event["actor_id"],
+            action=event["action"], subject_id=event["resource_id"],
+            outcome=event.get("outcome", "succeeded"),
+            detail=event.get("detail") or {},
+        )
+
+    async def authorize_approval(principal: Any, action: str, _resource: str) -> bool:
+        permission_key = (
+            "finance.approve" if action == FINANCE_APPROVAL_ACTION else "tool.execute"
+        )
+        try:
+            await identity_service.authorize(
+                principal=principal,
+                resource=ResourceRef("tenant", principal.tenant_id),
+                permission_key=permission_key,
             )
         except AuthorizationDenied:
             return False
@@ -948,6 +1014,11 @@ def create_production_app(
         run_replay_resolver=resolve_run_replay,
         locale_preference_service=locale_preference_service,
         locale_manage_authorizer=authorize_locale_manage,
+        finance_service_resolver=resolve_finance_service,
+        finance_authorizer=authorize_finance,
+        finance_approval_service=approval_service,
+        finance_approval_verifier=verify_finance_approval,
+        finance_audit_writer=finance_audit,
         registry_service_resolver=resolve_registry,
         registry_authorizer=authorize_registry,
         workflow_compiler_resolver=workflow_compiler_resolver,
@@ -1114,24 +1185,28 @@ def create_production_app(
         app.router.on_shutdown.append(scheduler_service.stop)
 
     async def ensure_local_worker_budget() -> None:
-        """本地单用户模式补齐 worker_pool/local 并发预算。
+        """本地单用户模式补齐 queue/default 与 worker_pool/local 并发预算。
 
         批次扇出与任务 worker 共用同一并发池；缺少预算时两者都会被
         “concurrency budget not configured” 直接拒绝，因此这里只在该本地
-        部署首次启动时补一条最长有效期的并发预算。
+        部署首次启动时补两条最长有效期的并发预算。
         """
         if not local_owner_email:
             return
         tenant_id = (local_tenant_id or "fde").strip()
         now = datetime.now(timezone.utc)
-        if await quota_store.get_budget(tenant_id, "worker_pool", "local", now) is not None:
-            return
-        await quota_store.put_budget(Budget(
-            tenant_id=tenant_id, scope_type="worker_pool", scope_id="local",
-            period_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
-            period_end=datetime(2100, 1, 1, tzinfo=timezone.utc),
-            hard_concurrency=4,
-        ))
+        for scope_type, scope_id, limit in (
+            ("queue", "default", 8),
+            ("worker_pool", "local", 4),
+        ):
+            if await quota_store.get_budget(tenant_id, scope_type, scope_id, now) is not None:
+                continue
+            await quota_store.put_budget(Budget(
+                tenant_id=tenant_id, scope_type=scope_type, scope_id=scope_id,
+                period_start=datetime(2020, 1, 1, tzinfo=timezone.utc),
+                period_end=datetime(2100, 1, 1, tzinfo=timezone.utc),
+                hard_concurrency=limit,
+            ))
 
     app.router.on_startup.append(ensure_local_worker_budget)
 
@@ -1172,6 +1247,41 @@ def create_production_app(
             await conn.close()
 
     app.router.on_startup.append(ensure_default_quota_policies)
+
+    async def ensure_agent_routing_platform_default() -> None:
+        """B2-02：平台兜底 Agent 必配，缺失或不可用时启动失败。
+
+        本地单用户部署允许用 AGENT_PLATFORM_ROUTING_DEFAULT_AGENT 或默认
+        local-assistant 幂等补种，并在 Agent 尚未入库时降级为告警；生产部署
+        必须显式写入 platform_agent_routing_platform_default 且 Agent 处于
+        active/已发布状态。
+        """
+        current = await load_platform_default_agent(connection_factory)
+        if not current:
+            configured = os.environ.get("AGENT_PLATFORM_ROUTING_DEFAULT_AGENT", "").strip()
+            seed = configured or ("local-assistant" if local_owner_email else "")
+            if not seed:
+                raise RuntimeError(
+                    "platform agent routing default is required: insert one row into "
+                    "platform_agent_routing_platform_default or set "
+                    "AGENT_PLATFORM_ROUTING_DEFAULT_AGENT"
+                )
+            await set_platform_default_agent(connection_factory, seed)
+            current = seed
+        if await platform_default_is_active(connection_factory, current):
+            return
+        message = (
+            "platform agent routing default is not active/published: "
+            f"{current!r}; configure an active Agent before serving traffic"
+        )
+        if local_owner_email:
+            import logging
+            logging.getLogger(__name__).warning(message)
+            return
+        raise RuntimeError(message)
+
+    if run_execution is not None:
+        app.router.on_startup.append(ensure_agent_routing_platform_default)
 
     # 运营看板由平台自身提供；旧系统页面与接口不再挂载。
     app.include_router(create_board_page_router())

@@ -19,12 +19,20 @@ class FakeTaskService:
     async def submit_task(
         self, *, tenant_id, actor_id, agent_id, project_id, session_id,
         input, idempotency_key=None, priority=100,
+        scheduled_at=None, due_at=None,
+        routing_reason=None, routing_rule_id=None, routing_matched_pattern=None,
     ):
         task = {
             "task_id": "task-1", "agent_id": agent_id, "project_id": project_id,
             "session_id": session_id, "input": dict(input), "status": "queued",
             "priority": priority,
         }
+        if scheduled_at is not None:
+            task["scheduled_at"] = scheduled_at
+        if due_at is not None:
+            task["due_at"] = due_at
+        if routing_reason is not None:
+            task["routing_reason"] = routing_reason
         self.items[task["task_id"]] = task
         return task
 

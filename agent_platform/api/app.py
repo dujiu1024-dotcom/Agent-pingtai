@@ -23,6 +23,7 @@ from agent_platform.api.contract import (
 )
 from agent_platform.api.evaluation_rollout import create_evaluation_rollout_router
 from agent_platform.api.extension_publishers import create_extension_publisher_router
+from agent_platform.api.finance import create_finance_router
 from agent_platform.api.graph import create_graph_router
 from agent_platform.api.health import create_health_router
 from agent_platform.api.identity import create_identity_router
@@ -30,6 +31,7 @@ from agent_platform.api.identity_context import IdentityContextResolver
 from agent_platform.api.knowledge_memory import create_knowledge_memory_router
 from agent_platform.api.knowledge_upload import create_knowledge_upload_router
 from agent_platform.api.localization import create_locale_preferences_router
+from agent_platform.api.notifications import create_notifications_router
 from agent_platform.api.observability import create_observability_router
 from agent_platform.api.office import OfficeStateService, create_office_router
 from agent_platform.api.prompts import create_prompt_registry_router
@@ -46,11 +48,16 @@ from agent_platform.api.webhooks import create_webhook_admin_router
 from agent_platform.api.workbench import create_workbench_router
 from agent_platform.api.workflow_compiler import create_workflow_compiler_router
 from agent_platform.configuration.environment import parse_allowed_origins
+from agent_platform.control_plane.agent_routing import (
+    AgentRoutingService,
+    PostgresAgentRoutingRepository,
+)
 from agent_platform.events.admin import WebhookSubscriptionService
 from agent_platform.identity.http import (
     IdentityASGIMiddleware,
     RedisSlidingWindowRateLimiter,
 )
+from agent_platform.identity.models import Principal
 from agent_platform.identity.service import IdentityService
 from agent_platform.knowledge.rag import RAGService
 from agent_platform.knowledge.service import KnowledgeService
@@ -62,7 +69,6 @@ from agent_platform.web.app import create_platform_web_router
 
 
 async def _principal_from_request(request: Any) -> Any:
-    from agent_platform.identity.models import Principal
     principal = getattr(request.state, "identity.principal", None)
     if not isinstance(principal, Principal):
         from fastapi import HTTPException
@@ -170,6 +176,11 @@ def create_platform_app(
     readiness_checks: Any | None = None,
     locale_preference_service: Any | None = None,
     locale_manage_authorizer: Any | None = None,
+    finance_service_resolver: Any | None = None,
+    finance_authorizer: Any | None = None,
+    finance_approval_service: Any | None = None,
+    finance_approval_verifier: Any | None = None,
+    finance_audit_writer: Any | None = None,
     publisher_key_registry: Any | None = None,
     publisher_key_authorizer: Any | None = None,
     auth_enabled: Any = ...,
@@ -488,6 +499,16 @@ def create_platform_app(
             raise ValueError("task_worker must expose async start() and stop() lifecycle methods")
         app.router.on_startup.append(task_worker.start)
         app.router.on_shutdown.append(task_worker.stop)
+
+    # B2-02：任务未显式指定 Agent 时，使用四级确定性路由。
+    # 没有数据库连接工厂的测试组合不挂路由，缺 agent_id 仍按原契约返回 400。
+    resolve_agent_routing = None
+    if task_center_configured and connection_factory is not None:
+        async def resolve_agent_routing(principal: Principal) -> AgentRoutingService:
+            return AgentRoutingService(PostgresAgentRoutingRepository(
+                tenant_id=principal.tenant_id,
+                connection_factory=connection_factory,
+            ))
     if memory_expiry_worker is not None:
         if not callable(getattr(memory_expiry_worker, "start", None)) or not callable(
             getattr(memory_expiry_worker, "stop", None)
@@ -584,6 +605,7 @@ def create_platform_app(
             "evaluation_comparisons": evaluation_comparison_service is not None,
             "blackboard": blackboard_configured,
             "quotas": quota_reporting_store is not None or quota_store is not None,
+            "finance_ledger": finance_service_resolver is not None,
             "metrics": metrics_exporter is not None,
             "audit": audit_reader is not None and audit_authorizer is not None,
             "prompt_management": prompt_registry is not None and prompt_manage_authorizer is not None,
@@ -591,6 +613,7 @@ def create_platform_app(
         resolve_principal=_principal_from_request if task_center_configured else None,
         resolve_task_service=task_service_resolver,
         authorize_task=task_authorizer,
+        resolve_agent_routing=resolve_agent_routing,
     ))
     if batch_api_configured:
         app.include_router(create_batch_router(
@@ -625,6 +648,21 @@ def create_platform_app(
         app.include_router(create_approval_router(
             service=approval_service, authorize_approver=approval_authorizer,
             resolve_risk_level=approval_risk_resolver,
+        ))
+    if connection_factory is not None:
+        app.include_router(create_notifications_router(
+            connection_factory=connection_factory,
+        ))
+    finance_configured = finance_service_resolver is not None
+    if finance_configured:
+        if finance_authorizer is None:
+            raise ValueError("finance service resolver and authorizer must be configured together")
+        app.include_router(create_finance_router(
+            resolve_service=finance_service_resolver,
+            authorize=finance_authorizer,
+            approval_service=finance_approval_service,
+            verify_approval=finance_approval_verifier,
+            audit_writer=finance_audit_writer or resource_audit_writer,
         ))
     audit_configured = any(value is not None for value in (audit_reader, audit_authorizer, run_budget_audit_reader))
     if audit_configured:

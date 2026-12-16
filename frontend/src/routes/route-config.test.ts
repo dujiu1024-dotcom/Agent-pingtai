@@ -495,8 +495,8 @@ describe('Issue #818 unified shell navigation', () => {
     expect(withCapability).toContain('/admin/prompts')
   })
 
-  it('redirects disabled-auth entry routes to the workbench', () => {
-    expect(getAuthEntryRedirect(false)).toBe('/workspace/overview')
+  it('redirects disabled-auth entry routes to the default landing page', () => {
+    expect(getAuthEntryRedirect(false)).toBe('/workspace/quickstart')
     expect(getAuthEntryRedirect(true)).toBeNull()
   })
 

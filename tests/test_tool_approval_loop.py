@@ -55,7 +55,8 @@ class MemoryApprovalRepository:
             if tenant == tenant_id and record.status == "pending"
         ][:limit]
 
-    async def decide(self, tenant_id, approval_id, *, approver_id, approved, now) -> bool:
+    async def decide(self, tenant_id, approval_id, *, approver_id, approved, now,
+                     allow_self_approval: bool = False) -> bool:
         key = (tenant_id, approval_id)
         record = self.records.get(key)
         if record is None or record.status != "pending":

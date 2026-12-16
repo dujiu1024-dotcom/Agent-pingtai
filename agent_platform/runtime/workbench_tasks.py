@@ -10,14 +10,17 @@ import asyncio
 import hashlib
 import inspect
 import json
+import logging
 import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
+from agent_platform.control_plane.agent_routing import FALLBACK_REASONS, ROUTING_REASONS
 from agent_platform.control_plane.registry import RegistryService
+from agent_platform.observability.redaction import redact_text
 from agent_platform.quotas.service import BudgetExceeded
 from agent_platform.runtime.execution import LangGraphRunExecutor
 from agent_platform.runtime.lifecycle import (
@@ -28,9 +31,17 @@ from agent_platform.runtime.lifecycle import (
     set_worker_lease_token,
 )
 
+logger = logging.getLogger(__name__)
+
 
 class WorkbenchTaskError(ValueError):
     """Invalid task request or Agent runtime configuration."""
+
+
+def _exception_text(exc: BaseException) -> str:
+    """保留异常类型与脱敏后的消息，供 last_error / 通知 / 日志共用。"""
+    message = redact_text(str(exc) or exc.__class__.__name__, max_chars=400)
+    return f"{type(exc).__name__}: {message}"[:500]
 
 
 def _env_seconds(name: str, default: float, *, minimum: float = 1.0) -> float:
@@ -89,6 +100,39 @@ def _json_value(value: Any) -> Any:
     return value
 
 
+def _normalize_schedule(
+    scheduled_at: datetime | None, due_at: datetime | None,
+) -> tuple[datetime | None, datetime | None]:
+    """统一为 UTC；NULL 分别表示不排期与无截止。"""
+    def _utc(value: datetime | None, field: str) -> datetime | None:
+        if value is None:
+            return None
+        if not isinstance(value, datetime):
+            raise WorkbenchTaskError(f"{field} must be a datetime")
+        if value.tzinfo is None or value.utcoffset() is None:
+            raise WorkbenchTaskError(f"{field} must include a timezone")
+        return value.astimezone(timezone.utc)
+
+    scheduled_at = _utc(scheduled_at, "scheduled_at")
+    due_at = _utc(due_at, "due_at")
+    if scheduled_at is not None and due_at is not None and due_at <= scheduled_at:
+        raise WorkbenchTaskError("due_at must be later than scheduled_at")
+    return scheduled_at, due_at
+
+
+def _usage_cost(usage: Any) -> float | None:
+    if not isinstance(usage, Mapping):
+        return None
+    for key in ("cost_usd", "estimated_cost_usd", "total_cost_usd"):
+        try:
+            value = float(usage[key])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if value >= 0:
+            return value
+    return None
+
+
 def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
     started = row.get("started_at")
     finished = row.get("finished_at")
@@ -114,9 +158,12 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "input": _json_value(row.get("input") or {}),
         "output": _json_value(row.get("output")),
         "usage": _json_value(row.get("usage") or {}),
+        "cost_usd": _usage_cost(row.get("usage")),
         "trace_id": row.get("trace_id"),
         "last_error": row.get("last_error"),
         "duration_ms": duration_ms,
+        "scheduled_at": _json_value(row.get("scheduled_at")),
+        "due_at": _json_value(row.get("due_at")),
         "created_at": _json_value(row.get("created_at")),
         "updated_at": _json_value(row.get("updated_at")),
         "started_at": _json_value(started),
@@ -124,6 +171,21 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "checkpoint_ref": row.get("checkpoint_ref"),
         "registry_snapshot_digest": row.get("registry_snapshot_digest"),
         "dispatch_ready": bool(row.get("dispatch_ready", False)),
+        "routing": _routing_view(row),
+    }
+
+
+def _routing_view(row: Mapping[str, Any]) -> dict[str, Any] | None:
+    reason = row.get("routing_reason")
+    if not reason:
+        return None
+    rule_id = row.get("routing_rule_id")
+    return {
+        "agent_id": row.get("agent_id"),
+        "reason": reason,
+        "fallback_used": reason in FALLBACK_REASONS,
+        "rule_id": str(rule_id) if rule_id else None,
+        "matched_pattern": row.get("routing_matched_pattern"),
     }
 
 
@@ -370,14 +432,39 @@ class RegistryBackedTaskCenterService:
 
     async def list_tasks(
         self, *, tenant_id: str, actor_id: str, limit: int = 100,
+        due: str | None = None,
     ) -> list[Mapping[str, Any]]:
         self._check_tenant(tenant_id)
         if not actor_id.strip():
             raise PermissionError("authenticated actor is required")
         rows = await self.run_store.list_task_records(
-            tenant_id, actor_id, limit=limit,
+            tenant_id, actor_id, limit=limit, due=due,
         )
         return [_task_view(row) for row in rows]
+
+    async def count_unscheduled_tasks(
+        self, *, tenant_id: str, actor_id: str,
+    ) -> int:
+        self._check_tenant(tenant_id)
+        if not actor_id.strip():
+            raise PermissionError("authenticated actor is required")
+        return int(await self.run_store.count_unscheduled_tasks(tenant_id, actor_id))
+
+    async def reschedule_task(
+        self, *, tenant_id: str, task_id: str, actor_id: str,
+        scheduled_at: datetime | None, due_at: datetime | None,
+    ) -> Mapping[str, Any] | None:
+        self._check_tenant(tenant_id)
+        scheduled_at, due_at = _normalize_schedule(scheduled_at, due_at)
+        updated = await self.run_store.update_task_schedule(
+            tenant_id, task_id, actor_id,
+            scheduled_at=scheduled_at, due_at=due_at,
+        )
+        if not updated:
+            return None
+        return await self.get_task(
+            tenant_id=tenant_id, task_id=task_id, actor_id=actor_id,
+        )
 
     async def submit_task(
         self, *, tenant_id: str, actor_id: str, agent_id: str,
@@ -385,6 +472,9 @@ class RegistryBackedTaskCenterService:
         input: Mapping[str, Any], idempotency_key: str | None = None,
         run_id: str | None = None, priority: int = 100,
         parent_run_id: str | None = None, budget_lineage_key: str | None = None,
+        routing_reason: str | None = None, routing_rule_id: str | None = None,
+        routing_matched_pattern: str | None = None,
+        scheduled_at: datetime | None = None, due_at: datetime | None = None,
     ) -> Mapping[str, Any]:
         self._check_tenant(tenant_id)
         if not actor_id.strip():
@@ -398,6 +488,9 @@ class RegistryBackedTaskCenterService:
             or not idempotency_key.strip() or len(idempotency_key) > 200
         ):
             raise WorkbenchTaskError("idempotency_key must contain 1 to 200 characters")
+        if routing_reason is not None and routing_reason not in ROUTING_REASONS:
+            raise WorkbenchTaskError("routing_reason is invalid")
+        scheduled_at, due_at = _normalize_schedule(scheduled_at, due_at)
 
         if run_id is not None:
             try:
@@ -425,6 +518,10 @@ class RegistryBackedTaskCenterService:
         # Deterministic child Run IDs are included only when explicitly supplied.
         if run_id is not None:
             request_body["requested_run_id"] = run_id
+        if scheduled_at is not None:
+            request_body["scheduled_at"] = scheduled_at.isoformat()
+        if due_at is not None:
+            request_body["due_at"] = due_at.isoformat()
         canonical = json.dumps(
             request_body, ensure_ascii=False, sort_keys=True,
             separators=(",", ":"), allow_nan=False,
@@ -482,10 +579,17 @@ class RegistryBackedTaskCenterService:
                 {"kind": item.kind, "item_id": item.item_id, "version": item.version}
                 for item in [agent, template, provider, *tools, *skills, *([workflow] if workflow is not None else [])]
             ],
+            scheduled_at=scheduled_at, due_at=due_at,
         )
         if parent_run_id is not None:
             create_run_args["parent_run_id"] = parent_run_id
             create_run_args["budget_lineage_key"] = budget_lineage_key
+        if routing_reason is not None:
+            create_run_args["routing_reason"] = routing_reason
+            if routing_rule_id:
+                create_run_args["routing_rule_id"] = routing_rule_id
+            if routing_matched_pattern:
+                create_run_args["routing_matched_pattern"] = routing_matched_pattern
         created = await self.run_store.create_task_run(**create_run_args)
         if not created:
             existing = await self.run_store.get_task_by_idempotency(
@@ -531,6 +635,15 @@ class RegistryBackedTaskCenterService:
         self._check_tenant(tenant_id)
         row = await self.run_store.get_task_record(
             tenant_id, task_id, actor_id=actor_id,
+        )
+        return _task_view(row) if row is not None else None
+
+    async def get_task_by_idempotency(
+        self, *, tenant_id: str, actor_id: str, idempotency_key: str,
+    ) -> Mapping[str, Any] | None:
+        self._check_tenant(tenant_id)
+        row = await self.run_store.get_task_by_idempotency(
+            tenant_id, actor_id, idempotency_key,
         )
         return _task_view(row) if row is not None else None
 
@@ -1092,15 +1205,51 @@ class RunExecutionWorker:
                     reset_worker_lease_token(token_context)
             except asyncio.CancelledError:
                 raise
-            except BudgetExceeded:
-                # Leave the Run queued; the next poll retries after a shared slot frees.
+            except BudgetExceeded as exc:
+                error_text = _exception_text(exc)
+                logger.warning(
+                    "workbench task blocked by quota tenant=%s run=%s task=%s error=%s",
+                    tenant_id, run_id, task_id, error_text,
+                )
+                if "budget not configured" in str(exc).lower():
+                    fail_config = getattr(
+                        self.run_store, "fail_workbench_task_configuration", None,
+                    )
+                    if callable(fail_config):
+                        await fail_config(
+                            tenant_id, run_id, self.worker_id,
+                            error=error_text, lease_token=snapshot.lease_token,
+                        )
+                        return "failed"
+                    lifecycle = await self._resolve(self.lifecycle_resolver, tenant_id)
+                    await lifecycle.finish(
+                        tenant_id, run_id, RunStatus.FAILED, error=error_text,
+                    )
+                    return "failed"
+                release_attempt = getattr(
+                    self.run_store, "release_workbench_attempt", None,
+                )
+                if callable(release_attempt):
+                    await release_attempt(
+                        tenant_id, run_id, self.worker_id,
+                        lease_token=snapshot.lease_token,
+                    )
+                else:
+                    await self.run_store.release_lease(
+                        tenant_id, run_id, self.worker_id,
+                        lease_token=snapshot.lease_token,
+                    )
+                # 配额不足是瞬态阻塞，不消耗重试次数，也不进入僵尸清扫。
                 return "skipped"
             except WorkerLeaseLost:
                 current = await self.run_store.get(tenant_id, run_id)
                 return "cancelled" if current and current.status == RunStatus.CANCELLED else "skipped"
             except Exception as exc:
-                import traceback
-                traceback.print_exc(file=__import__("sys").stderr)
+                error_text = _exception_text(exc)
+                logger.exception(
+                    "workbench task failed tenant=%s run=%s task=%s error=%s",
+                    tenant_id, run_id, task_id, error_text,
+                )
                 lifecycle = await self._resolve(self.lifecycle_resolver, tenant_id)
                 current = await self.run_store.get(tenant_id, run_id)
                 if current and current.status == RunStatus.CANCELLING:
@@ -1123,13 +1272,13 @@ class RunExecutionWorker:
                     if callable(record_failure):
                         await record_failure(
                             tenant_id, run_id, self.worker_id,
-                            error=f"workbench worker failed: {str(exc)[:400]}",
+                            error=error_text,
                             lease_token=snapshot.lease_token,
                         )
                     else:
                         await lifecycle.finish(
                             tenant_id, run_id, RunStatus.FAILED,
-                            error=f"workbench worker failed: {str(exc)[:400]}",
+                            error=error_text,
                         )
                 return "failed"
             finally:

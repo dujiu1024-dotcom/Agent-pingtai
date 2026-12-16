@@ -35,15 +35,15 @@ test.describe('Issue #809 identity entry and #752 cutover gate', () => {
   }) => {
     await stubBootstrap(page, false)
     await page.goto(appPath('/auth/login'))
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     await expect(
-      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+      page.getByRole('heading', { level: 1, name: '今天要做什么？' }),
     ).toBeVisible()
 
     await page.goto(appPath('/auth/initialize'))
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     await expect(
-      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+      page.getByRole('heading', { level: 1, name: '今天要做什么？' }),
     ).toBeVisible()
     await expect(
       page.getByRole('heading', { name: '管理员初始化' }),

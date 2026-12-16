@@ -439,3 +439,18 @@ Chunk 不作为独立导航页面；在 Document 详情中以稳定 `chunkId` �
 - `示意图/3D办公室示意图.jpeg`：GitHub Contents API 返回二进制 UTF-8 解码错误；该错误不能证明文件缺失。按仓库文件存在性应在 PR 链接检查中以 Git tree/原始文件路径核验，不在此声称已通过。
 - `docs/frontend/design-system.md`：当前 main 未找到；该文档由 #743 负责建设。本 Issue 仅引用 #743 的设计系统交付，不把未存在文件标为已验证。
 - 视觉基准引用必须保持一对一：WS-OVERVIEW → 首页 PNG；WS-OFFICE → 3D 办公室 JPEG。
+
+## 12. B2 落地页与主导航增量（2026-12-16）
+
+> 依据：[B2-01 落地页与主导航契约](B2-01-landing-page-contract.md)、[B2-05 财务账本契约](../architecture/B2-05-finance-ledger-contract.md)。本节是已实现事实，覆盖上文“默认首页 = WS-OVERVIEW”的旧描述。
+
+| page_id | path | 标题 | 状态 | 说明 |
+|---|---|---|---|---|
+| WS-QUICKSTART | `/workspace/quickstart` | 指令中心 | 已实现（B2-01） | 默认首页；一句话选 Agent 提交、任务卡片、最近任务、今天的事、本月成本 |
+| WS-FINANCE-LEDGER | `/workspace/finance-ledger` | 财务账本 | 已实现（B2-05 前端） | 单账本 CNY、手工记账、无凭证先录、财务审批、余额与月度汇总；能力键 `finance_ledger` |
+| GLOBAL-FORBIDDEN | `/403` | 无权访问 | 已实现（B2-01） | 两种 auth 模式始终可达，无导航入口 |
+
+- 默认落地：`/`、`/app` → `/workspace/quickstart`；`/workspace/overview` 保留可达、导航隐藏。
+- 主导航四项：我的事 `/workspace/tasks`、日程 `/workspace/tasks?view=schedule`、账 `/workspace/finance-ledger`、成本 `/workspace/quality-cost`。
+- 其余已注册路由（含工作空间、智能体运营、平台管理、全局能力与 17 条详情路由）不删除、不改名，仅从导航隐藏，直接 URL 与刷新仍可渲染；管理入口只靠 URL/全局搜索进入。
+- B2-06 冻结清单中仍无组件映射的 `WS-STATUS`、`GLOBAL-AUDIT` 详情、`WS-BLACKBOARD` 详情继续按清单处理，本批次只补 `WS-QUICKSTART`。

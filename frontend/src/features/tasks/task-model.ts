@@ -63,6 +63,9 @@ export type TaskRecord = {
   trace_id?: string | null
   last_error?: string | null
   duration_ms?: number | null
+  cost_usd?: number | null
+  scheduled_at?: string | null
+  due_at?: string | null
   created_at?: string
   updated_at?: string
   started_at?: string | null
@@ -81,7 +84,6 @@ export type TaskRecord = {
   tags?: string[]
   participant_agent_ids?: string[]
   run_count?: number
-  due_at?: string
   progress?: number
   artifacts?: Array<{ id?: string; name?: string; url?: string }>
   [key: string]: unknown

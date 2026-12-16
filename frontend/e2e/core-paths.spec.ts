@@ -18,7 +18,7 @@ test('dashboard shell', async ({ page }) => {
   await stubBootstrap(page)
   await page.goto('/app/')
   await expect(
-    page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+    page.getByRole('heading', { level: 1, name: '今天要做什么？' }),
   ).toBeVisible()
   await expect(page.getByRole('navigation', { name: '全局导航' })).toBeVisible()
 })

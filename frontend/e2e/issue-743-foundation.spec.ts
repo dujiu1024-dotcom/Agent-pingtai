@@ -28,9 +28,9 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
     const bootstrapCount = await configureMode(page)
     await page.goto(appPath())
 
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     await expect(
-      page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
+      page.getByRole('heading', { level: 1, name: '今天要做什么？' }),
     ).toBeVisible()
     await expect(
       page.getByRole('navigation', { name: '全局导航' }),
@@ -38,9 +38,7 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
     await expect(
       page.getByRole('textbox', { name: '搜索 Agent、任务、文档' }),
     ).toBeVisible()
-    await expect(
-      page.getByRole('link', { name: '通知', exact: true }),
-    ).toBeVisible()
+    await expect(page.getByRole('button', { name: '通知' })).toBeVisible()
     // dev 预览下 React StrictMode 会重复执行挂载副作用，bootstrap 每次挂载请求一次。
     expect(bootstrapCount()).toBe(2)
   })
@@ -72,7 +70,7 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
     expect(identityRequests).toEqual([])
 
     await page.goto(appPath('/auth/login'))
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     expect(identityRequests).toEqual([])
   })
 
@@ -82,7 +80,7 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
     await configureMode(page, true)
     await page.goto(appPath('/'))
 
-    await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+    await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     // 权限模式下登录入口可用，系统设置页报告当前运行模式。
     await page.goto(appPath('/auth/login'))
     await expect(
@@ -113,9 +111,7 @@ test.describe('Issue #743 frontend foundation acceptance', () => {
       await expect(
         page.getByRole('textbox', { name: '搜索 Agent、任务、文档' }),
       ).toBeVisible()
-      await expect(
-        page.getByRole('link', { name: '通知', exact: true }),
-      ).toBeVisible()
+      await expect(page.getByRole('button', { name: '通知' })).toBeVisible()
       const dimensions = await page.evaluate(() => ({
         viewport: document.documentElement.clientWidth,
         content: document.documentElement.scrollWidth,
