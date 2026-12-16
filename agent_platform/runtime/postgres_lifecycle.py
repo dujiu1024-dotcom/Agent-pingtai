@@ -523,8 +523,8 @@ class PostgresRunStateStore(RunStateStore):
     )
     SELECT tenant_id,run_id,status,version,checkpoint_ref,last_error,updated_at,lease_token
     FROM claimed ORDER BY priority DESC,run_id ASC""",
-    (tenant_id,tenant_id,
-     '运行已终止：重试次数已用尽，未能正常收尾',
+    ('运行已终止：重试次数已用尽，未能正常收尾',
+     tenant_id,tenant_id,
      tenant_id,tenant_id,limit,worker_id,lease_seconds))
    return [self._snapshot(row) for row in await cur.fetchall()]
 
