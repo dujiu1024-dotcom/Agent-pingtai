@@ -26,6 +26,8 @@ DEFAULT_PERMISSIONS = {
     "knowledge.read": "Retrieve authorized knowledge",
     "knowledge.manage": "Manage knowledge sources",
     "audit.read": "Read audit records",
+    "finance.read": "Read the company finance ledger",
+    "finance.write": "Create, correct and reverse company finance entries",
 }
 
 DEFAULT_ROLE_PERMISSIONS = {
