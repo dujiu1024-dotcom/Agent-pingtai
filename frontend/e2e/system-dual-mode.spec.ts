@@ -19,12 +19,14 @@ const appPath = (path: string) => `/app${path}`
  */
 const anonymousHeadings: Record<string, string | null> = {
   '/workspace/overview': '欢迎回来！',
-  '/workspace/quickstart': '指令中心',
+  '/workspace/quickstart': '今天要做什么？',
   '/workspace/status': '运行看板',
   '/workspace/tasks': '任务指挥中心',
   '/operations/tasks/timeline': null,
   '/workspace/collaboration': '智能体协作中心',
   '/workspace/quality-cost': '成本与质量中心',
+  '/workspace/finance-ledger': '财务账本',
+  '/403': '无权访问',
   '/workspace/office': '智能体工作层',
   '/operations/dashboard': '欢迎回来！',
   '/operations/agents': 'Agent 运行态',
@@ -178,18 +180,20 @@ test.describe('Issue #752 dual-mode full-site browser smoke', () => {
       await expectRoute(page, route.path, anonymousHeadings)
     }
 
-    // 免登录模式下身份入口与仅权限模式开放的导航项都不出现。
+    // B2-08：主导航固定四项，管理入口不再出现在导航中但仍可直接访问。
     await page.goto(appPath('/admin/agents'))
-    const adminTabs = page.getByRole('navigation', { name: '系统管理' })
     await expect(
-      adminTabs.getByRole('link', { name: 'Agent 定义' }),
+      page.getByRole('heading', { name: 'Agent 定义' }),
     ).toBeVisible()
+    const primaryNav = page.getByRole('navigation', { name: '全局导航' })
+    await expect(primaryNav.getByRole('link')).toHaveCount(4)
+    await expect(primaryNav.getByRole('link', { name: '我的事' })).toBeVisible()
+    await expect(primaryNav.getByRole('link', { name: '日程' })).toBeVisible()
+    await expect(primaryNav.getByRole('link', { name: '账' })).toBeVisible()
+    await expect(primaryNav.getByRole('link', { name: '成本' })).toBeVisible()
     await expect(
-      adminTabs.getByRole('link', { name: '组织与成员' }),
+      primaryNav.getByRole('link', { name: '组织与成员' }),
     ).toHaveCount(0)
-    await expect(adminTabs.getByRole('link', { name: '系统设置' })).toHaveCount(
-      0,
-    )
     await expect(
       page.getByRole('link', { name: '登录', exact: true }),
     ).toHaveCount(0)
@@ -197,10 +201,10 @@ test.describe('Issue #752 dual-mode full-site browser smoke', () => {
     for (const route of authRoutes) {
       await page.goto(appPath(route.path))
       await expect(
-        page.getByRole('heading', { level: 1, name: '欢迎回来！' }),
-        `identity route should redirect in auth=false: ${route.path}`,
+        page.getByRole('heading', { level: 1, name: '今天要做什么？' }),
+        `identity route should redirect to quickstart in auth=false: ${route.path}`,
       ).toBeVisible()
-      await expect(page).toHaveURL(/\/app\/workspace\/overview$/)
+      await expect(page).toHaveURL(/\/app\/workspace\/quickstart$/)
     }
   })
 

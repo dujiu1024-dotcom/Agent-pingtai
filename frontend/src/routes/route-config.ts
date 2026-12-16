@@ -17,6 +17,72 @@ export interface NavigationGroup {
   items: PageRoute[]
 }
 
+/** B2-01：`/`、`/app` 与 auth 入口在免登录模式下统一落到指令中心。 */
+export const DEFAULT_LANDING_PATH = '/workspace/quickstart'
+
+/** B2-05 交付的能力键；账入口与财务路由都用它做门控依据。 */
+export const FINANCE_LEDGER_CAPABILITY = 'finance_ledger'
+
+/**
+ * 本前端批次已交付的能力。B2-05 页面随该批次一起发布，因此在此登记
+ * `finance_ledger`；服务端 bootstrap 尚未声明该键时，入口仍按「页面已交付」
+ * 展示，避免四项主导航缺一项。若未来拆批发布，只需从这里移除该键，
+ * 入口会立刻回落到服务端能力控制。
+ */
+export const DELIVERED_CAPABILITIES = [FINANCE_LEDGER_CAPABILITY] as const
+
+export function resolveEffectiveCapabilities(
+  capabilities: string[] = [],
+): string[] {
+  return [...new Set([...capabilities, ...DELIVERED_CAPABILITIES])]
+}
+
+export type PrimaryNavId = 'my-work' | 'schedule' | 'ledger' | 'cost'
+
+export interface PrimaryNavItem {
+  id: PrimaryNavId
+  label: string
+  path: string
+  icon: string
+  /** 仅当该能力已交付（服务端声明或本批次前端交付）时才显示。 */
+  capability?: 'finance_ledger'
+}
+
+/**
+ * B2-01：一级导航固定四项，顺序不可变。
+ * 「日程」复用任务中心路由，`view=schedule` 表示日程视图；
+ * 「账」由 B2-05 财务账本页承载，与「成本」（模型用量）数据源不同。
+ */
+export const primaryNavigation: PrimaryNavItem[] = [
+  { id: 'my-work', label: '我的事', path: '/workspace/tasks', icon: '☰' },
+  {
+    id: 'schedule',
+    label: '日程',
+    path: '/workspace/tasks?view=schedule',
+    icon: '◷',
+  },
+  {
+    id: 'ledger',
+    label: '账',
+    path: '/workspace/finance-ledger',
+    icon: '¥',
+    capability: FINANCE_LEDGER_CAPABILITY,
+  },
+  { id: 'cost', label: '成本', path: '/workspace/quality-cost', icon: '▤' },
+]
+
+/** auth 模式不改变四项主导航（只由路由守卫决定可达性）。 */
+export function getPrimaryNavigation(
+  authEnabled: boolean,
+  capabilities: string[] = [],
+): PrimaryNavItem[] {
+  void authEnabled
+  const effective = resolveEffectiveCapabilities(capabilities)
+  return primaryNavigation.filter(
+    (item) => !item.capability || effective.includes(item.capability),
+  )
+}
+
 export const pageRoutes: PageRoute[] = [
   {
     path: '/workspace/overview',
@@ -75,6 +141,16 @@ export const pageRoutes: PageRoute[] = [
     section: '工作空间',
     description: '成本、质量与评测聚合入口。',
     owner: '#747',
+  },
+  {
+    path: '/workspace/finance-ledger',
+    pageId: 'WS-FINANCE-LEDGER',
+    title: '财务账本',
+    section: '工作空间',
+    description:
+      '单账本 CNY 资金流水：手工记账、无凭证先录、财务审批与余额/月度汇总。主责 B2-05。',
+    capability: FINANCE_LEDGER_CAPABILITY,
+    owner: '#744',
   },
   {
     path: '/workspace/office',
@@ -526,6 +602,15 @@ export const globalRoutes: PageRoute[] = [
     owner: '#751',
   },
   {
+    path: '/403',
+    pageId: 'GLOBAL-FORBIDDEN',
+    title: '无权访问',
+    section: '全局能力',
+    description:
+      '权限不足时的标准落地页；始终可达，不设导航入口，不受 auth 模式影响。',
+    owner: '#809',
+  },
+  {
     path: '/notifications',
     pageId: 'GLOBAL-NOTIFICATIONS',
     title: '通知中心',
@@ -772,7 +857,7 @@ export function getRouteBreadcrumbs(pathname: string): BreadcrumbItem[] {
 }
 
 export function getAuthEntryRedirect(authEnabled: boolean): string | null {
-  return authEnabled ? null : '/workspace/overview'
+  return authEnabled ? null : DEFAULT_LANDING_PATH
 }
 
 export function findSubPage(
@@ -843,7 +928,7 @@ export function getVisibleNavigation(
       items: globalRoutes.filter(
         (item) =>
           !item.path.includes('/:') &&
-          !['/search', '/notifications'].includes(item.path),
+          !['/search', '/notifications', '/403'].includes(item.path),
       ),
     },
   ]

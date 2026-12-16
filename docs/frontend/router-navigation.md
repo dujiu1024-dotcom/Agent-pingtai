@@ -4,7 +4,7 @@
 
 路由注册以 [Gate 0 页面地图 PR #754](https://github.com/dujiu1024-dotcom/Agent-pingtai/pull/754) 的 page_id/path/主责定义为准。React Router 6 使用稳定 path 参数；根路径与新前端兼容入口 `/app` 只做重定向，不改变旧 `platform-ui/` 或后端旧 `/app` 静态入口。
 
-默认首页为 `/workspace/overview`（WS-OVERVIEW）。实体深链采用页面地图约定，例如：
+默认首页为 `/workspace/quickstart`（WS-QUICKSTART，B2-01）；`/workspace/overview` 保留可达但不再作为默认页，也不出现在主导航。实体深链采用页面地图约定，例如：
 
 - Task：`/operations/tasks/:taskId`
 - Run：`/operations/runs/:runId`
@@ -13,6 +13,8 @@
 - Document：`/operations/documents/:documentId`
 
 导航按三段组织：工作空间、智能体运营、平台管理。全局搜索与通知中心是顶栏全局入口，不复制各模块实体详情。
+
+B2-08 起主导航收敛为四项，顺序固定：我的事 `/workspace/tasks` → 日程 `/workspace/tasks?view=schedule` → 账 `/workspace/finance-ledger` → 成本 `/workspace/quality-cost`。一级导航不再渲染子菜单；原分组与其他已注册路由全部保留 path 与可达性，仅从导航隐藏。管理入口（组织/RBAC/系统设置）只通过直接 URL 或全局搜索进入。账入口以 B2-05 的能力键 `finance_ledger` 门控，该页面随本批次交付时入口显示。`/403` 始终可达但不设导航入口。
 
 ## 权限模式
 
