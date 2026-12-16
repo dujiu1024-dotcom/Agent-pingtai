@@ -13,7 +13,7 @@
 | C2 ruff 口径书面结论 | [../quality/C2-ruff-gate-conclusion.md](../quality/C2-ruff-gate-conclusion.md) | **结论已出，门禁未达标** | include 不漏“已改动文件”，但漏“未改动存量”；当前全量 467 条红；前端四道全红；给出 exclude 规则与收敛顺序 |
 | C6 B2-01 落地页契约 | [../frontend/B2-01-landing-page-contract.md](../frontend/B2-01-landing-page-contract.md) | **已拍板 v1.1** | `/`→quickstart；主导航四项；62 条存量路由保留可达；`/403` 补注册；日程复用 `tasks?view=schedule`；管理入口仅 URL/搜索 |
 | C6 B2-05 财务两表契约 | [B2-05-finance-ledger-contract.md](B2-05-finance-ledger-contract.md) | **已拍板 v1.2** | 物理基线为既有 `111_finance_ledger.sql`；缺口进 114；凭证可空可后补；支出必须审批（复用 `platform_approvals`）；余额唯一写入方为触发器 |
-| C6 D-04/D-05/D-07 | [D-04-D-05-D-07-contracts.md](D-04-D-05-D-07-contracts.md) | **技术侧定稿草案** | 派活/排期/财务范围定稿；未拍板项已列出；D-05 的 `available_at` 复用结论已被 [B2-03](B2-03-schedule-schema-review.md) 推翻 |
+| C6 D-04/D-05/D-07 | [D-04-D-05-D-07-contracts.md](D-04-D-05-D-07-contracts.md) | **技术侧定稿草案** | 派活/排期/财务范围定稿；未拍板项已列出；D-05 的 `available_at` 复用结论已被 [B2-03](B2-03-schedule-schema-review.md) 推翻，排期列定在 `platform_runs` |
 
 > B2 系列（B2-01/02/03/05/06）的签字版入口见 [B2 契约与冻结清单索引](../plan/B2-CONTRACT-INDEX.md)。
 
