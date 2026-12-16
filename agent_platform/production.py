@@ -57,7 +57,7 @@ from agent_platform.events.webhook_worker import build_production_webhook_delive
 from agent_platform.events.webhooks import PostgresWebhookStore, WebhookPayload
 from agent_platform.extensions.postgres import PostgresTrustedPublisherKeyRepository
 from agent_platform.extensions.publishers import TrustedPublisherKeyRegistry
-from agent_platform.finance.ledger import FinanceLedgerService
+from agent_platform.finance.ledger import FINANCE_APPROVAL_ACTION, FinanceLedgerService
 from agent_platform.finance.postgres import PostgresFinanceLedgerRepository
 from agent_platform.graph.governance import GraphGovernanceService
 from agent_platform.graph.postgres_governance import PostgresGraphGovernanceRepository
@@ -435,7 +435,22 @@ def create_production_app(
         resolve_sessions = None
         authorize_session = None
 
-    approval_service = ApprovalService(PostgresApprovalRepository(connection_factory))
+    finance_self_approval = os.environ.get(
+        "AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL", "false",
+    ).strip().lower()
+    if finance_self_approval not in {"true", "false", "1", "0", "yes", "no"}:
+        raise RuntimeError("AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL must be a boolean")
+    finance_self_approval_enabled = finance_self_approval in {"true", "1", "yes"}
+
+    approval_service = ApprovalService(
+        PostgresApprovalRepository(connection_factory),
+        self_approval_allowed=(
+            lambda record: (
+                finance_self_approval_enabled
+                and record.action == FINANCE_APPROVAL_ACTION
+            )
+        ),
+    )
 
     finance_repository = PostgresFinanceLedgerRepository(connection_factory)
     finance_approval_verifier = PostgresApprovalVerifier(connection_factory)
@@ -478,12 +493,15 @@ def create_production_app(
             detail=event.get("detail") or {},
         )
 
-    async def authorize_approval(principal: Any, _action: str, _resource: str) -> bool:
+    async def authorize_approval(principal: Any, action: str, _resource: str) -> bool:
+        permission_key = (
+            "finance.approve" if action == FINANCE_APPROVAL_ACTION else "tool.execute"
+        )
         try:
             await identity_service.authorize(
                 principal=principal,
                 resource=ResourceRef("tenant", principal.tenant_id),
-                permission_key="tool.execute",
+                permission_key=permission_key,
             )
         except AuthorizationDenied:
             return False

@@ -79,13 +79,55 @@ CREATE INDEX IF NOT EXISTS idx_finance_entries_timeline
 CREATE INDEX IF NOT EXISTS idx_finance_entries_run
     ON platform_finance_entries (tenant_id, ledger_id, run_id)
     WHERE run_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_finance_entries_approval
+    ON platform_finance_entries (tenant_id, approval_id)
+    WHERE approval_id IS NOT NULL;
+
+-- Append-only entries: the only legal UPDATE is attaching proof_file_id when
+-- it is still NULL. Everything else must be corrected with a reversal entry.
+CREATE OR REPLACE FUNCTION platform_finance_entries_proof_only_update()
+RETURNS trigger AS $$
+BEGIN
+    IF NEW.tenant_id IS DISTINCT FROM OLD.tenant_id
+       OR NEW.entry_id IS DISTINCT FROM OLD.entry_id
+       OR NEW.ledger_id IS DISTINCT FROM OLD.ledger_id
+       OR NEW.entry_date IS DISTINCT FROM OLD.entry_date
+       OR NEW.type IS DISTINCT FROM OLD.type
+       OR NEW.amount IS DISTINCT FROM OLD.amount
+       OR NEW.category IS DISTINCT FROM OLD.category
+       OR NEW.description IS DISTINCT FROM OLD.description
+       OR NEW.run_id IS DISTINCT FROM OLD.run_id
+       OR NEW.agent_id IS DISTINCT FROM OLD.agent_id
+       OR NEW.idempotency_key IS DISTINCT FROM OLD.idempotency_key
+       OR NEW.reverses_entry_id IS DISTINCT FROM OLD.reverses_entry_id
+       OR NEW.approval_id IS DISTINCT FROM OLD.approval_id
+       OR NEW.source IS DISTINCT FROM OLD.source
+       OR NEW.recorded_by IS DISTINCT FROM OLD.recorded_by
+       OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN
+        RAISE EXCEPTION 'platform_finance_entries is append-only; only proof_file_id may be attached'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    IF OLD.proof_file_id IS NOT NULL
+       AND NEW.proof_file_id IS DISTINCT FROM OLD.proof_file_id THEN
+        RAISE EXCEPTION 'proof_file_id is write-once and may only be set when NULL'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS platform_finance_entries_proof_only ON platform_finance_entries;
+CREATE TRIGGER platform_finance_entries_proof_only
+    BEFORE UPDATE ON platform_finance_entries
+    FOR EACH ROW EXECUTE FUNCTION platform_finance_entries_proof_only_update();
 
 -- finance.read / finance.write are granted to the tenant owner role that
 -- bootstrap_tenant_owner creates. New tenants get the same keys through
 -- agent_platform/identity/bootstrap.py.
 INSERT INTO platform_permissions (permission_key, description) VALUES
     ('finance.read', 'Read the company finance ledger'),
-    ('finance.write', 'Create, correct and reverse company finance entries')
+    ('finance.write', 'Create, correct and reverse company finance entries'),
+    ('finance.approve', 'Approve company finance expense entries')
 ON CONFLICT (permission_key) DO NOTHING;
 
 INSERT INTO platform_role_permissions (tenant_id, role_id, permission_key)
@@ -95,6 +137,11 @@ ON CONFLICT DO NOTHING;
 
 INSERT INTO platform_role_permissions (tenant_id, role_id, permission_key)
 SELECT tenant_id, role_id, 'finance.write'
+FROM platform_roles WHERE role_id = 'tenant_admin'
+ON CONFLICT DO NOTHING;
+
+INSERT INTO platform_role_permissions (tenant_id, role_id, permission_key)
+SELECT tenant_id, role_id, 'finance.approve'
 FROM platform_roles WHERE role_id = 'tenant_admin'
 ON CONFLICT DO NOTHING;
 

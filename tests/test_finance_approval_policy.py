@@ -1,0 +1,77 @@
+"""Approval self-review switch: default deny, finance-only opt-in."""
+from __future__ import annotations
+
+import unittest
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
+
+from agent_platform.approval.service import ApprovalRecord, ApprovalService
+from agent_platform.finance.ledger import FINANCE_APPROVAL_ACTION
+
+
+class FakeApprovalRepository:
+    def __init__(self, record: ApprovalRecord) -> None:
+        self.record = record
+
+    async def get(self, tenant_id: str, approval_id: str) -> ApprovalRecord | None:
+        if tenant_id != self.record.tenant_id or approval_id != self.record.approval_id:
+            return None
+        return self.record
+
+    async def decide(self, tenant_id: str, approval_id: str, *, approver_id: str,
+                     approved: bool, now: datetime) -> bool:
+        self.record = replace(
+            self.record, status="approved" if approved else "rejected",
+            decided_by=approver_id,
+        )
+        return True
+
+
+def pending(action: str) -> ApprovalRecord:
+    now = datetime.now(timezone.utc)
+    return ApprovalRecord(
+        approval_id="approval-1", tenant_id="tenant-a", run_id=None,
+        action=action, resource="finance:ledger:main", risk_level=2,
+        action_hash="digest", requested_by="owner", decided_by=None,
+        status="pending", expires_at=now + timedelta(minutes=15),
+    )
+
+
+class FinanceSelfApprovalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_default_denies_self_approval(self):
+        repository = FakeApprovalRepository(pending(FINANCE_APPROVAL_ACTION))
+        service = ApprovalService(repository)
+        with self.assertRaises(PermissionError):
+            await service.decide(
+                tenant_id="tenant-a", approval_id="approval-1",
+                approver_id="owner", approved=True,
+            )
+        self.assertEqual(repository.record.status, "pending")
+
+    async def test_finance_switch_allows_only_finance_action(self):
+        repository = FakeApprovalRepository(pending(FINANCE_APPROVAL_ACTION))
+        service = ApprovalService(
+            repository,
+            self_approval_allowed=lambda record: record.action == FINANCE_APPROVAL_ACTION,
+        )
+        self.assertTrue(await service.decide(
+            tenant_id="tenant-a", approval_id="approval-1",
+            approver_id="owner", approved=True,
+        ))
+        self.assertEqual(repository.record.status, "approved")
+
+    async def test_switch_does_not_open_other_actions(self):
+        repository = FakeApprovalRepository(pending("some.other.action"))
+        service = ApprovalService(
+            repository,
+            self_approval_allowed=lambda record: record.action == FINANCE_APPROVAL_ACTION,
+        )
+        with self.assertRaises(PermissionError):
+            await service.decide(
+                tenant_id="tenant-a", approval_id="approval-1",
+                approver_id="owner", approved=True,
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,6 +10,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from agent_platform.api.finance import create_finance_router
+from agent_platform.approval.policy import RiskLevel
 from agent_platform.finance.ledger import (
     FinanceLedgerService,
     InMemoryFinanceLedgerRepository,
@@ -141,7 +142,7 @@ class FinanceLedgerApiTests(unittest.TestCase):
         )
         self.assertTrue(replay.json()["idempotent_replay"])
 
-        blocked = self.client.post(
+        pending = self.client.post(
             "/api/platform/v1/finance/ledgers/main/entries", headers={
                 **self.headers, "Idempotency-Key": "expense-1",
             },
@@ -150,18 +151,16 @@ class FinanceLedgerApiTests(unittest.TestCase):
                 "amount": "500.00", "category": "办公费",
             },
         )
-        self.assertEqual(blocked.status_code, 403, blocked.text)
+        self.assertEqual(pending.status_code, 202, pending.text)
+        approval_body = pending.json()
+        self.assertEqual(approval_body["status"], "approval_required")
+        self.assertEqual(approval_body["action"], "finance.entry.expense")
+        self.assertEqual(approval_body["approval_status"], "pending")
+        requested = self.approvals.requests[0]
+        self.assertEqual(requested["action"], "finance.entry.expense")
+        self.assertEqual(requested["risk_level"], RiskLevel.EXTERNAL_OR_IRREVERSIBLE)
+        self.assertEqual(len(self.repository.entries), 1)
 
-        approval = self.client.post(
-            "/api/platform/v1/finance/ledgers/main/entries/approval",
-            headers=self.headers,
-            json={
-                "entry_date": "2026-12-06", "type": "expense",
-                "amount": "500.00", "category": "办公费",
-            },
-        )
-        self.assertEqual(approval.status_code, 201, approval.text)
-        approval_body = approval.json()
         self.verifier.grant(
             tenant_id="tenant-a", actor_id="owner",
             approval_id=approval_body["approval_id"],
@@ -189,6 +188,16 @@ class FinanceLedgerApiTests(unittest.TestCase):
         self.assertEqual(
             listed.json()["items"][0]["amount"], "500.00",
         )
+        self.assertTrue(all(item["proof_missing"] for item in listed.json()["items"]))
+
+        attached = self.client.patch(
+            f"/api/platform/v1/finance/ledgers/main/entries/"
+            f"{income.json()['entry_id']}/proof",
+            headers=self.headers, json={"proof_file_id": "asset-1"},
+        )
+        self.assertEqual(attached.status_code, 200, attached.text)
+        self.assertFalse(attached.json()["proof_missing"])
+        self.assertEqual(attached.json()["proof_filename"], "invoice.pdf")
 
         summary = self.client.get(
             "/api/platform/v1/finance/summary?month=2026-12", headers=self.headers,
@@ -200,6 +209,8 @@ class FinanceLedgerApiTests(unittest.TestCase):
         self.assertEqual(body["net"], "1500.00")
         self.assertEqual(body["closing_balance"], "2500.00")
         self.assertEqual(body["currency"], "CNY")
+        self.assertEqual(body["entry_count"], 2)
+        self.assertEqual(body["proof_missing_count"], 1)
 
         ledgers = self.client.get(
             "/api/platform/v1/finance/ledgers", headers=self.headers,
@@ -208,6 +219,7 @@ class FinanceLedgerApiTests(unittest.TestCase):
         actions = [event["action"] for event in self.events]
         self.assertEqual(actions[0], "finance.ledger.create")
         self.assertGreaterEqual(actions.count("finance.entry.create"), 2)
+        self.assertIn("finance.entry.proof.attach", actions)
         self.assertTrue(all(event["tenant_id"] == "tenant-a" for event in self.events))
 
     def test_read_permission_and_auth_are_enforced(self):

@@ -10,6 +10,7 @@ from datetime import date, datetime
 from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from agent_platform.api.public_contract import decode_cursor, encode_cursor
 from agent_platform.approval.policy import RiskLevel
@@ -77,6 +78,7 @@ def _entry_json(entry: FinanceEntry) -> dict[str, Any]:
         "description": entry.description,
         "proof_file_id": entry.proof_file_id,
         "proof_filename": entry.proof_filename,
+        "proof_missing": entry.proof_file_id is None,
         "run_id": entry.run_id,
         "agent_id": entry.agent_id,
         "idempotency_key": entry.idempotency_key,
@@ -108,6 +110,7 @@ def _summary_json(summary: FinanceSummary) -> dict[str, Any]:
         "closing_balance": _money(summary.closing_balance),
         "current_balance": _money(summary.current_balance),
         "entry_count": summary.entry_count,
+        "proof_missing_count": summary.proof_missing_count,
         "by_category": [
             {
                 "category": item.category,
@@ -301,44 +304,6 @@ def create_finance_router(
             )
         return {"items": [_entry_json(row) for row in rows], "next_cursor": next_cursor}
 
-    @router.post("/ledgers/{ledger_id}/entries/approval", status_code=201)
-    async def request_entry_approval(ledger_id: str, request: Request):
-        actor = _principal(request)
-        await require(actor, WRITE_PERMISSION)
-        service = await service_for(actor)
-        ledger_scope(service, ledger_id)
-        if approval_service is None:
-            raise HTTPException(503, "approval service is not configured")
-        body = await _json_body(request)
-        try:
-            entry_input = normalize_entry_input(
-                entry_type=body.get("type"), amount=body.get("amount"),
-                category=body.get("category"), entry_date=body.get("entry_date"),
-                description=body.get("description"),
-                proof_file_id=body.get("proof_file_id"),
-            )
-            await service.get_ledger(tenant_id=actor.tenant_id, ledger_id=ledger_id)
-        except FinanceLedgerError as exc:
-            _raise_http(exc)
-        if entry_input.entry_type != "expense":
-            raise HTTPException(400, "approval is only required for expense entries")
-        parameters = approval_parameters(entry_input, ledger_id)
-        record = await approval_service.request(
-            tenant_id=actor.tenant_id, actor_id=actor.user_id,
-            action=FINANCE_APPROVAL_ACTION,
-            resource=finance_approval_resource(ledger_id),
-            parameters=parameters,
-            risk_level=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
-        )
-        return {
-            "approval_id": record.approval_id,
-            "status": record.status,
-            "action": FINANCE_APPROVAL_ACTION,
-            "resource": finance_approval_resource(ledger_id),
-            "parameters": parameters,
-            "expires_at": record.expires_at.isoformat(),
-        }
-
     @router.post("/ledgers/{ledger_id}/entries", status_code=201)
     async def add_entry(ledger_id: str, request: Request):
         actor = _principal(request)
@@ -353,13 +318,52 @@ def create_finance_router(
         idempotency_key = header_key or body_key
         if not idempotency_key:
             raise HTTPException(422, "Idempotency-Key is required")
+        entry_type = str(body.get("type") or "").strip().lower()
+        approval_id = body.get("approval_id")
+        if entry_type == "expense" and not approval_id:
+            if approval_service is None:
+                raise HTTPException(503, "approval service is not configured")
+            try:
+                entry_input = normalize_entry_input(
+                    entry_type=body.get("type"), amount=body.get("amount"),
+                    category=body.get("category"), entry_date=body.get("entry_date"),
+                    description=body.get("description"),
+                    proof_file_id=body.get("proof_file_id"),
+                )
+                await service.get_ledger(tenant_id=actor.tenant_id, ledger_id=ledger_id)
+                await service.validate_proof(
+                    tenant_id=actor.tenant_id,
+                    proof_file_id=entry_input.proof_file_id,
+                )
+            except FinanceLedgerError as exc:
+                _raise_http(exc)
+            parameters = approval_parameters(entry_input, ledger_id)
+            record = await approval_service.request(
+                tenant_id=actor.tenant_id, actor_id=actor.user_id,
+                action=FINANCE_APPROVAL_ACTION,
+                resource=finance_approval_resource(ledger_id),
+                parameters=parameters,
+                risk_level=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
+            )
+            return JSONResponse(status_code=202, content={
+                "status": "approval_required",
+                "ledger_id": ledger_id,
+                "ledger_kind": COMPANY_FINANCE_LEDGER_KIND,
+                "approval_id": record.approval_id,
+                "approval_status": record.status,
+                "action": FINANCE_APPROVAL_ACTION,
+                "resource": finance_approval_resource(ledger_id),
+                "parameters": parameters,
+                "expires_at": record.expires_at.isoformat(),
+                "idempotency_key": str(idempotency_key),
+            })
         await audit(
             actor, "finance.entry.create", ledger_id,
             {
                 "ledger_id": ledger_id, "idempotency_key": str(idempotency_key),
                 "type": body.get("type"),
                 "amount": str(body.get("amount")), "category": body.get("category"),
-                "approval_id": body.get("approval_id"),
+                "approval_id": approval_id,
             },
         )
         try:
@@ -371,7 +375,7 @@ def create_finance_router(
                 description=body.get("description"),
                 proof_file_id=body.get("proof_file_id"),
                 idempotency_key=idempotency_key,
-                approval_id=body.get("approval_id"),
+                approval_id=approval_id,
                 run_id=body.get("run_id"), agent_id=body.get("agent_id"),
             )
         except FinanceLedgerError as exc:
@@ -412,7 +416,7 @@ def create_finance_router(
         ledger_scope(service, ledger_id)
         body = await _json_body(request)
         await audit(
-            actor, "finance.entry.proof", entry_id,
+            actor, "finance.entry.proof.attach", entry_id,
             {"ledger_id": ledger_id, "proof_file_id": body.get("proof_file_id")},
         )
         try:

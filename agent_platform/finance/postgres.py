@@ -337,7 +337,8 @@ class PostgresFinanceLedgerRepository:
                 f"""SELECT
                       COALESCE(SUM(CASE WHEN type='income' THEN amount ELSE 0 END), 0) AS income,
                       COALESCE(SUM(CASE WHEN type='expense' THEN amount ELSE 0 END), 0) AS expense,
-                      COUNT(*) AS entry_count
+                      COUNT(*) AS entry_count,
+                      COUNT(*) FILTER (WHERE proof_file_id IS NULL) AS proof_missing_count
                     FROM platform_finance_entries WHERE {' AND '.join(where)}""",
                 params,
             )
@@ -373,6 +374,7 @@ class PostgresFinanceLedgerRepository:
             income=Decimal(totals["income"]).quantize(MONEY),
             expense=Decimal(totals["expense"]).quantize(MONEY),
             entry_count=int(totals["entry_count"]),
+            proof_missing_count=int(totals["proof_missing_count"]),
             current_balance=Decimal(ledger_row["current_balance"]),
             by_category=by_category,
         )

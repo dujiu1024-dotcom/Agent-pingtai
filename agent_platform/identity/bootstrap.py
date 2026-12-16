@@ -28,6 +28,7 @@ DEFAULT_PERMISSIONS = {
     "audit.read": "Read audit records",
     "finance.read": "Read the company finance ledger",
     "finance.write": "Create, correct and reverse company finance entries",
+    "finance.approve": "Approve company finance expense entries",
 }
 
 DEFAULT_ROLE_PERMISSIONS = {

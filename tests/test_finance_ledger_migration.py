@@ -42,8 +42,12 @@ class FinanceLedgerMigrationTests(unittest.TestCase):
             "add column if not exists approval_id",
             "uq_finance_entries_idempotency",
             "uq_finance_entries_reverses",
+            "idx_finance_entries_approval",
+            "platform_finance_entries_proof_only",
+            "before update on platform_finance_entries",
             "finance.read",
             "finance.write",
+            "finance.approve",
         ):
             self.assertIn(fragment, sql)
         self.assertNotIn("drop table", sql)

@@ -30,7 +30,7 @@ MONEY = Decimal("0.01")
 SUPPORTED_CURRENCY = "CNY"
 COMPANY_FINANCE_LEDGER_KIND = "company_finance"
 DEFAULT_LEDGER_ID = "main"
-FINANCE_APPROVAL_ACTION = "finance.entry.create"
+FINANCE_APPROVAL_ACTION = "finance.entry.expense"
 ENTRY_TYPES = ("income", "expense")
 
 _LEDGER_ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
@@ -110,6 +110,7 @@ class FinanceSummaryData:
     income: Decimal
     expense: Decimal
     entry_count: int
+    proof_missing_count: int
     current_balance: Decimal
     by_category: tuple[CategoryTotal, ...]
 
@@ -130,6 +131,7 @@ class FinanceSummary:
     closing_balance: Decimal
     current_balance: Decimal
     entry_count: int
+    proof_missing_count: int
     by_category: tuple[CategoryTotal, ...]
 
 
@@ -364,6 +366,20 @@ class FinanceLedgerService:
             raise FinanceNotFound(f"finance ledger '{resolved}' does not exist")
         return ledger
 
+    async def validate_proof(self, *, tenant_id: str, proof_file_id: Any) -> str | None:
+        """Validate an optional proof asset without writing anything."""
+        asset = _text(
+            proof_file_id, field="proof_file_id", max_length=64, required=False,
+        )
+        if asset is None:
+            return None
+        filename = await self.repository.available_proof_filename(tenant_id, asset)
+        if filename is None:
+            raise FinanceValidationError(
+                "proof_file_id does not exist in this tenant or is not available"
+            )
+        return asset
+
     async def add_entry(
         self, *, tenant_id: str, actor_id: str,
         entry_type: Any, amount: Any, category: Any,
@@ -387,13 +403,9 @@ class FinanceLedgerService:
         if await self.repository.get_ledger(tenant_id, resolved) is None:
             raise FinanceNotFound(f"finance ledger '{resolved}' does not exist")
         if entry_input.proof_file_id:
-            filename = await self.repository.available_proof_filename(
-                tenant_id, entry_input.proof_file_id,
+            await self.validate_proof(
+                tenant_id=tenant_id, proof_file_id=entry_input.proof_file_id,
             )
-            if filename is None:
-                raise FinanceValidationError(
-                    "proof_file_id does not exist in this tenant or is not available"
-                )
         if key:
             existing = await self.repository.find_entry_by_idempotency(
                 tenant_id, resolved, key,
@@ -554,7 +566,9 @@ class FinanceLedgerService:
             income=data.income, expense=data.expense, net=net,
             closing_balance=(data.opening_balance + net).quantize(MONEY),
             current_balance=data.current_balance,
-            entry_count=data.entry_count, by_category=data.by_category,
+            entry_count=data.entry_count,
+            proof_missing_count=data.proof_missing_count,
+            by_category=data.by_category,
         )
 
 
@@ -720,7 +734,11 @@ class InMemoryFinanceLedgerRepository:
         )
         return FinanceSummaryData(
             opening_balance=opening.quantize(MONEY), income=income, expense=expense,
-            entry_count=len(ranged), current_balance=ledger.current_balance,
+            entry_count=len(ranged),
+            proof_missing_count=sum(
+                1 for item in ranged if item.proof_file_id is None
+            ),
+            current_balance=ledger.current_balance,
             by_category=by_category,
         )
 

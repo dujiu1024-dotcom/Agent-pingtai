@@ -45,12 +45,17 @@ class ApprovalRepository:
 class ApprovalService:
     def __init__(self, repository: ApprovalRepository, *,
                  clock: Callable[[], datetime] | None = None,
-                 policy_version: str = "1") -> None:
+                 policy_version: str = "1",
+                 self_approval_allowed: Callable[[ApprovalRecord], bool] | None = None) -> None:
         if not isinstance(policy_version, str) or not policy_version.strip():
             raise ValueError("policy_version must be a non-empty trusted version")
         self.repository = repository
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.policy_version = policy_version
+        # Defaults to None, which keeps the historical fail-closed rule: a
+        # requester can never approve their own action. Hosts may opt in for a
+        # narrowly scoped action (for example a finance self-approval switch).
+        self.self_approval_allowed = self_approval_allowed
 
     async def request(self, *, tenant_id: str, actor_id: str, action: str,
                       resource: str, parameters: dict[str, Any],
@@ -152,7 +157,9 @@ class ApprovalService:
         if record.status != "pending":
             return False
         if record.requested_by == approver_id:
-            raise PermissionError("requester cannot approve their own action")
+            predicate = self.self_approval_allowed
+            if predicate is None or not predicate(record):
+                raise PermissionError("requester cannot approve their own action")
         if record.expires_at <= self.clock():
             return False
         return await self.repository.decide(

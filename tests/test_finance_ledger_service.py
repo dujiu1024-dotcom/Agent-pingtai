@@ -183,6 +183,8 @@ class FinanceLedgerServiceTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(updated.proof_file_id, "asset-1")
         self.assertEqual(updated.proof_filename, "invoice.pdf")
+        summary = await self.service.summary(tenant_id=self.tenant, month="2026-12")
+        self.assertEqual(summary.proof_missing_count, 0)
         again = await self.service.attach_proof(
             tenant_id=self.tenant, entry_id=entry.entry_id, proof_file_id="asset-1",
         )
@@ -245,6 +247,7 @@ class FinanceLedgerServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(summary.closing_balance, Decimal("2600.00"))
         self.assertEqual(summary.current_balance, Decimal("2600.00"))
         self.assertEqual(summary.entry_count, 2)
+        self.assertEqual(summary.proof_missing_count, 2)
         pairs = {(item.category, item.entry_type): item.amount for item in summary.by_category}
         self.assertEqual(pairs[("服务费", "income")], Decimal("2000.00"))
         self.assertEqual(pairs[("办公费", "expense")], Decimal("500.00"))
