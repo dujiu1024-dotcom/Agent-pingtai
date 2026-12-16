@@ -16,7 +16,7 @@
 | 问题 | 定稿答案 |
 |---|---|
 | 1) 排期列加在哪张表 | **只加 `platform_runs`**。`platform_tasks` 不加列、不做双写映射。 |
-| 2) 迁移 115 是否调整 | **需要重写**：目标表从 `platform_tasks` 改为 `platform_runs`；索引同步；不再出现 `ALTER TABLE platform_tasks`。 |
+| 2) 迁移 115 是否调整 | **需要重写**：目标表从 `platform_tasks` 改为 `platform_runs`；索引同步；迁移内不再对 `platform_tasks` 做任何变更。 |
 | 3) 前端「今天/逾期」查哪张表、按什么字段 | 查 `platform_runs`；今天按 `scheduled_at` 或 `due_at` 落在本地日（`Asia/Shanghai`）且未终态，逾期按 `due_at < now()` 且未终态。前端只调 `GET /workbench/tasks?due=today|overdue`，不直连库。 |
 | 4) `available_at` 与 `scheduled_at` 的职责边界 | `available_at` 只存在于 `platform_tasks`（派活/测试用的旧队列），**生产任务路径不读它、也不新增它**；`scheduled_at` 是 `platform_runs` 上的用户意图，只影响“能不能被领取”，不被任何重试/退避改写。 |
 
