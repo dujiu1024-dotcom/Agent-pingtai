@@ -1,0 +1,8 @@
+   run    | status | worker_attempts |                dlr                 |                      err                      
+----------+--------+-----------------+------------------------------------+-----------------------------------------------
+ 6876db78 | queued |               1 | -                                  | -
+ c5e330fd | failed |               5 | exhausted_attempts_never_finalized | 运行已终止：重试次数已用尽，未能正常收尾
+ 0946d479 | failed |               5 | exhausted_attempts_never_finalized | 运行已终止：重试次数已用尽，未能正常收尾
+ 8a38e7ef | failed |               1 | -                                  | 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+（4 行）
+

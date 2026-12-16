@@ -1,0 +1,2 @@
+3:2026-12-16 21:19:27,062 WARNING agent_platform.runtime.workbench_tasks workbench task blocked by quota tenant=fde run=0946d479-5a9a-46c3-8e3e-9ecca247542a task=0946d479-5a9a-46c3-8e3e-9ecca247542a error=BudgetExceeded: queue concurrency budget not configured: queue/proj-nobudget
+4:2026-12-16 21:19:29,101 WARNING agent_platform.runtime.workbench_tasks workbench task blocked by quota tenant=fde run=0946d479-5a9a-46c3-8e3e-9ecca247542a task=0946d479-5a9a-46c3-8e3e-9ecca247542a error=BudgetExceeded: queue concurrency budget not configured: queue/proj-nobudget

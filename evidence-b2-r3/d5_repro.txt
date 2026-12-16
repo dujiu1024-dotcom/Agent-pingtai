@@ -1,0 +1,27 @@
+D5：缺 queue 并发预算的快速失败路径不可用（fail_workbench_task_configuration SQL 列错误）
+
+复现（2a453025，干净库 agent_platform_r3，本地 bootstrap 已预置 queue/default + worker_pool/local）：
+1. 提交一个落在未预置预算的 queue 作用域的任务（project_id 决定 queue scope）：
+   POST /api/platform/v1/workbench/tasks
+   {"agent_id":"local-assistant","project_id":"proj-nobudget","input":{"prompt":"缺预算探针"},"idempotency_key":"r3-nobudget-probe3"}
+2. worker 每轮 claim 后抛 BudgetExceeded，日志：
+   WARNING workbench task blocked by quota ... error=BudgetExceeded: queue concurrency budget not configured: queue/proj-nobudget
+3. 但 agent_platform/runtime/postgres_lifecycle.py 的 fail_workbench_task_configuration 执行报错：
+   psycopg.errors.UndefinedColumn: 列 "status" 不存在
+   LINE 22: SELECT status FROM updated
+   原因：updated CTE 只 RETURNING tenant_id,run_id,task_id,created_by,last_error，没有 status。
+4. 结果：run 保持 queued，worker_attempts 每 2s +1，直到 5 次后被僵尸清扫判 failed，
+   last_error 回到泛化文案 "运行已终止：重试次数已用尽，未能正常收尾"，
+   dead_letter_reason = exhausted_attempts_never_finalized。
+
+实测（evidence-b2-r3/d5_attempts_burn.txt）：
+  0946d479 | failed | 5 | exhausted_attempts_never_finalized | 运行已终止：重试次数已用尽，未能正常收尾
+  c5e330fd | failed | 5 | exhausted_attempts_never_finalized | 运行已终止：重试次数已用尽，未能正常收尾
+对照（同环境已预置 queue/default 的任务）：
+  8a38e7ef | failed | 1 | - | 未配置 SENSENOVA_API_KEYS / SENSENOVA_API_KEY
+
+影响：D4 修复对“已预置 queue/default 的干净环境”有效；但只要 queue 作用域没有预算
+（例如按 project 分队列、或运维漏配），仍然烧满 attempts 并丢失真实原因。
+单测未覆盖：tests/test_workbench_queue_budget.py 使用 fake store，不执行这段 SQL。
+
+修复建议（不自行改）：updated CTE 补 RETURNING status，或直接 RETURNING 1 后返回 'failed'。

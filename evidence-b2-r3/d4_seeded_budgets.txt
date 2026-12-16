@@ -1,0 +1,6 @@
+ scope_type  | scope_id | hard_concurrency 
+-------------+----------+------------------
+ queue       | default  |                8
+ worker_pool | local    |                4
+（2 行）
+

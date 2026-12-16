@@ -1,0 +1,5 @@
+ status | worker_attempts |                dlr                 |                last_error                
+--------+-----------------+------------------------------------+------------------------------------------
+ failed |               5 | exhausted_attempts_never_finalized | 运行已终止：重试次数已用尽，未能正常收尾
+（1 行）
+
