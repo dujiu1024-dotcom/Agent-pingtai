@@ -196,7 +196,10 @@ def _company_entry(entry: Any, tenant_id: str) -> dict[str, Any]:
         "agent_id": entry.agent_id,
         "source": entry.source,
         "reverses_entry_id": entry.reverses_entry_id,
-        "created_at": entry.created_at.isoformat() if entry.created_at else None,
+        "created_at": (
+            entry.created_at.astimezone(timezone.utc).isoformat()
+            if entry.created_at else None
+        ),
     }
 
 
@@ -246,7 +249,10 @@ def _union_entry(row: dict[str, Any], tenant_id: str) -> dict[str, Any]:
             "agent_id": row["agent_id"],
             "source": row["source"],
             "reverses_entry_id": row["reverses_entry_id"],
-            "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+            "created_at": (
+                row["created_at"].astimezone(timezone.utc).isoformat()
+                if row["created_at"] else None
+            ),
         }
     return {
         "book": "cost",
@@ -254,7 +260,8 @@ def _union_entry(row: dict[str, Any], tenant_id: str) -> dict[str, Any]:
         "entry_id": row["entry_id"],
         "occurred_at": occurred_text,
         "created_at": (
-            row["created_at"].isoformat() if row["created_at"] else occurred_text
+            row["created_at"].astimezone(timezone.utc).isoformat()
+            if row["created_at"] else occurred_text
         ),
         "currency": "USD",
         "cost_usd": _money(row["cost_usd"], COST_SCALE),
