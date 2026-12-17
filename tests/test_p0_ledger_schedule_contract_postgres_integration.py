@@ -97,6 +97,7 @@ def _client(app: FastAPI, principal: Principal) -> httpx.AsyncClient:
     )
 
 
+@unittest.skipUnless(DSN, "需要 AGENT_PLATFORM_TEST_DSN 指向已迁移的 PostgreSQL")
 class _LedgerBase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         await _migrate_once()

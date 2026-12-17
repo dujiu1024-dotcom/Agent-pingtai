@@ -113,10 +113,14 @@ class CostPaginationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(page), 2)
         self.assertEqual(page[0].task_id, "task-a")
         sql, params = connection.calls[0]
-        self.assertIn("(occurred_at,event_id) > (%s::timestamptz,%s::uuid)", sql)
-        self.assertIn("ORDER BY occurred_at,event_id", sql)
+        self.assertIn(
+            "(occurred_at,recorded_at,event_id) > (%s::timestamptz,%s::timestamptz,%s::uuid)",
+            sql,
+        )
+        self.assertIn("ORDER BY occurred_at,recorded_at,event_id", sql)
         self.assertNotIn("OFFSET", sql.upper())
-        self.assertEqual(params[-3:], (cursor[0], cursor[1], 3))
+        # 两元组是旧游标：只带 (occurred_at, event_id)，recorded_at 留空。
+        self.assertEqual(params[-3:], (None, cursor[1], 3))
 
     async def test_invalid_cursor_is_rejected(self):
         with self.assertRaises(ValueError):
