@@ -7,6 +7,7 @@ creating an insecure default graph.
 """
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -98,6 +99,42 @@ def build_production_run_execution(
         run_executor_resolver=executor_resolver,
         task_worker=worker,
     )
+
+
+def create_pause_executor_resolver(
+    *,
+    run_store: Any,
+    executor_resolver: Callable[..., Any],
+    worker_id_prefix: str = "pause-api",
+) -> Callable[[Any, str], Any]:
+    """Adapt the worker executor resolver to the HTTP pause route.
+
+    The worker resolves an executor with ``executor_resolver(record, worker_id)``
+    where ``record`` is the persisted task record. The pause route only has a
+    principal and a Run id, so this adapter reloads the same Run/task records
+    from the durable store and resolves the executor with the identical
+    two-argument contract. Passing the principal directly (the previous wiring)
+    fails at call time with a TypeError and a 500 response.
+    """
+    if run_store is None or not callable(executor_resolver):
+        raise ValueError("pause executor resolution requires the Run store and an executor resolver")
+
+    async def resolve_pause(principal: Any, run_id: str) -> Any:
+        tenant_id = str(getattr(principal, "tenant_id", "") or "")
+        if not tenant_id or not run_id:
+            raise KeyError(run_id)
+        run_record = await run_store.get_run_record(tenant_id, run_id)
+        task_id = (run_record or {}).get("task_id")
+        if not task_id:
+            raise KeyError(run_id)
+        record = await run_store.get_task_record(tenant_id, str(task_id))
+        if record is None:
+            raise KeyError(run_id)
+        worker_id = f"{worker_id_prefix}:{getattr(principal, 'user_id', '') or 'unknown'}"
+        resolved = executor_resolver(record, worker_id)
+        return await resolved if inspect.isawaitable(resolved) else resolved
+
+    return resolve_pause
 
 
 def load_trusted_run_execution_builder(*, required: bool) -> Callable[..., ProductionRunExecution] | None:

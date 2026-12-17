@@ -242,7 +242,8 @@ class ToolApprovalCoordinatorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.paused_runs[0][0], "run-1")
         stored = await self.repository.get("tenant-a", resolution.approval_id)
         self.assertIsNotNone(stored)
-        self.assertEqual(stored.task_id, "task-1")
+        # 审批归属 Run：写路径不写 task_id，任务关联靠 run_id join 推导。
+        self.assertIsNone(stored.task_id)
         self.assertEqual(stored.call_id, "call-1")
         self.assertEqual(stored.run_id, "run-1")
 
@@ -299,7 +300,7 @@ class ApprovalDecisionIdempotencyTests(unittest.IsolatedAsyncioTestCase):
             tenant_id="tenant-a", actor_id="requester", action="send_message",
             resource="customer:1", parameters={"target": "customer-1"},
             risk_level=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
-            run_id="run-1", task_id="task-1", call_id="call-1",
+            run_id="run-1", call_id="call-1",
         )
 
     async def test_same_decision_replay_is_idempotent_and_conflict_is_rejected(self):
@@ -651,11 +652,12 @@ class ApprovalBindingPostgresTests(unittest.IsolatedAsyncioTestCase):
             action="send_message", resource="customer:1",
             parameters={"target": "customer-1", "api_key": "sk-must-be-redacted"},
             risk_level=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
-            run_id=self.run_id, task_id=self.task_id, call_id="call-1",
+            run_id=self.run_id, call_id="call-1",
         )
         stored = await repository.find_by_call(self.tenant_id, self.run_id, "call-1")
         self.assertIsNotNone(stored)
         self.assertEqual(stored.approval_id, record.approval_id)
+        # task 关联由 run_id join 推导（写路径不再写 task_id 列）。
         self.assertEqual(stored.task_id, self.task_id)
         self.assertEqual(stored.call_id, "call-1")
 
@@ -689,6 +691,66 @@ class ApprovalBindingPostgresTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("[REDACTED]", row["detail"])
         self.assertNotIn("sk-must-be-redacted", row["detail"])
         self.assertIn("customer-1", row["detail"])
+
+    async def test_task_id_is_not_written_and_legacy_rows_still_read(self):
+        """迁移 119：写路径不再写 task_id，存量列值仍可读，按 task 聚合靠 join。"""
+        from agent_platform.approval.service import PostgresApprovalRepository
+
+        repository = PostgresApprovalRepository(self._factory)
+        service = ApprovalService(repository)
+        record = await service.request(
+            tenant_id=self.tenant_id, actor_id="actor-1",
+            action="send_message", resource="customer:1",
+            parameters={"target": "customer-1"},
+            risk_level=RiskLevel.EXTERNAL_OR_IRREVERSIBLE,
+            run_id=self.run_id, call_id="call-guard",
+        )
+        async with await self._connect(DSN, row_factory=self._dict_row) as conn:
+            cur = await conn.execute(
+                """SELECT task_id FROM platform_approvals
+                   WHERE tenant_id=%s AND approval_id=%s""",
+                (self.tenant_id, record.approval_id),
+            )
+            stored_column = (await cur.fetchone())["task_id"]
+        self.assertIsNone(stored_column)
+        self.assertEqual(
+            (await repository.get(self.tenant_id, record.approval_id)).task_id,
+            self.task_id,
+        )
+
+        # 守卫：新写入携带 task_id 必须被数据库拒绝。
+        import psycopg
+
+        with self.assertRaises(psycopg.errors.CheckViolation):
+            async with await self._connect(DSN, row_factory=self._dict_row) as conn:
+                await conn.execute(
+                    """INSERT INTO platform_approvals
+                       (tenant_id,approval_id,run_id,task_id,action,resource,risk_level,
+                        action_hash,requested_by,status,expires_at)
+                       VALUES (%s,%s,%s,%s,'send','customer:1',2,'digest-x',
+                               'actor-1','pending',now()+interval '5 minutes')""",
+                    (self.tenant_id, uuid4(), self.run_id, self.task_id),
+                )
+
+        # 按 task 聚合：join 结果与 run 关联一致（同一 task 下 2 条审批）。
+        async with await self._connect(DSN, row_factory=self._dict_row) as conn:
+            cur = await conn.execute(
+                """SELECT count(*) AS total
+                   FROM platform_approvals a
+                   JOIN platform_runs r
+                     ON r.tenant_id=a.tenant_id AND r.run_id=a.run_id
+                   WHERE a.tenant_id=%s AND r.task_id=%s""",
+                (self.tenant_id, self.task_id),
+            )
+            joined = (await cur.fetchone())["total"]
+            cur = await conn.execute(
+                """SELECT count(*) AS total FROM platform_approvals
+                   WHERE tenant_id=%s AND run_id=%s""",
+                (self.tenant_id, self.run_id),
+            )
+            by_run = (await cur.fetchone())["total"]
+        self.assertEqual(joined, by_run)
+        self.assertGreaterEqual(joined, 1)
 
 
 if __name__ == "__main__":

@@ -90,7 +90,7 @@ class ToolApprovalCoordinator:
                 action=required.tool_name, resource=required.resource,
                 parameters=dict(parameters),
                 risk_level=RiskLevel.EXTERNAL_OR_IRREVERSIBLE, run_id=run_id,
-                task_id=task_id, call_id=call_id, ttl=self._ttl,
+                call_id=call_id, ttl=self._ttl,
             )
             # A concurrent worker may have won the unique insert; reload the
             # canonical row so both workers agree on one approval id.

@@ -10,6 +10,13 @@ from zoneinfo import ZoneInfo
 
 from agent_platform.runtime.lifecycle import _ALLOWED, RunSnapshot, RunStateStore, RunStatus
 
+# 「逾期」唯一判定口径：due_at 非空、早于当前时刻、任务未到终态。
+# 列表过滤与列表/详情的 is_overdue 投影都引用这一份，避免各写一套。
+_OVERDUE_SQL = (
+    "(due_at IS NOT NULL AND due_at<now() AND status NOT IN "
+    "('succeeded','failed','cancelled','timed_out'))"
+)
+
 
 def _normalize_schedule(
     scheduled_at: datetime | None, due_at: datetime | None,
@@ -199,11 +206,12 @@ class PostgresRunStateStore(RunStateStore):
  async def get_task_record(self, tenant_id:str, task_id:str, *, actor_id:str|None=None)->dict[str,Any]|None:
   c=await self._connect()
   async with c:
-   query="""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
+   query=f"""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,registry_snapshot,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
-    scheduled_at,due_at
+    scheduled_at,due_at,
+    {_OVERDUE_SQL} AS is_overdue
     FROM platform_runs WHERE tenant_id=%s AND task_id=%s"""
    params:list[Any]=[tenant_id,task_id]
    if actor_id is not None:
@@ -225,11 +233,12 @@ class PostgresRunStateStore(RunStateStore):
  async def get_task_by_idempotency(self,tenant_id:str,actor_id:str,idempotency_key:str)->dict[str,Any]|None:
   c=await self._connect()
   async with c:
-   cur=await c.execute("""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
+   cur=await c.execute(f"""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
-    scheduled_at,due_at
+    scheduled_at,due_at,
+    {_OVERDUE_SQL} AS is_overdue
     FROM platform_runs WHERE tenant_id=%s AND created_by=%s AND idempotency_key=%s""",
     (tenant_id,actor_id,idempotency_key))
    row=await cur.fetchone()
@@ -237,18 +246,25 @@ class PostgresRunStateStore(RunStateStore):
 
  async def list_task_records(self, tenant_id:str, actor_id:str, *, limit:int=100,due:str|None=None)->list[dict[str,Any]]:
   if not 1<=limit<=200:raise ValueError("limit must be between 1 and 200")
-  if due not in (None,"today","overdue"):raise ValueError("due must be today or overdue")
+  if due not in (None,"today","overdue","unscheduled"):raise ValueError("due must be today, overdue or unscheduled")
   where="tenant_id=%s AND created_by=%s AND task_id IS NOT NULL"
   params:list[Any]=[tenant_id,actor_id]
   order="created_at DESC"
   if due=="today":
    start=datetime.now(ZoneInfo("Asia/Shanghai")).replace(hour=0,minute=0,second=0,microsecond=0)
-   where+=" AND due_at>=%s AND due_at<%s"
-   params.extend([start.astimezone(timezone.utc),(start+timedelta(days=1)).astimezone(timezone.utc)])
-   order="due_at ASC"
+   end=start+timedelta(days=1)
+   where+=" AND ((scheduled_at>=%s AND scheduled_at<%s) OR (due_at>=%s AND due_at<%s))"
+   params.extend([
+    start.astimezone(timezone.utc),end.astimezone(timezone.utc),
+    start.astimezone(timezone.utc),end.astimezone(timezone.utc),
+   ])
+   order="COALESCE(scheduled_at,due_at) ASC"
   elif due=="overdue":
-   where+=" AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')"
+   where+=f" AND {_OVERDUE_SQL}"
    order="due_at ASC"
+  elif due=="unscheduled":
+   # 与 count_unscheduled_tasks 同口径：scheduled_at IS NULL（尚未排期）。
+   where+=" AND scheduled_at IS NULL"
   params.append(limit)
   c=await self._connect()
   async with c:
@@ -256,7 +272,8 @@ class PostgresRunStateStore(RunStateStore):
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
-    scheduled_at,due_at
+    scheduled_at,due_at,
+    {_OVERDUE_SQL} AS is_overdue
     FROM platform_runs WHERE {where}
     ORDER BY {order} LIMIT %s""",tuple(params))
    rows=await cur.fetchall()
@@ -266,7 +283,7 @@ class PostgresRunStateStore(RunStateStore):
   c=await self._connect()
   async with c:
    cur=await c.execute("""SELECT count(*) AS total FROM platform_runs
-    WHERE tenant_id=%s AND created_by=%s AND task_id IS NOT NULL AND due_at IS NULL""",
+    WHERE tenant_id=%s AND created_by=%s AND task_id IS NOT NULL AND scheduled_at IS NULL""",
     (tenant_id,actor_id))
    row=await cur.fetchone()
   return int(row["total"] if row else 0)
@@ -278,13 +295,42 @@ class PostgresRunStateStore(RunStateStore):
   scheduled_at,due_at=_normalize_schedule(scheduled_at,due_at)
   c=await self._connect()
   async with c:
-   cur=await c.execute("""UPDATE platform_runs
-    SET scheduled_at=%s,due_at=%s,updated_at=now()
-    WHERE tenant_id=%s AND task_id=%s AND created_by=%s
-      AND status NOT IN ('succeeded','failed','cancelled','timed_out')
-    RETURNING task_id""",(scheduled_at,due_at,tenant_id,task_id,actor_id))
-   row=await cur.fetchone()
-  return row is not None
+   async with c.transaction():
+    cur=await c.execute("""SELECT scheduled_at,due_at FROM platform_runs
+     WHERE tenant_id=%s AND task_id=%s AND created_by=%s
+       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+     FOR UPDATE""",(tenant_id,task_id,actor_id))
+    previous=await cur.fetchone()
+    if previous is None:
+     return False
+    cur=await c.execute("""UPDATE platform_runs
+     SET scheduled_at=%s,due_at=%s,updated_at=now()
+     WHERE tenant_id=%s AND task_id=%s AND created_by=%s
+       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+     RETURNING task_id""",(scheduled_at,due_at,tenant_id,task_id,actor_id))
+    row=await cur.fetchone()
+    if row is None:
+     return False
+    changed=[]
+    if previous["scheduled_at"]!=scheduled_at:changed.append("scheduled_at")
+    if previous["due_at"]!=due_at:changed.append("due_at")
+    if changed:
+     def _stamp(value):
+      return value.isoformat() if value else None
+     await c.execute("""INSERT INTO platform_identity_audit
+      (tenant_id,actor_id,action,subject_id,outcome,detail)
+      VALUES (%s,%s,'task.schedule.update',%s,'succeeded',
+              jsonb_build_object(
+               'actor',%s::text,
+               'changed_fields',%s::jsonb,
+               'before',%s::jsonb,
+               'after',%s::jsonb))""",
+      (tenant_id,actor_id,task_id,actor_id,json.dumps(changed),
+       json.dumps({"scheduled_at":_stamp(previous["scheduled_at"]),
+                   "due_at":_stamp(previous["due_at"])}),
+       json.dumps({"scheduled_at":_stamp(scheduled_at),
+                   "due_at":_stamp(due_at)})))
+  return True
 
  async def list_runs_by_task(self, tenant_id:str, task_id:str)->list[dict[str,Any]]:
   c=await self._connect()

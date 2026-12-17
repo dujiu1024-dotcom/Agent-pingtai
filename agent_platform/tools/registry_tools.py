@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import os
 import re
 from collections.abc import Sequence
 from typing import Any, Mapping
@@ -555,27 +554,12 @@ def _tenant_roles_allowed(ctx, args):
 
 # ──────────────────────────────────────────────────────────────
 # Finance Ledger Tools
-# 账本文件基于 JSON 持久化在本地目录，tenant 隔离
-# 路径：<LEDGER_ROOT>/<tenant_id>/ledger.json
+# 账本数据统一落在 PostgreSQL（platform_finance_ledger / entries），
+# 不再读写本机 JSON 文件，避免换机后路径失效。
 # ──────────────────────────────────────────────────────────────
 
 from datetime import datetime, timezone  # noqa: E402
 from decimal import Decimal  # noqa: E402
-
-LEDGER_ROOT = "/Users/longyi/FDE工程/finance"
-
-
-def _ledger_path(tenant_id: str, ledger_id: str = "main") -> str:
-    """Resolve filesystem path for a ledger file.
-
-    tenant_id is used as directory component for multitenant isolation.
-    ledger_id defaults to 'main'; pass a short slug for project ledgers.
-    """
-    safe_tenant = "".join(c for c in tenant_id if c.isalnum() or c in "-_")
-    safe_ledger = "".join(c for c in ledger_id if c.isalnum() or c in "-_") or "main"
-    directory = f"{LEDGER_ROOT}/{safe_tenant}"
-    os.makedirs(directory, exist_ok=True)
-    return f"{directory}/{safe_ledger}.json"
 
 
 @audit_tool("ledger_create")

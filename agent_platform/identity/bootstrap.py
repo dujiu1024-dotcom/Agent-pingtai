@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import getpass
 import os
+import secrets
 from uuid import uuid4
 
 from agent_platform.identity.security import PasswordHasher
@@ -40,6 +41,33 @@ DEFAULT_ROLE_PERMISSIONS = {
 
 class BootstrapError(RuntimeError):
     """Raised when a tenant cannot be safely bootstrapped."""
+
+
+async def _seed_tenant_roles(connection, tenant_id: str) -> None:
+    """Create built-in permissions, roles and role grants when missing."""
+    for permission_key, description in DEFAULT_PERMISSIONS.items():
+        await connection.execute(
+            """INSERT INTO platform_permissions (permission_key, description)
+               VALUES (%s, %s) ON CONFLICT (permission_key) DO NOTHING""",
+            (permission_key, description),
+        )
+
+    for role_id in DEFAULT_ROLE_PERMISSIONS:
+        await connection.execute(
+            """INSERT INTO platform_roles
+               (tenant_id, role_id, name, description, is_system)
+               VALUES (%s, %s, %s, %s, true)
+               ON CONFLICT (tenant_id, role_id) DO NOTHING""",
+            (tenant_id, role_id, role_id.replace("_", " ").title(),
+             "Built-in platform role"),
+        )
+        for permission_key in DEFAULT_ROLE_PERMISSIONS[role_id]:
+            await connection.execute(
+                """INSERT INTO platform_role_permissions
+                   (tenant_id, role_id, permission_key)
+                   VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
+                (tenant_id, role_id, permission_key),
+            )
 
 
 async def bootstrap_tenant_owner(
@@ -87,29 +115,7 @@ async def bootstrap_tenant_owner(
             (tenant_id, user_id),
         )
 
-        for permission_key, description in DEFAULT_PERMISSIONS.items():
-            await connection.execute(
-                """INSERT INTO platform_permissions (permission_key, description)
-                   VALUES (%s, %s) ON CONFLICT (permission_key) DO NOTHING""",
-                (permission_key, description),
-            )
-
-        for role_id in DEFAULT_ROLE_PERMISSIONS:
-            await connection.execute(
-                """INSERT INTO platform_roles
-                   (tenant_id, role_id, name, description, is_system)
-                   VALUES (%s, %s, %s, %s, true)
-                   ON CONFLICT (tenant_id, role_id) DO NOTHING""",
-                (tenant_id, role_id, role_id.replace("_", " ").title(),
-                 "Built-in platform role"),
-            )
-            for permission_key in DEFAULT_ROLE_PERMISSIONS[role_id]:
-                await connection.execute(
-                    """INSERT INTO platform_role_permissions
-                       (tenant_id, role_id, permission_key)
-                       VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
-                    (tenant_id, role_id, permission_key),
-                )
+        await _seed_tenant_roles(connection, tenant_id)
 
         await connection.execute(
             """INSERT INTO platform_role_bindings
@@ -125,6 +131,104 @@ async def bootstrap_tenant_owner(
                        'succeeded', jsonb_build_object('email', %s::text))""",
             (tenant_id, str(user_id), normalized_email),
         )
+
+    return str(user_id)
+
+
+async def ensure_local_owner(
+    connection,
+    *,
+    tenant_id: str,
+    email: str,
+    display_name: str | None = None,
+    tenant_display_name: str | None = None,
+) -> str:
+    """Idempotently provision the local single-owner tenant on startup.
+
+    Local deployments have no interactive bootstrap step, so a fresh database
+    must be able to serve its first request without manual SQL. Unlike
+    :func:`bootstrap_tenant_owner`, this helper is safe to call on every boot:
+    it never overwrites an existing password, never revives a suspended
+    membership, and only writes the audit row when it actually created a
+    tenant or user.
+    """
+    normalized_email = IdentityService.normalize_email(email)
+    clean_tenant = tenant_id.strip()
+    if not clean_tenant:
+        raise ValueError("tenant_id is required")
+    owner_name = (display_name or email).strip()
+    if not owner_name:
+        raise ValueError("display_name is required")
+
+    async with connection.transaction():
+        cursor = await connection.execute(
+            """INSERT INTO platform_tenants (tenant_id, display_name, status)
+               VALUES (%s, %s, 'active')
+               ON CONFLICT (tenant_id) DO NOTHING
+               RETURNING tenant_id""",
+            (clean_tenant, (tenant_display_name or clean_tenant).strip()),
+        )
+        tenant_created = await cursor.fetchone() is not None
+
+        cursor = await connection.execute(
+            "SELECT user_id FROM platform_users WHERE email_normalized=%s",
+            (normalized_email,),
+        )
+        row = await cursor.fetchone()
+        user_created = row is None
+        if user_created:
+            user_id = uuid4()
+            await connection.execute(
+                """INSERT INTO platform_users
+                   (user_id, email, email_normalized, display_name, password_hash)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (user_id, email.strip(), normalized_email, owner_name,
+                 # Local mode never exposes password login; a random hash keeps
+                 # the NOT NULL credential column unusable by accident.
+                 PasswordHasher.hash(secrets.token_urlsafe(48))),
+            )
+        else:
+            user_id = row["user_id"]
+
+        await connection.execute(
+            """INSERT INTO platform_tenant_memberships
+               (tenant_id, user_id, status, joined_at)
+               VALUES (%s, %s, 'active', now())
+               ON CONFLICT (tenant_id, user_id) DO NOTHING""",
+            (clean_tenant, user_id),
+        )
+        cursor = await connection.execute(
+            """SELECT status FROM platform_tenant_memberships
+               WHERE tenant_id=%s AND user_id=%s""",
+            (clean_tenant, user_id),
+        )
+        membership = await cursor.fetchone()
+        if membership is None or membership["status"] != "active":
+            raise BootstrapError(
+                "local owner membership exists but is not active; "
+                "activate it before starting the local deployment"
+            )
+
+        await _seed_tenant_roles(connection, clean_tenant)
+        await connection.execute(
+            """INSERT INTO platform_role_bindings
+               (binding_id, tenant_id, subject_type, subject_id,
+                resource_type, resource_id, role_id, created_by)
+               VALUES (%s, %s, 'user', %s, 'tenant', %s, 'tenant_admin', 'local-bootstrap')
+               ON CONFLICT (tenant_id, subject_type, subject_id,
+                            resource_type, resource_id, role_id)
+                 WHERE revoked_at IS NULL DO NOTHING""",
+            (uuid4(), clean_tenant, str(user_id), clean_tenant),
+        )
+
+        if tenant_created or user_created:
+            await connection.execute(
+                """INSERT INTO platform_identity_audit
+                   (tenant_id, actor_id, action, subject_id, outcome, detail)
+                   VALUES (%s, 'local-bootstrap', 'tenant.local_owner_provisioned', %s,
+                           'succeeded', jsonb_build_object('email', %s::text))""",
+                (clean_tenant, str(user_id), normalized_email),
+            )
 
     return str(user_id)
 

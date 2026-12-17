@@ -1,4 +1,8 @@
-"""Approval self-review switch: default deny, finance-only opt-in."""
+"""Single-owner self approval: explicit confirmation per decision.
+
+The old finance-only env switch was replaced by the PM-approved single-owner
+rule: only one available approver + explicit confirmation on every decision.
+"""
 from __future__ import annotations
 
 import unittest
@@ -51,7 +55,7 @@ class FinanceSelfApprovalTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(repository.record.status, "pending")
 
-    async def test_finance_switch_allows_only_finance_action(self):
+    async def test_single_owner_with_confirmation_allows_finance_action(self):
         repository = FakeApprovalRepository(pending(FINANCE_APPROVAL_ACTION))
         service = ApprovalService(
             repository,
@@ -60,6 +64,7 @@ class FinanceSelfApprovalTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(await service.decide(
             tenant_id="tenant-a", approval_id="approval-1",
             approver_id="owner", approved=True,
+            confirm_self_approval=True,
         ))
         self.assertEqual(repository.record.status, "approved")
         self.assertTrue(repository.last_allow_self_approval)
@@ -86,6 +91,7 @@ class FinanceSelfApprovalTests(unittest.IsolatedAsyncioTestCase):
             await service.decide(
                 tenant_id="tenant-a", approval_id="approval-1",
                 approver_id="owner", approved=True,
+                confirm_self_approval=True,
             )
 
 

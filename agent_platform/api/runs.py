@@ -15,6 +15,7 @@ LifecycleResolver = Callable[[Principal], Awaitable[RunLifecycleManager]]
 InterventionResolver = Callable[[Principal], Awaitable[Any]]
 DetailResolver = Callable[[Principal], Awaitable[Any]]
 ExecutorResolver = Callable[[Principal], Awaitable[Any]]
+PauseResolver = Callable[[Principal, str], Awaitable[Any]]
 ToolEffectResolver = Callable[[Principal], Awaitable[Any]]
 EventBrokerResolver = Callable[[str], Awaitable[Any]]
 BudgetLedgerResolver = Callable[[Principal], Awaitable[Any]]
@@ -46,6 +47,7 @@ def create_runs_router(
     resolve_interventions: InterventionResolver | None = None,
     resolve_details: DetailResolver | None = None,
     resolve_executor: ExecutorResolver | None = None,
+    resolve_pause: PauseResolver | None = None,
     resolve_tool_effects: ToolEffectResolver | None = None,
     resolve_event_broker: EventBrokerResolver | None = None,
     resolve_budget_ledger: BudgetLedgerResolver | None = None,
@@ -199,16 +201,32 @@ def create_runs_router(
 
 
 
-    if resolve_executor is not None:
+    if resolve_pause is not None or resolve_executor is not None:
         @router.post("/{run_id}/pause")
         async def pause_run(run_id: str, request: Request):
             principal, _ = await context(request, run_id, "pause")
-            executor = await resolve_executor(principal)
-            try:
-                run = await executor.pause(
+            # 生产装配用 resolve_pause(principal, run_id)：executor 解析器需要
+            # (task record, worker_id) 两个参数才能重建该 Run 的执行体，只传
+            # principal 会在调用期崩成 500。
+            async def pause(target: Any) -> Any:
+                return await target.pause(
                     tenant_id=principal.tenant_id, run_id=run_id,
                     reason="paused by authorized human operator",
                 )
+
+            try:
+                executor = (
+                    await resolve_pause(principal, run_id)
+                    if resolve_pause is not None
+                    else await resolve_executor(principal)
+                )
+                if callable(getattr(executor, "__aenter__", None)) and callable(
+                    getattr(executor, "__aexit__", None)
+                ):
+                    async with executor as scoped:
+                        run = await pause(scoped)
+                else:
+                    run = await pause(executor)
             except KeyError as exc:
                 raise HTTPException(404, "Run not found") from exc
             except ValueError as exc:

@@ -6,6 +6,7 @@ cannot choose a tool's risk level or provide proof of their own approval.
 
 from __future__ import annotations
 
+import inspect
 from dataclasses import dataclass
 from time import monotonic
 from typing import Any, Awaitable, Callable, Mapping, Protocol
@@ -87,7 +88,7 @@ class ToolExecutionContext:
 
 
 ResourceAuthorizer = Callable[
-    [ToolExecutionContext, Mapping[str, Any]], Awaitable[bool]
+    [ToolExecutionContext, Mapping[str, Any]], bool | Awaitable[bool]
 ]
 ContextualToolHandler = Callable[
     [Mapping[str, Any], ToolExecutionContext], Awaitable[Any]
@@ -155,6 +156,24 @@ class SupervisedToolGateway:
     def registered_tools(self) -> tuple[ToolDefinition, ...]:
         """Return immutable tool definitions for trusted composition code."""
         return tuple(self._tools.values())
+
+    @staticmethod
+    async def _authorize_resource(
+        authorizer: ResourceAuthorizer,
+        context: ToolExecutionContext,
+        arguments: Mapping[str, Any],
+    ) -> bool:
+        """Accept both synchronous and asynchronous resource authorizers.
+
+        Registry tool handlers declare plain functions as authorizers. Awaiting
+        a bool raises TypeError, which used to be swallowed as a denial before
+        the approval gate was ever reached. Inspect the return value instead of
+        requiring ``async def`` from every trusted composition.
+        """
+        result = authorizer(context, arguments)
+        if inspect.isawaitable(result):
+            result = await result
+        return bool(result)
 
     async def call_resolved(
         self,
@@ -282,12 +301,17 @@ class SupervisedToolGateway:
             correlation_id=correlation_id,
         )
         try:
-            resource_allowed = await resource_authorizer(execution_context, arguments)
+            resource_allowed = await self._authorize_resource(
+                resource_authorizer, execution_context, arguments,
+            )
         except Exception as exc:
             resource_allowed = False
-            authorization_detail = type(exc).__name__
+            authorization_detail = f"authorization=error:{type(exc).__name__}"
         else:
-            authorization_detail = "resource access denied"
+            authorization_detail = (
+                "authorization=allowed" if resource_allowed
+                else "authorization=denied"
+            )
         if not resource_allowed:
             await self._audit_sink.record(
                 tenant_id=tenant_id,
@@ -357,7 +381,7 @@ class SupervisedToolGateway:
                 outcome="denied",
                 run_id=run_id,
                 agent_id=agent_id,
-                detail=decision.reason,
+                detail=f"{decision.reason};{authorization_detail}",
             )
             # L2 only: hand the trusted executor a typed request it can turn
             # into a durable approval. L3 keeps its human-executes-directly
@@ -375,7 +399,9 @@ class SupervisedToolGateway:
                 )
             raise ToolExecutionDenied(decision.reason)
 
-        # Write-ahead audit: if this fails, the handler is never invoked.
+        # Write-ahead audit: if this fails, the handler is never invoked. The
+        # authorization decision is persisted here as well so an allow decision
+        # is durably auditable instead of living only in process memory.
         await self._audit_sink.record(
             tenant_id=tenant_id,
             actor_id=actor_id,
@@ -385,6 +411,7 @@ class SupervisedToolGateway:
             outcome="started",
             run_id=run_id,
             agent_id=agent_id,
+            detail=authorization_detail,
         )
         if effects is not None:
             claimed = await effects.claim(

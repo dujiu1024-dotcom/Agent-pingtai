@@ -122,18 +122,22 @@ class UsageEvent:
     occurred_at: datetime
     project_id: str | None = None
     agent_id: str | None = None
+    task_id: str | None = None
     tool_calls: int = 0
     runtime_ms: int = 0
     storage_bytes: int = 0
     price_card_version: str | None = None
     source: str = "estimated"
     root_run_id: str | None = None
+    recorded_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if not self.event_id or not self.tenant_id or not self.run_id or not self.model_key:
             raise ValueError("usage event identifiers and model_key are required")
         if self.root_run_id is not None and not self.root_run_id:
             raise ValueError("root_run_id must be a non-empty string when supplied")
+        if self.task_id is not None and not self.task_id.strip():
+            raise ValueError("task_id must be a non-empty string when supplied")
         counters = (
             self.input_tokens, self.output_tokens, self.tool_calls,
             self.runtime_ms, self.storage_bytes,
@@ -460,7 +464,8 @@ class QuotaService:
         self, reservation: QuotaReservation, *, model_key: str,
         input_tokens: int, output_tokens: int, cost_usd: Decimal,
         occurred_at: datetime | None = None, project_id: str | None = None,
-        agent_id: str | None = None, tool_calls: int = 0, runtime_ms: int = 0,
+        agent_id: str | None = None, task_id: str | None = None,
+        tool_calls: int = 0, runtime_ms: int = 0,
         storage_bytes: int = 0, price_card_version: str | None = None,
         source: str = "estimated",
     ) -> UsageEvent:
@@ -479,7 +484,8 @@ class QuotaService:
             event_id=str(uuid4()), tenant_id=reservation.tenant_id, run_id=reservation.run_id,
             model_key=model_key, input_tokens=input_tokens, output_tokens=output_tokens,
             cost_usd=cost_usd, occurred_at=occurred_at or datetime.now(timezone.utc),
-            project_id=project_id, agent_id=agent_id, tool_calls=tool_calls,
+            project_id=project_id, agent_id=agent_id, task_id=task_id,
+            tool_calls=tool_calls,
             runtime_ms=runtime_ms, storage_bytes=storage_bytes,
             price_card_version=price_card_version, source=source,
             root_run_id=reservation.root_run_id or reservation.run_id,

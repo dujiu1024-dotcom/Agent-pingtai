@@ -583,7 +583,7 @@ class BlackboardMultiExpertServices:
                 or approval_payload.get("approved") is not False
             ):
                 raise PermissionError("negative approval decision must be persisted before rejection")
-        refs = (request_id,) if request_entry is not None else ()
+        refs: tuple[str, ...] = (request_id,) if request_entry is not None else ()
         if isinstance(approval, Mapping) and approval.get("blackboard_entry_id"):
             refs = (*refs, str(approval["blackboard_entry_id"]))
         await self._validate_source_refs(scope=scope, scope_id=scope_id, refs=refs)

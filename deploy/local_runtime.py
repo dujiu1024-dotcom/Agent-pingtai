@@ -34,6 +34,7 @@ from agent_platform.control_plane.postgres import (
 from agent_platform.control_plane.registry import RegistryService
 from agent_platform.identity.models import ResourceRef
 from agent_platform.identity.service import AuthorizationDenied
+from agent_platform.models.demo import DEMO_MOCK_BASE_URL, DEMO_MOCK_NOTICE
 from agent_platform.models.registry_resolver import RegistryModelResolver
 from agent_platform.models.runtime_router import (
     OpenAICompatibleHTTPTransport,
@@ -72,8 +73,58 @@ from agent_platform.tools.registry_tools import (
     REGISTRY_TOOL_HANDLERS,
     tool_schemas_for_llm,
 )
+from deploy.local_replay import ReplayToolTransport, replay_tools_enabled
 
 SECRET_REF = "secret://fde/models/sensenova"
+
+
+class _DemoAwareTransport:
+    """Route only the explicitly marked demo provider to a canned response.
+
+    真实 provider 仍然走 OpenAICompatibleHTTPTransport；只有 base_url 等于
+    DEMO_MOCK_BASE_URL 的种子 provider 会被拦截。回复带醒目前缀，避免把
+    demo 输出误当成真实模型结果。
+    """
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+
+    async def complete(
+        self, *, config: Any, messages: Sequence[Mapping[str, Any]],
+        request_parameters: Mapping[str, Any], timeout_seconds: float,
+        tools: Sequence[Mapping[str, Any]] | None = None,
+        tool_choice: Any = None,
+        on_token: Any | None = None,
+    ) -> Mapping[str, Any]:
+        if str(config.base_url).rstrip("/") != DEMO_MOCK_BASE_URL:
+            return await self._inner.complete(
+                config=config, messages=messages,
+                request_parameters=request_parameters,
+                timeout_seconds=timeout_seconds,
+                tools=tools, tool_choice=tool_choice, on_token=on_token,
+            )
+        prompt = ""
+        for message in reversed(messages or ()):
+            if str(message.get("role")) == "user":
+                prompt = str(message.get("content") or "").strip()
+                break
+        text = (
+            f"{DEMO_MOCK_NOTICE} 已收到任务：{prompt[:200] or '（空任务）'}。"
+            "本次回复由本地 mock provider 生成，仅用于验证运行闭环，不代表真实模型能力。"
+        )
+        if on_token is not None:
+            await on_token(text)
+        logger.warning("DEMO/MOCK model invoked provider=%s run=%s", config.provider_id, config.template_id)
+        return {
+            "id": f"mock-{uuid4().hex[:12]}",
+            "model": config.model_id,
+            "choices": [{
+                "index": 0,
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "stop",
+            }],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
 
 
 class _TenantScope:
@@ -492,6 +543,11 @@ def _build_model_router(
         ),
         # 本本地 Ollama / 自研模板：零成本（本地代跑，无厂商账单）。
         # Catalog.get 会自动剥离 @数字 版本后缀匹配到此处。
+        # 本地 DEMO/MOCK provider：成本固定为 0，只验证闭环，不产生真实费用。
+        "local-demo-model": PricingCard(
+            model_key="local-demo-model", version="demo-0",
+            input_usd_per_million=Decimal("0"), output_usd_per_million=Decimal("0"),
+        ),
         "local-template": PricingCard(
             model_key="local-template", version="local-0",
             input_usd_per_million=Decimal("0"), output_usd_per_million=Decimal("0"),
@@ -511,9 +567,13 @@ def _build_model_router(
         ),
     })
     cost_estimator = CatalogModelCostEstimator(catalog)
+    base_transport: Any = OpenAICompatibleHTTPTransport()
+    # 本地/测试专用回放模型：只在显式启用时包一层脚本传输，生产不装配。
+    if replay_tools_enabled():
+        base_transport = ReplayToolTransport(base_transport)
     return OpenAICompatibleModelRouter(
         resolver=RegistryModelResolver(_EnvSecretResolver(), allow_insecure_loopback=True),
-        transport=OpenAICompatibleHTTPTransport(),
+        transport=_DemoAwareTransport(base_transport),
         usage_recorder=PostgresModelUsageRecorder(
             connection_factory, cost_estimator=cost_estimator,
         ),
@@ -787,7 +847,11 @@ def _graph_factory(
         tenant_id = str(task_record.get("tenant_id") or "")
         run_id = str(task_record.get("run_id") or "")
         agent_id = str(task_record.get("agent_id") or "")
-        task_id = str(task_record["task_id"]) if task_record.get("task_id") else None
+        # 审批契约：归属主体是 Run，写路径不写 task_id（迁移 119 有 BEFORE INSERT
+        # 守卫），任务关联由 run_id -> platform_runs.task_id 在读模型里 join 推导。
+        # coordinator 的 task_id 只用于旧 platform_tasks 任务卡回写，本地 Workbench
+        # 没有该表行，因此不传；任务卡状态由 Run 的 paused/interrupted 体现。
+        approval_task_id: str | None = None
         session_id = task_record.get("session_id")  # 用于 assistant 内部查 DB 历史
         actor_id = str(
             task_record.get("created_by") or task_record.get("actor_id") or agent_id
@@ -1060,7 +1124,7 @@ def _graph_factory(
                                             f"{run_id}:r{round_idx}"
                                         ),
                                         approval_coordinator=approval_coordinator,
-                                        task_id=task_id,
+                                        task_id=approval_task_id,
                                     )
                                     tool_calls_history.append({
                                         "tool_name": "registry_list_agents",
@@ -1132,7 +1196,7 @@ def _graph_factory(
                                     arguments=tool_args,
                                 ),
                                 approval_coordinator=approval_coordinator,
-                                task_id=task_id,
+                                task_id=approval_task_id,
                             )
                             tool_calls_history.append({
                                 "tool_name": tool_name,
