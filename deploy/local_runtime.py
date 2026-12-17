@@ -847,10 +847,10 @@ def _graph_factory(
         tenant_id = str(task_record.get("tenant_id") or "")
         run_id = str(task_record.get("run_id") or "")
         agent_id = str(task_record.get("agent_id") or "")
-        # 本地 Workbench 任务卡就是 platform_runs 行（task_id == run_id），
-        # platform_tasks 是旧的派工队列，Workbench 提交不会写这张表；审批若带
-        # task_id 会撞 platform_approvals_task_fk。审批改按 run 关联，任务卡
-        # 的暂停/续跑状态由 Run 的 paused/interrupted 状态体现。
+        # 审批契约：归属主体是 Run，写路径不写 task_id（迁移 119 有 BEFORE INSERT
+        # 守卫），任务关联由 run_id -> platform_runs.task_id 在读模型里 join 推导。
+        # coordinator 的 task_id 只用于旧 platform_tasks 任务卡回写，本地 Workbench
+        # 没有该表行，因此不传；任务卡状态由 Run 的 paused/interrupted 体现。
         approval_task_id: str | None = None
         session_id = task_record.get("session_id")  # 用于 assistant 内部查 DB 历史
         actor_id = str(

@@ -26,6 +26,9 @@ class ApprovalRecord:
     status: str
     expires_at: datetime
     policy_version: str = "1"
+    # Read-only derived value: approvals are attributed to the Run and the task
+    # is resolved through run_id -> platform_runs.task_id (legacy rows fall back
+    # to the stored column). The write path never sets it.
     task_id: str | None = None
     call_id: str | None = None
     # Parameters are used to write a redacted audit summary when the trusted
@@ -62,8 +65,13 @@ class ApprovalService:
     async def request(self, *, tenant_id: str, actor_id: str, action: str,
                       resource: str, parameters: dict[str, Any],
                       risk_level: RiskLevel, run_id: str | None = None,
-                      task_id: str | None = None, call_id: str | None = None,
+                      call_id: str | None = None,
                       ttl: timedelta = timedelta(minutes=15)) -> ApprovalRecord:
+        """Create a pending approval.
+
+        Attribution is the Run: ``task_id`` is never written (see migration
+        119) and is derived from ``run_id -> platform_runs.task_id`` on read.
+        """
         if risk_level < RiskLevel.EXTERNAL_OR_IRREVERSIBLE:
             raise ValueError("approval is only valid for high-risk actions")
         if ttl <= timedelta(0) or ttl > timedelta(hours=24):
@@ -79,7 +87,7 @@ class ApprovalService:
             action=action, resource=resource, risk_level=int(risk_level),
             action_hash=request.digest(), requested_by=actor_id,
             decided_by=None, status="pending", expires_at=self.clock() + ttl,
-            policy_version=self.policy_version, task_id=task_id, call_id=call_id,
+            policy_version=self.policy_version, call_id=call_id,
             parameters=dict(parameters),
         )
         await self.repository.create(record)
@@ -188,6 +196,8 @@ class PostgresApprovalRepository:
 
     @staticmethod
     def _record(row: dict[str, Any]) -> ApprovalRecord:
+        # 归属主体是 Run：task_id 优先由 run_id join 推导，存量行回落列值。
+        task_id = row.get("effective_task_id") or row.get("task_id")
         return ApprovalRecord(
             approval_id=str(row["approval_id"]), tenant_id=row["tenant_id"],
             run_id=str(row["run_id"]) if row["run_id"] else None,
@@ -196,7 +206,7 @@ class PostgresApprovalRepository:
             requested_by=row["requested_by"], decided_by=row["decided_by"],
             status=row["status"], expires_at=row["expires_at"],
             policy_version=row.get("policy_version", "1"),
-            task_id=str(row["task_id"]) if row.get("task_id") else None,
+            task_id=str(task_id) if task_id else None,
             call_id=row.get("call_id"),
         )
 
@@ -204,20 +214,19 @@ class PostgresApprovalRepository:
         connection = await self._connect()
         async with connection:
             async with connection.transaction():
+                # 不写 task_id：审批只按 run 关联，任务关联靠读时 join 推导。
                 await connection.execute(
                     """INSERT INTO platform_approvals
                     (tenant_id,approval_id,run_id,action,resource,risk_level,action_hash,
-                     requested_by,status,expires_at,policy_version,task_id,call_id)
-                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s,%s,%s)
+                     requested_by,status,expires_at,policy_version,call_id)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,'pending',%s,%s,%s)
                     ON CONFLICT (tenant_id,run_id,call_id) WHERE call_id IS NOT NULL
                     DO NOTHING""",
                     (record.tenant_id, UUID(record.approval_id),
                      UUID(record.run_id) if record.run_id else None,
                      record.action, record.resource, record.risk_level,
                      record.action_hash, record.requested_by, record.expires_at,
-                     record.policy_version,
-                     UUID(record.task_id) if record.task_id else None,
-                     record.call_id),
+                     record.policy_version, record.call_id),
                 )
                 safe_parameters = json.dumps(
                     redact_payload(dict(record.parameters or {}), max_text_chars=200),
@@ -245,9 +254,12 @@ class PostgresApprovalRepository:
         connection = await self._connect()
         async with connection:
             cursor = await connection.execute(
-                """SELECT * FROM platform_approvals
-                   WHERE tenant_id=%s AND run_id=%s AND call_id=%s
-                   ORDER BY created_at DESC LIMIT 1""",
+                """SELECT a.*, COALESCE(r.task_id, a.task_id::text) AS effective_task_id
+                   FROM platform_approvals a
+                   LEFT JOIN platform_runs r
+                     ON r.tenant_id=a.tenant_id AND r.run_id=a.run_id
+                   WHERE a.tenant_id=%s AND a.run_id=%s AND a.call_id=%s
+                   ORDER BY a.created_at DESC LIMIT 1""",
                 (tenant_id, UUID(run_id), call_id),
             )
             row = await cursor.fetchone()
@@ -257,7 +269,11 @@ class PostgresApprovalRepository:
         connection = await self._connect()
         async with connection:
             cursor = await connection.execute(
-                "SELECT * FROM platform_approvals WHERE tenant_id=%s AND approval_id=%s",
+                """SELECT a.*, COALESCE(r.task_id, a.task_id::text) AS effective_task_id
+                   FROM platform_approvals a
+                   LEFT JOIN platform_runs r
+                     ON r.tenant_id=a.tenant_id AND r.run_id=a.run_id
+                   WHERE a.tenant_id=%s AND a.approval_id=%s""",
                 (tenant_id, UUID(approval_id)),
             )
             row = await cursor.fetchone()
@@ -285,9 +301,12 @@ class PostgresApprovalRepository:
                          str(expired["run_id"]) if expired["run_id"] else None),
                     )
                 cursor = await connection.execute(
-                    """SELECT * FROM platform_approvals
-                    WHERE tenant_id=%s AND status='pending' AND expires_at>now()
-                    ORDER BY created_at ASC LIMIT %s""", (tenant_id, limit),
+                    """SELECT a.*, COALESCE(r.task_id, a.task_id::text) AS effective_task_id
+                    FROM platform_approvals a
+                    LEFT JOIN platform_runs r
+                      ON r.tenant_id=a.tenant_id AND r.run_id=a.run_id
+                    WHERE a.tenant_id=%s AND a.status='pending' AND a.expires_at>now()
+                    ORDER BY a.created_at ASC LIMIT %s""", (tenant_id, limit),
                 )
                 rows = await cursor.fetchall()
         return [self._record(row) for row in rows]

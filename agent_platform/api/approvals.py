@@ -70,6 +70,7 @@ def create_approval_router(*, service: ApprovalService,
             if await can_approve(actor, x.action, x.resource):
                 visible.append({
                     "approval_id": x.approval_id, "run_id": x.run_id,
+                    "task_id": x.task_id,
                     "action": x.action, "resource": x.resource,
                     "risk_level": x.risk_level, "requested_by": x.requested_by,
                     "status": x.status, "expires_at": x.expires_at.isoformat(),
@@ -89,6 +90,8 @@ def create_approval_router(*, service: ApprovalService,
             raise HTTPException(404, "approval not found")
         return {
             "approval_id": record.approval_id, "run_id": record.run_id,
+            # 归属主体是 Run；task_id 由 run 推导，存量行回落列值。
+            "task_id": record.task_id,
             "action": record.action, "resource": record.resource,
             "risk_level": record.risk_level, "action_hash": record.action_hash,
             "requested_by": record.requested_by, "decided_by": record.decided_by,

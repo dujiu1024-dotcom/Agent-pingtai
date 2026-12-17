@@ -200,3 +200,12 @@ derived from the Principal. The UI must not expose unsupported actions as active
 - `due` 只接受 `today` / `overdue` / `unscheduled`（缺省不过滤），其他值返回 422；`due=none` P0 不开放。
 
 `matched_by` 不扩展到详情，也不扩展到 `overdue` / `unscheduled` / 无过滤的列表；详情与其他过滤一律不返回该字段。
+
+## 审批归属与 `task_id` 读口径（迁移 119 起）
+
+审批的归属主体是 **Run**；task 是 Run 的上级，两者只通过 `run_id` 关联，不双写。
+
+- **写路径**：`POST /api/platform/v1/approvals` 及可信执行层创建的审批一律不写 `platform_approvals.task_id`；数据库有 `BEFORE INSERT` 守卫，携带非空 `task_id` 的新写入直接失败（SQLSTATE `23514`）。列保留且可空，仅服务存量行。
+- **读路径**：`GET /api/platform/v1/approvals/{approval_id}` 与 `GET /api/platform/v1/approvals`（列表 item）返回 `task_id`，取值 = `COALESCE(platform_runs.task_id, platform_approvals.task_id)`：新审批由 `run_id` join 推导，存量审批回落列内历史值，两者都没有则为 `null`。
+- **聚合口径**：按 task 统计审批数一律用 `platform_approvals.run_id = platform_runs.run_id` join 后按 `platform_runs.task_id` 分组，不要读 `platform_approvals.task_id` 列，否则新审批会漏计。
+- **边界**：不写 `platform_tasks` 影子行、不删列；未来非 Run 类审批另立 `subject_type/subject_id` 泛化，不再新增第二个外键。
