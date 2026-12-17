@@ -1,0 +1,432 @@
+# P0 跨端契约初稿：账本 API 与任务「计划日 / 截止日」
+
+> 状态：**契约初稿，待评审（2026-12-17）**。只定契约，不含实现代码。
+> 基线：`071272a`
+> 范围：① 账本（ledger）读模型与写入口；② 任务的 `scheduled_at`（计划日）与 `due_at`（截止日）。
+> 关联：[B2-05 财务两表契约](B2-05-finance-ledger-contract.md)、[B2-03 排期 Schema 审核](B2-03-schedule-schema-review.md)、[B2 契约索引](../plan/B2-CONTRACT-INDEX.md)、[配额用量报告 API](配额用量报告API.md)
+
+## 0. 结论先行
+
+审查结论把「账本 API」「计划日/截止日」列为 P0，但**两项都不是从零新建**：仓库里已经有一套现金账（B2-05）和一套排期列（B2-03），且都已落库、已有 HTTP 入口。真正的缺口是：**成本账没有对外账本读模型、成本没有按任务归因、成本侧没有游标分页；排期的「今天」判定、未排期计数、变更留痕三处实现与已签契约不一致。**
+
+| 事项 | 结论 | 需要变更条数 |
+|---|---|---|
+| 账本 API | 保持「现金账 / 成本账」两本物理账**不合并**；新增一个**只读统一账本读模型** `/ledger/*` 供首页「账」使用；写入口只保留现金账，成本账只由系统写入 | 5（L5–L8、L10）；另 1 条明确不做（L11） |
+| 计划日 / `due_at` | 类型、时区、可空语义、校验主体**全部沿用现状**（`timestamptz`，非 date）；需要补齐「今天」判定口径、未排期计数口径、变更留痕、`planned_date` 派生字段 | 6（S5–S10） |
+
+一句话口径：**账本 = 一个只读游标流 + 两个互不写入的物理账；排期 = 两个 UTC 时刻 + 一个由服务端派生的本地自然日，任何变更留痕不可缺。**
+
+---
+
+## 1. 现状事实（先读代码再定契约）
+
+### 1.1 计量与成本数据实际落在哪
+
+成本数据**不在财务账里**，落在配额域的四张表 + 两个 Run 级预算表：
+
+| 数据 | 物理落点 | 证据 |
+|---|---|---|
+| 模型调用实际用量（Token / 成本 / 工具 / 存储） | `platform_usage_ledger`（`cost_usd numeric(20,8)`，`occurred_at`/`recorded_at` 双时间） | `agent_platform/storage/postgres/016_tenant_quotas_cost.sql:42-62` |
+| 预算（租户/项目/Agent/模型 × 周期） | `platform_quota_budgets` | `016_tenant_quotas_cost.sql:3-18` |
+| 预占（活跃并发/额度） | `platform_quota_reservations`（同 run+scope 仅一条 `active`） | `016:19-38` |
+| 账单对账快照 | `platform_usage_reconciliation`（`UNIQUE(tenant,period,source)`） | `016:69-80` |
+| Run 级模型调用预算账（估算/实际/差额） | `platform_run_budget_accounts` + `platform_model_call_budget_ledger` | `agent_platform/quotas/run_ledger.py:54-77`、`:210-317` |
+
+写入路径只有一条：`platform_quota_settle()` 原子函数在结算预占的同一事务里 `INSERT INTO platform_usage_ledger`（`016:156-201`，插入在 `:188-196`）。服务层入口是 `QuotaService.settle_run`（`agent_platform/quotas/service.py:459-488`），装配入口是 Harness 装饰器（`agent_platform/quotas/harness.py:223-235`）。
+
+**关键缺口**：表里有 `task_id` 列（`016:50`），函数也有 `p_task_id` 形参（`016:159`），但调用方传的是 `NULL`：
+
+- `agent_platform/quotas/postgres.py:133-139` —— 占位串第 9 个参数固定写 `NULL`，即 `p_task_id`；
+- `agent_platform/quotas/service.py:114-130` —— `UsageEvent` 数据类没有 `task_id` 字段；
+- 因此 `GET /quotas/usage` 的返回里也没有任务维度（`agent_platform/api/quotas.py:194-210`）。
+
+结论：**成本账目前只能按 run / model / project / agent 归因，无法按任务归因**；首页要展示「这件事花了多少钱」必须补这一条。
+
+另外两处现状边界要写清，避免契约被误读为“成本能力已完成”：
+
+- `docs/architecture/配额用量报告API.md:12-16` 已声明：预算服务、Worker 全路径扣减、账单导入与差异对账“仍未完成”，该报告 API 不代表能力完成；
+- 财务账与成本账**禁止互写**，`agent_platform/finance/ledger.py:3-7` 与 `agent_platform/api/finance.py:3-4` 都明确写了这一点。
+
+### 1.2 现金账（公司真实现金流水）落在哪
+
+| 事实 | 证据 |
+|---|---|
+| 两表：`platform_finance_ledger`（账本，`current_balance numeric(18,2)`）+ `platform_finance_entries`（流水，`amount numeric(18,2) CHECK > 0`） | `111_finance_ledger.sql:10-41` |
+| 余额唯一写入方是数据库触发器 `platform_finance_apply_entry` | `111_finance_ledger.sql:50-80` |
+| 114 补 `opening_balance`、`ledger_kind='company_finance'`、`idempotency_key`、`reverses_entry_id`、`approval_id`、`source`、`recorded_by`；凭证改可空 | `114_company_finance_ledger.sql:12-42` |
+| 幂等唯一索引 `(tenant_id, ledger_id, idempotency_key)`、冲正唯一索引 `(tenant_id, ledger_id, reverses_entry_id)` | `114:71-76` |
+| 追加不可改：`BEFORE UPDATE` 触发器只允许 `proof_file_id` 从 NULL 变有值 | `114:88-122` |
+
+### 1.3 事件如何写入
+
+统一走**事务内 Outbox**，不是直接发消息：
+
+- 表结构 `platform_outbox(tenant_id, event_id, topic, payload, ...)`，`UNIQUE (tenant_id, event_id)` 即事件级幂等（`001_platform_core.sql:127-141`）；
+- 任务终态事件在状态迁移的同一事务里写入，`event_id` 用 `uuid5(...)` 确定性生成 + `ON CONFLICT DO NOTHING` 去重（`agent_platform/runtime/postgres_lifecycle.py:410-426`），落到 `platform_task_events`（`117_task_events.sql:5-16`，`UNIQUE (tenant_id, task_id, run_id, event_type)`）；
+- 其它业务事件同模式：记忆抽取 `postgres_lifecycle.py:443-452`，黑板事件 `agent_platform/blackboard/postgres_repository.py:111`；
+- 消费端幂等靠 `platform_event_receipts(tenant_id, consumer_name, event_id)` 主键 + `status` 租约（`002_event_receipts.sql:2-17`）。
+
+**关键缺口**：`platform_task_events.event_type` 的 CHECK 只有 `task.completed` / `task.failed`（`117:10`），**没有任何“排期变更”事件承载位**。全仓检索 `task.schedule` / `schedule.update` 只命中文档，无实现。
+
+### 1.4 租户隔离怎么做
+
+- **没有数据库 RLS**：对 `agent_platform/storage/postgres/` 下全部 142 个 `.sql` 迁移检索 `ROW LEVEL SECURITY` / `CREATE POLICY` 无任何命中。隔离完全靠「每条 SQL 都带 `tenant_id` 谓词 + 服务端从 Principal 推导租户」。
+- 三个入口的写法一致，都可作为契约的既有范式：
+  - 财务：`api/finance.py:39-45`（取 `request.state.identity.principal`）、`:253`（所有读写传 `actor.tenant_id`）；
+  - 配额：`api/quotas.py:29-36`、`:50-53`；
+  - 任务：`api/workbench.py:144-155`（`task_context` 校验 `service.tenant_id == principal.tenant_id`，不一致 403）。
+- 原则写在 `api/identity_context.py:14`：`"Resolve resource access from persisted RBAC, never from request-supplied IDs."`
+
+契约因此必须写明：**`tenant_id` 不进请求体、不进查询参数；跨租户 ID 一律 404（不泄露存在性）**。
+
+### 1.5 金额用什么类型
+
+| 域 | 列类型 | 币种 | 传输形态 | 证据 |
+|---|---|---|---|---|
+| 现金账 | `numeric(18,2)` | CNY（`currency char(3) DEFAULT 'CNY'`） | 字符串、固定 2 位（`f"{value:.2f}"`） | `111:14,16,28`；`api/finance.py:48-49`；`finance/ledger.py:29-30,188-217`（拒 float、超 2 位小数报错） |
+| 成本账 | `numeric(20,8)` | 列名即 `*_usd`，表无 currency 列 | 字符串、**不定长**（`str(event.cost_usd)`） | `016:10,13,27,56`；`api/quotas.py:205` |
+| 任务视图 | 从 `usage` JSON 反推（`cost_usd` / `estimated_cost_usd` / `total_cost_usd`） | 口径 USD（沿用 harness 结算单位） | **float**（`float(usage[key])`） | `runtime/workbench_tasks.py:123-133`、`:161` |
+
+两处不一致必须在契约里定死：成本金额要**定长 8 位**，任务视图的 `cost_usd` 不能再是浮点。
+
+### 1.6 时间字段现在是什么语义
+
+| 字段 | 类型 | 语义 | 证据 |
+|---|---|---|---|
+| `platform_runs.created_at / started_at / finished_at` | `timestamptz` | 创建 / 实际开始 / 实际结束，`created_at` **不等于**计划开始 | `001:55-57` |
+| `platform_runs.scheduled_at` | `timestamptz` | 计划开始；NULL = 不排期（按创建时间尽快） | `115_run_schedule.sql:5-11` |
+| `platform_runs.due_at` | `timestamptz` | 硬截止；NULL = 无截止；`CHECK due_at > scheduled_at` | `115:9-11` |
+| `platform_usage_ledger.occurred_at / recorded_at` | `timestamptz` | 业务发生时刻 / 入账时刻，两者分离 | `016:59-60` |
+| `platform_finance_entries.entry_date` | `date` | 记账日（人类自然日），**不是时刻** | `111:26` |
+| `platform_finance_entries.created_at` | `timestamptz` | 入账时刻 | `111:34` |
+
+写入侧已强制 UTC 归一 + 必须带偏移：
+
+- `runtime/workbench_tasks.py:103-120`：`_utc()` 要求 `tzinfo` 非空并 `astimezone(timezone.utc)`，且 `due_at <= scheduled_at` 直接抛错；
+- `runtime/postgres_lifecycle.py:27-31`：同一套归一；
+- `api/workbench.py:101-112`：HTTP 入参无偏移直接 422，`Z` 会被替换为 `+00:00`。
+
+读取侧回显：`_json_value()` 对 `datetime` 直接 `isoformat()`（`runtime/workbench_tasks.py:91-100`），`timestamptz` 出库带偏移（`+00:00`）。
+
+**因此“计划日”当前不是一个字段，而是 `scheduled_at` 的一个展示派生量**；这是契约要显式化的地方。
+
+---
+
+## 2. 账本（ledger）API 契约
+
+### 2.1 定位与边界
+
+1. **两本账不合并**：现金账 `platform_finance_*`（真实资金）与成本账 `platform_usage_ledger`（模型用量估算/对账）保持独立表、独立写入方，禁止双向隐式写入（沿用 `finance/ledger.py:3-7`）。
+2. **提供一个只读统一读模型** `/api/platform/v1/ledger/*`，用 `book` 判别来源，供首页「账」一处取数；成本账**没有** HTTP 写入口。
+3. 写入口只保留现金账现有路由（`/finance/*`），语义完全沿用 B2-05。
+4. 跨币种**不做合计**：CNY 与 USD 各自汇总，禁止引入汇率或“折合人民币”字段。
+
+### 2.2 资源与字段
+
+`ledger_entry`（统一读模型，非新表）：
+
+| 字段 | 类型 | company（现金账） | cost（成本账） |
+|---|---|---|---|
+| `entry_id` | string(uuid) | `platform_finance_entries.entry_id` | `platform_usage_ledger.event_id` |
+| `book` | `"company" \| "cost"` | `company` | `cost` |
+| `ledger_id` | string \| null | `main` 等 | `null` |
+| `direction` | `"income" \| "expense"` | `type` 原值 | 恒为 `expense` |
+| `occurred_on` | `YYYY-MM-DD`（Asia/Shanghai） | `entry_date` | `occurred_at` 派生 |
+| `occurred_at` | ISO-8601 带偏移 | `created_at` | `occurred_at` |
+| `amount` | string | 固定 2 位 | 固定 8 位 |
+| `currency` | `"CNY"` / `"USD"` | `ledger.currency` | 常量 `USD`（无列，见 L9） |
+| `category` | string | `category` | `model_key` |
+| `description` | string \| null | `description` | `null` |
+| `source` | enum | `manual/agent/reversal/import`（`114:50-54`） | `estimated/provider_reported/reconciled`（`016:58`） |
+| `refs.run_id` | string \| null | `run_id`（text） | `run_id`（uuid） |
+| `refs.task_id` | string \| null | 无（当前不落） | `task_id`（当前恒 NULL，见 L6） |
+| `refs.agent_id` | string \| null | `agent_id` | `agent_id` |
+| `refs.project_id` | string \| null | 无 | `project_id` |
+| `refs.approval_id` | string \| null | `approval_id` | `null` |
+| `refs.reverses_entry_id` | string \| null | `reverses_entry_id` | `null` |
+| `refs.proof_file_id` | string \| null | `proof_file_id` | `null` |
+| `refs.reservation_id` | string \| null | `null` | `reservation_id` |
+| `refs.price_card_version` | string \| null | `null` | `price_card_version` |
+| `metrics` | object \| null | `null` | `{input_tokens,output_tokens,total_tokens,tool_calls,runtime_ms,storage_bytes}` |
+| `idempotency_key` | string \| null | 有（`114:28`） | `null`（系统写入，靠 `reservation_id UNIQUE` 至多一次，`016:44`） |
+| `recorded_by` | string \| null | `recorded_by` | `null` |
+| `created_at` | ISO-8601 | 流水入库时刻 | `recorded_at` |
+
+`refs` 为对象而非平铺字段：两本账的引用集合不同，平铺会让前端出现大量“永远为 null”的键。
+
+### 2.3 只追加、不可改删
+
+| 规则 | 现状 | 判定 |
+|---|---|---|
+| 现金流水只能新增；更正必须新增反向流水并写 `reverses_entry_id`，同一原流水只允许被冲正一次 | `114:74-76` 唯一索引；`finance/ledger.py:469-492` | 沿用 |
+| 现金流水唯一允许的字段更新是 `proof_file_id` 从 NULL 变有值 | `114:88-122` 触发器；`api/finance.py:435-450` | 沿用 |
+| 成本用量行 UPDATE/DELETE 一律抛异常 | `016:83-92` 触发器 + `REVOKE` | 沿用 |
+| 成本更正 = 新增 `source='reconciled'` 的对账记录，不改历史行 | `016:69-80`、`quotas/postgres.py:184-238` | 沿用 |
+| 账本 API 不提供 `PUT` / `DELETE` / 批量改金额 | 现状即无 | 沿用，并写进契约作为红线 |
+
+### 2.4 幂等键
+
+- **写入口必填** `Idempotency-Key` 请求头或 body `idempotency_key`，二选一且冲突返回 400（现状 `api/finance.py:344-350`）。
+- 键长 1..200（库级 CHECK `114:38-42`；服务层 `finance/ledger.py:397-399`）。
+- 唯一性由 `(tenant_id, ledger_id, idempotency_key)` 部分唯一索引保证（`114:71-73`），**不是**进程内缓存。
+- 同键同体 → 返回原流水，`idempotent_replay: true`，**HTTP 仍为 201**（沿用现状 `api/finance.py:410-414`；不改成 200，避免前端分支）。
+- 同键不同体 → 409（`finance/ledger.py:419-423`）。
+- 成本账不接受客户端幂等键：写入只发生在 `platform_quota_settle` 内，`reservation_id UNIQUE`（`016:44`）+ 函数内 `status='settled'` 分支（`016:181-186`）构成天然幂等。
+- 通用幂等中间件 `agent_platform/api/idempotency.py` **当前未挂载**（`api/app.py` 全文无引用），本契约不并入，避免出现第二套幂等语义。
+
+### 2.5 游标分页
+
+- **只允许游标，不接受 `offset` / 页码**；`limit` 1..200，默认 50。
+- 排序键固定为 `(occurred_at DESC, entry_id DESC)`；跨两本账合并时按同一键归并排序。
+- 游标 = base64url(`{"t":"<UTC ISO>","b":"<book>","id":"<entry_id>"}`)，服务端不透明解码（复用 `api/public_contract.py:107-126`）。
+- 现金账 SQL 已是 `(entry_date, entry_id) < (…)` 的行值比较（`finance/postgres.py:294-307`），统一读模型按 `occurred_at` 改写即可，索引 `114:77-78` 已支持。
+- 成本侧**当前没有游标**：`quotas/postgres.py:262-272` 是 `ORDER BY occurred_at,event_id LIMIT`，`api/quotas.py:194-210` 只有 `limit`。这是 L7 的变更点。
+
+### 2.6 租户由服务端推导
+
+- 请求**不得**包含 `tenant_id`（出现在 query/body → 400）。
+- 服务端取 `Principal.tenant_id`（`api/finance.py:39-45`、`api/quotas.py:29-36`）。
+- 跨租户资源 ID 一律 404，不区分「不存在」与「无权限」。
+- 所有 SQL 必须显式带 `tenant_id`（无 RLS 兜底，见 1.4）；新增读模型同样必须带，且要有跨租户用例。
+- 响应可回显 `tenant_id`（现状 `/quotas/usage` 返回，`api/quotas.py:201`），但前端不得把它当鉴权依据。
+
+### 2.7 金额精度与币种口径
+
+| 规则 | 现金账 | 成本账 |
+|---|---|---|
+| 存储 | `numeric(18,2)` | `numeric(20,8)` |
+| 传输 | 字符串，`^\d+\.\d{2}$` | 字符串，`^\d+\.\d{8}$` |
+| 币种 | `CNY`，仅此一种（`finance/ledger.py:342-344`） | `USD` 常量（列名即 `*_usd`，无 currency 列） |
+| 禁止 | JSON number、科学计数法、负数金额（方向用 `direction` 表达） | 同左 |
+| 汇总 | 只加 CNY | 只加 USD |
+| 舍入 | `quantize(0.01)` 后落库 | 落库已 8 位；读模型 `f"{v:.8f}"` |
+
+### 2.8 端点清单
+
+| 方法 | 路径 | 权限 | 说明 | 状态 |
+|---|---|---|---|---|
+| GET | `/ledger/entries` | `finance.read` + `quota.read` | 统一账目流（`book=company\|cost\|all`） | **新增（L5）** |
+| GET | `/ledger/summary` | 同上 | 分币种汇总（CNY / USD 各一块，不合并） | **新增（L5）** |
+| GET | `/finance/ledgers` | `finance.read` | 列账本 | 沿用 |
+| POST | `/finance/ledgers` | `finance.write` | 建账本（幂等） | 沿用 |
+| GET | `/finance/ledgers/{ledger_id}/entries` | `finance.read` | 现金流水分页 | 沿用 |
+| POST | `/finance/ledgers/{ledger_id}/entries` | `finance.write` | 记账；支出无审批 → 202 + 审批单 | 沿用 |
+| PATCH | `/finance/ledgers/{ledger_id}/entries/{entry_id}/proof` | `finance.write` | 后补凭证（仅 NULL→值） | 沿用 |
+| POST | `/finance/ledgers/{ledger_id}/entries/{entry_id}/reverse` | `finance.write` | 冲正 | 沿用 |
+| GET | `/finance/summary` | `finance.read` | 现金账汇总 | 沿用 |
+| GET | `/quotas/usage` | 读权限 | 成本明细（补游标，L7） | 沿用 + 变更 |
+| GET | `/quotas/usage/summary` | 读权限 | 成本汇总（按来源/模型/项目/Agent） | 沿用 |
+| GET | `/runs/{run_id}/budget-usage` | 读权限 | Run 级预算与逐次调用账 | 沿用（`api/runs.py:232-264`） |
+
+状态码：400 参数冲突 / 401 未认证 / 403 无权限 / 404 不存在或跨租户 / 409 幂等冲突、重复冲正、重复后补 / 422 校验失败 / 503 审计或存储不可用。
+
+### 2.9 与「成本」的边界（防止被合并）
+
+| 维度 | 账（现金） | 成本（模型用量） |
+|---|---|---|
+| 含义 | 真实资金收支 | Token/调用费用估算与对账 |
+| 表 | `platform_finance_*` | `platform_usage_ledger` 等 |
+| 写入口 | 人/Agent + 审批 | 仅 `platform_quota_settle` |
+| 币种 | CNY | USD |
+| 能否互写 | 禁止 | 禁止 |
+
+若要把 AI 成本计入财务，只能走**显式人工入账**（`source='manual'` 的支出流水），不做隐式联动。
+
+---
+
+## 3. 任务「计划日 / 截止日」契约
+
+### 3.1 类型：是时刻，不是日期
+
+`planned_date` 不入库；唯一物理字段是 `scheduled_at timestamptz` 与 `due_at timestamptz`（`115:5-11`）。
+
+选时刻而非日期的硬理由（都是现有执行链路的依赖）：
+
+1. worker 领取条件直接比较时刻：`AND (scheduled_at IS NULL OR scheduled_at<=now())`（`runtime/postgres_lifecycle.py:505-514`）；
+2. 领取排序依赖 `COALESCE(scheduled_at, created_at)`（`postgres_lifecycle.py:514`）；
+3. 逾期判定按 `due_at < now()`（`postgres_lifecycle.py:250`）。
+
+若把列改成 `date`，上述三处都要在 SQL 里拼装 `00:00` 或 `23:59`，等于把隐式约定塞进索引条件，且无法表达“今天下午三点前”。
+
+### 3.2 「计划日」= 服务端派生字段
+
+- 响应新增只读字段 `planned_date`（`YYYY-MM-DD`）：`scheduled_at` 在 `Asia/Shanghai` 下的日历日；`scheduled_at` 为 NULL 时 `planned_date` 也为 NULL。
+- **不接受写入**：请求体出现 `planned_date` → 422（避免“日期”和“时刻”两个真相源）。
+- 计算在服务端完成（`ZoneInfo("Asia/Shanghai")`），不由前端猜；前端只做渲染。
+
+### 3.3 时区
+
+| 规则 | 说明 | 现状 |
+|---|---|---|
+| 存储 | `timestamptz`，写入前 `astimezone(UTC)` | 已实现（`workbench_tasks.py:107-117`；`postgres_lifecycle.py:27-31`） |
+| 传输 | 必须带偏移（`+08:00` / `Z`）；无偏移 422 | 已实现（`api/workbench.py:101-112`） |
+| 响应 | 一律带偏移的 ISO-8601（`timestamptz` 出库即带） | 已实现（`workbench_tasks.py:91-100`） |
+| 展示 | 前端按 `Asia/Shanghai` 渲染 | 前端约定（`task-model.ts:67-68` 只存字符串） |
+| “今天” | 以 `Asia/Shanghai` 自然日为准 | 部分实现（见 S5） |
+
+### 3.4 可空语义
+
+| 值 | 含义 | 不得解释为 |
+|---|---|---|
+| `scheduled_at IS NULL` | 未排期（尽快领取） | 0、epoch、`created_at`、`available_at` |
+| `due_at IS NULL` | 无硬截止 | “今天到期”、`scheduled_at + 1 天`、`now()` |
+| `planned_date IS NULL` | 未排期（派生结果，不可写） | 今天 |
+| PATCH 缺字段 | 不改 | 清空 |
+| PATCH 显式 `null` | 清空该字段 | 不改 |
+
+两者**不互相填充**：只给 `due_at` 合法，`scheduled_at` 保持 NULL（`115:2` 注释、`workbench_tasks.py:106`）。也不写 `now()` 冒充“已排期”。
+
+### 3.5 校验规则
+
+| 场景 | 结果 | 现状 |
+|---|---|---|
+| 两者都给且 `due_at <= scheduled_at` | 422 | 已实现（`workbench_tasks.py:118-119`、库级 CHECK `115:9-11`） |
+| 时间无偏移 | 422 | 已实现（`api/workbench.py:110-111`） |
+| 任务已终态（`succeeded/failed/cancelled/timed_out`） | 409 | 已实现（`postgres_lifecycle.py:281-287` 的 WHERE 子句） |
+| `running` / `paused` 改 `scheduled_at` | 409 | **未实现**（只排除了终态）→ S9 |
+| `scheduled_at` 在过去 | 允许落库，响应回显 `scheduled_in_past: true` | **未实现** → S8 |
+| 请求体含 `planned_date` | 422 | 未实现 → S10 |
+| `limit` 越界 / `due` 非法枚举 | 422 | 已实现（`api/workbench.py:161-164`） |
+
+### 3.6 变更留痕（原值 / 新值 / 修改人）
+
+**必须新增**，这是当前最实的 P0 合规缺口：排期 PATCH 直接 `UPDATE` 两列（`postgres_lifecycle.py:281-285`），全链路无任何审计写入；`platform_task_events` 的 CHECK 也不允许 `task.schedule.update`（`117:10`）。
+
+契约：
+
+- 每次成功变更写一条审计：`action='task.schedule.update'`，`subject_id=task_id`，`actor_id` 取 Principal；
+- `detail` 必须含：`before{scheduled_at,due_at,planned_date}`、`after{…}`、`changed_fields[]`、`run_id`、`request_id`；
+- 落点选 `platform_identity_audit`（`005_identity_tenant_auth.sql:220-229` 有 `detail jsonb`，`011_audit_append_only.sql:22-39` 已把该表设为 append-only 并撤销 UPDATE/DELETE）；
+- **不改 117 的 CHECK**：`platform_task_events` 是“终态一次”的通知流（`117:1-3` 注释），把变更事件塞进去会污染重放语义与去重键；
+- 审计写失败必须阻断变更并返回 503（复用财务入口已有的 fail-closed 写法，`api/finance.py:207-218`）；
+- 变更与审计同一事务：先写审计，再 UPDATE；UPDATE 影响 0 行时整体回滚（覆盖“终态并发”的竞态）。
+
+### 3.7 端点与字段
+
+`POST /api/platform/v1/workbench/tasks`（沿用，`api/workbench.py:191-281`）：
+
+```json
+{ "agent_id": "finance", "input": { "prompt": "整理本周账单" },
+  "scheduled_at": "2026-12-17T09:00:00+08:00",
+  "due_at": "2026-12-17T18:00:00+08:00",
+  "idempotency_key": "…" }
+```
+
+- 缺省回 `null`，键不可省略；幂等重放返回原任务与原排期，不重算（`api/workbench.py:212-221` 已有按 idempotency_key 的短路）。
+
+`PATCH /api/platform/v1/workbench/tasks/{task_id}/schedule`（沿用）：
+
+```json
+{ "scheduled_at": "2026-12-18T09:00:00+08:00", "due_at": null }
+```
+
+- 缺字段不改、显式 `null` 清空（已实现，`api/workbench.py:312-321`）；
+- 只改排期，不改 `input/output/status/priority/dispatch_ready`，不重排队（`postgres_lifecycle.py:281-285` 只 SET 两列 + `updated_at`）；
+- 返回完整任务视图（含 `planned_date`、`is_overdue`）。
+
+`GET /api/platform/v1/workbench/tasks?due=today|overdue`（沿用 + 修正口径）：
+
+- `due=today`：`status NOT IN (终态)` 且 `scheduled_at` **或** `due_at` 落在 `Asia/Shanghai` 当日；
+- `due=overdue`：`due_at IS NOT NULL AND due_at < now()` 且非终态；
+- 逐条返回 `matched_by ∈ {scheduled, due, both}`（仅 `due=today` 出现）；
+- `unscheduled_count` 口径改为 `scheduled_at IS NULL`；
+- 排序：`due=today` 按 `COALESCE(scheduled_at, due_at, created_at)` 升序；`due=overdue` 按 `due_at` 升序。
+
+### 3.8 与 `available_at` 的边界
+
+`platform_tasks.available_at timestamptz NOT NULL DEFAULT now()`（`028_task_center_interventions.sql:20`）是**旧任务队列的系统调度量**（失败退避会改写它），生产任务路径不读它、也不新增它。契约维持 B2-03 的结论：只认 `platform_runs` 上的 `scheduled_at`，不迁移、不双写、不做视图映射。
+
+---
+
+## 4. 逐条判定：沿用现状 / 需要变更 + 影响面
+
+### 4.1 账本
+
+| 编号 | 条目 | 判定 | 影响面（后端 / 前端 / 迁移） |
+|---|---|---|---|
+| L1 | 现金账资源、字段、幂等、游标、租户推导、CNY 2 位金额 | **沿用** | 无。B2-05 已落地：`111`/`114`、`finance/ledger.py`、`api/finance.py` |
+| L2 | 支出必须审批、收入免审批；审批绑定 `action_hash` | **沿用** | 无（`api/finance.py:351-389`、`finance/ledger.py:282-296`） |
+| L3 | 现金账 append-only + 冲正 + 凭证单列更新 | **沿用** | 无（`114:88-122`） |
+| L4 | 成本账 append-only + 对账不改历史 | **沿用** | 无（`016:83-92`、`quotas/postgres.py:184-238`） |
+| L5 | 新增只读统一读模型 `GET /ledger/entries`、`GET /ledger/summary` | **需要变更（新增）** | 后端：新增 1 个 router + 2 个端点，复用 `finance/postgres.py` 与 `quotas/postgres.py` 的读方法；不改表。前端：首页「账」改调单口，`features/quality-cost` 与 `features/finance` 各自页面保留。迁移：无 |
+| L6 | 成本条目补 `task_id` 归因（`"这件事花了多少钱"`） | **需要变更** | 后端：`UsageEvent` 加 `task_id`（`service.py:114-130`）、`settle_run` 传参（`:459-488`）、`quotas/postgres.py:133-139` 的 `NULL` 换成实参、`harness.py:223-235` 从 run 记录带出 `task_id`；SQL 已支持（`016:159,189`）不用改。前端：任务详情可显示成本。迁移：无表结构改动；历史行 `task_id` 为 NULL，用一次性回填脚本 `UPDATE … FROM platform_runs`（非迁移，需备份） |
+| L7 | 成本侧游标分页 | **需要变更** | 后端：`/quotas/usage` 增加 `cursor` 入参与 `next_cursor` 出参（`api/quotas.py:194-210`），`list_usage` 加行值比较（`quotas/postgres.py:262-272`，排序键已稳定 `occurred_at,event_id`）。前端：`features/quality-cost/usage-trends.ts` 改为游标翻页。迁移：无（索引 `016:63-66` 已覆盖） |
+| L8 | 成本金额定长 8 位；任务视图 `cost_usd` 去浮点 | **需要变更** | 后端：`api/quotas.py:205`、`usage_reporting.py` 输出改 `f"{v:.8f}"`；`runtime/workbench_tasks.py:123-133,161` 的 `float()` 改为字符串 + `cost_currency:"USD"`。前端：`task-model.ts:66` 的 `cost_usd?: number` 改为 `string`，调用点做展示格式化。迁移：无 |
+| L9 | 成本币种口径固定 USD，不新增 `currency` 列 | **沿用** | 无（列名 `*_usd`，`016:10-13`）。读模型输出常量 `USD` |
+| L10 | 财务 `run_id` 的类型/格式约束 | **需要变更（低优先）** | B2-05 §1.3 声称 114 会补 `CHECK (run_id ~ uuid)`，但 `114` 全文无该约束（仅 `:79-81` 索引），属于**文档与实现脱节**。建议新增迁移 `118` 补格式 CHECK，或由 B2-05 明确放弃该条；不影响本轮 P0 主链路 |
+| L11 | 通用幂等中间件 `api/idempotency.py` | **不并入（明确不做）** | 该模块未挂载（`api/app.py` 无引用），若同时启用会与资源级幂等冲突。契约只认资源级唯一索引 |
+
+### 4.2 计划日 / 截止日
+
+| 编号 | 条目 | 判定 | 影响面（后端 / 前端 / 迁移） |
+|---|---|---|---|
+| S1 | 列位置（`platform_runs`）与类型（`timestamptz`） | **沿用** | 无（`115:5-11`） |
+| S2 | UTC 存储 + 传输必须带偏移 + 无偏移 422 | **沿用** | 无（`workbench_tasks.py:107-117`、`api/workbench.py:101-112`） |
+| S3 | 可空语义（未排期 / 无硬截止）、不互相填充、不写 `now()` | **沿用** | 无（`115:2`） |
+| S4 | `due_at > scheduled_at`、终态禁改 | **沿用** | 无（`workbench_tasks.py:118-119`、`postgres_lifecycle.py:281-287`） |
+| S5 | `due=today` 口径：`scheduled_at` 或 `due_at` 命中本地日 + 逐条 `matched_by` | **需要变更** | 后端：`postgres_lifecycle.py:244-248` 现在只按 `due_at` 过滤且 `ORDER BY due_at`；需改为 `(scheduled_at 或 due_at) 落在上海当日` 并返回逐条 `matched_by`；`api/workbench.py:187` 当前把**请求参数**当 `matched_by` 回显，属语义错误，需改为条目级字段。前端：任务中心按 `matched_by` 标注“因计划日开始 / 因截止日到期”。迁移：无（索引 `115:13-19` 够用） |
+| S6 | `unscheduled_count` 口径 = `scheduled_at IS NULL` | **需要变更** | 后端：`postgres_lifecycle.py:265-272` 现在统计的是 `due_at IS NULL`（等于“无截止”，与“未排期”不是一回事）。前端：日程页空态文案依赖该计数。迁移：无 |
+| S7 | 排期变更留痕（`task.schedule.update`，含 before/after/actor） | **需要变更** | 后端：`reschedule_task`（`workbench_tasks.py:453-467`）与 `update_task_schedule`（`postgres_lifecycle.py:274-287`）需与审计同事务；审计写失败 503。前端：任务详情可展示“谁在何时把截止日从 A 改到 B”。迁移：无新表，复用 `platform_identity_audit`（`005:220-229`、`011:22-39`）；需确认该表已对应用账号授予 INSERT |
+| S8 | `scheduled_in_past` 由服务端回显 | **需要变更** | 后端：任务视图 `_task_view`（`workbench_tasks.py:145-175`）增加该布尔字段（`scheduled_at < now()`）。前端：可去掉自算逻辑。迁移：无 |
+| S9 | `running` / `paused` 禁止改 `scheduled_at`（只允许改 `due_at`） | **需要变更** | 后端：`update_task_schedule` 的 WHERE 需按状态区分可改列；或服务层先读状态再校验。前端：编辑弹窗在运行中禁用“计划开始”。迁移：无 |
+| S10 | 响应新增派生 `planned_date`；请求含该字段 → 422 | **需要变更** | 后端：`_task_view` 增加 `planned_date`（`ZoneInfo("Asia/Shanghai")`），`submit/reschedule` 入参白名单拒绝该键。前端：`task-model.ts:67-68` 增补 `planned_date?: string \| null`；Gantt/列表按该字段落格。迁移：无（派生，不落库） |
+| S11 | 终态集合含 `timed_out` | **沿用（改文档）** | 代码已排除 `timed_out`（`postgres_lifecycle.py:250`），与 `RunStatus.TERMINAL` 一致（`runtime/lifecycle.py:32`）。B2-03 §2.1 第 6 条写的是 `NOT IN ('succeeded','failed','cancelled')`，**少写了 `timed_out`**，应修文档而非改代码 |
+
+---
+
+## 5. 数据与兼容
+
+- **无破坏性迁移**：本轮全部变更要么是新增读模型/字段，要么是修正查询口径与补齐审计；没有列类型变更、没有表重命名。
+- 需要新迁移的只有 **L10**（`run_id` 格式 CHECK，建议 `118_finance_run_id_check.sql`），且它是独立的低优先项；其余变更不进迁移。
+- **历史数据回填**只有一处：`platform_usage_ledger.task_id`（L6），做法是 `UPDATE platform_usage_ledger u SET task_id = r.task_id FROM platform_runs r WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id AND u.task_id IS NULL`。该表有 append-only 触发器（`016:83-92`），回填必须由迁移/运维账号在窗口内执行并临时禁触发器，**不能由应用发起**；执行前须备份并按租户分批。
+- 前端兼容：`task-model.ts:67-68` 已声明 `scheduled_at/due_at` 可选，新增 `planned_date`、`cost_usd` 改字符串都属加法或类型收紧，旧页面不会拿到未定义字段就崩，但 `cost_usd` 类型变化需要同步改展示代码（`features/quality-cost`、任务详情）。
+
+---
+
+## 6. 本契约明确不做
+
+1. 不把现金账与成本账合并成一张表，不做跨币种折算（L9）。
+2. 不给成本账开 HTTP 写入口，不允许人工“补一笔模型成本”。
+3. 不引入第二个幂等框架；不启用未挂载的 `api/idempotency.py`（L11）。
+4. 不给排期加“日期型”列，不做 `planned_date` 双写（S1、S10）。
+5. 不做重复任务（每天/每周）、不做按 Agent 容量排期、不做容量模型。
+6. 不把排期变更写入 `platform_task_events`（会破坏终态事件的重放与去重语义，S7）。
+7. 不迁移 `platform_tasks`、不给它补列。
+
+---
+
+## 7. 验证方式
+
+本次为契约评审，**未执行**后端 `pytest` 与前端 `pnpm` 门禁：当前沙箱未安装平台依赖（FastAPI/psycopg/pgvector）且无 docker，相关结论均来自静态阅读。落地实现后按下列清单验收。
+
+### 7.1 账本
+
+1. 统一读模型：`book=company` 与 `book=cost` 分别只返回对应来源；`book=all` 按 `(occurred_at, entry_id)` 全局有序，翻页无重复、无跳过（造 3 页数据，比较并集）。
+2. 游标：`limit=1` 逐页取完，条数等于 `entry_count`；非法 cursor 返回 400。
+3. 幂等：同 `Idempotency-Key` 重放返回同一 `entry_id` 且 `idempotent_replay=true`，余额不变；同键不同体 409。
+4. 只追加：对现金流水直接 `UPDATE amount` 被 `114` 触发器拒绝；`DELETE` 无接口；冲正两次 409。
+5. 成本不可改：对 `platform_usage_ledger` 执行 `UPDATE` 抛 `platform_usage_ledger is append-only`（`016:83-92`）。
+6. 金额：响应中所有金额为字符串且位数固定（公司 2 位、成本 8 位），无浮点、无科学计数法。
+7. 租户：用租户 A 的身份请求租户 B 的 `entry_id` / `run_id` 全部 404；请求带 `tenant_id` 参数返回 400。
+8. 任务成本：为一个 `task_id` 跑一次成功 Run，`GET /ledger/entries?book=cost&task_id=…` 能取到对应 `event_id`，金额与 `/runs/{id}/budget-usage` 一致。
+
+### 7.2 排期
+
+1. 领取：`scheduled_at = now()+1h` 的 run 不被 worker 领取；到点后被领取且只被领取一次（10 并发 worker，`SKIP LOCKED` 不变）。
+2. 重试继承：手动重试生成的新 run，`scheduled_at`/`due_at` 与原 run 完全一致（`postgres_lifecycle.py:174`）。
+3. 校验：`due_at <= scheduled_at` → 422；无偏移 → 422；终态 PATCH → 409；`running` 改 `scheduled_at` → 409；请求含 `planned_date` → 422。
+4. 空值：不传 `scheduled_at` → 列 NULL、`planned_date` 为 null、`unscheduled_count` +1、不参与“今天”；不传 `due_at` → 不进逾期统计。
+5. 今天/逾期：`due=today` 同时覆盖“计划日在今天”和“截止日在今天”，逐条 `matched_by` 正确；`due=overdue` 只返回 `due_at < now()` 且非终态（含 `timed_out` 被排除）。
+6. 留痕：每次 PATCH 在 `platform_identity_audit` 新增一条 `task.schedule.update`，`detail` 含 before/after/actor/changed_fields；审计写失败时变更未生效（503）。
+7. 时区：`+08:00` 与 `Z` 表示同一时刻落库一致；`planned_date` 在 `2026-12-17T00:30:00+08:00` 为 `2026-12-17`，在 `2026-12-16T23:30:00+00:00` 为 `2026-12-17`。
+8. 回归：`cost_usd` 由 number 改 string 后，任务列表/详情/导出三处都不出现 `NaN` 或 `"null"`。
+
+---
+
+## 8. 评审待确认（需要产品/后端/前端各给一句结论）
+
+1. L5 的统一读模型是放在新 `/ledger` 路由，还是并入现有 `/finance` 路由下加 `book` 参数？（建议新路由，避免财务权限被成本数据复用）
+2. L6 的 `task_id` 回填是否接受“一次性脚本 + 禁触发器窗口”？若不接受，历史成本将永久无任务归因。
+3. S7 的审计落点确认走 `platform_identity_audit`（复用 append-only），而不是扩展 `platform_task_events`。
+4. S6 的 `unscheduled_count` 改口径会让现有页面数字变化（更小），需要前端确认文案是否要同步改。
+5. L10 的 `run_id` 格式约束是补迁移还是改 B2-05 文档作废该条。
