@@ -203,7 +203,8 @@ class PostgresRunStateStore(RunStateStore):
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,registry_snapshot,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
-    scheduled_at,due_at
+    scheduled_at,due_at,
+    (due_at IS NOT NULL AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')) AS is_overdue
     FROM platform_runs WHERE tenant_id=%s AND task_id=%s"""
    params:list[Any]=[tenant_id,task_id]
    if actor_id is not None:
@@ -229,7 +230,8 @@ class PostgresRunStateStore(RunStateStore):
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
-    scheduled_at,due_at
+    scheduled_at,due_at,
+    (due_at IS NOT NULL AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')) AS is_overdue
     FROM platform_runs WHERE tenant_id=%s AND created_by=%s AND idempotency_key=%s""",
     (tenant_id,actor_id,idempotency_key))
    row=await cur.fetchone()
@@ -237,7 +239,7 @@ class PostgresRunStateStore(RunStateStore):
 
  async def list_task_records(self, tenant_id:str, actor_id:str, *, limit:int=100,due:str|None=None)->list[dict[str,Any]]:
   if not 1<=limit<=200:raise ValueError("limit must be between 1 and 200")
-  if due not in (None,"today","overdue"):raise ValueError("due must be today or overdue")
+  if due not in (None,"today","overdue","unscheduled"):raise ValueError("due must be today, overdue or unscheduled")
   where="tenant_id=%s AND created_by=%s AND task_id IS NOT NULL"
   params:list[Any]=[tenant_id,actor_id]
   order="created_at DESC"
@@ -253,6 +255,9 @@ class PostgresRunStateStore(RunStateStore):
   elif due=="overdue":
    where+=" AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')"
    order="due_at ASC"
+  elif due=="unscheduled":
+   # 与 count_unscheduled_tasks 同口径：due_at IS NULL（无截止）。
+   where+=" AND due_at IS NULL"
   params.append(limit)
   c=await self._connect()
   async with c:
@@ -260,7 +265,8 @@ class PostgresRunStateStore(RunStateStore):
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
-    scheduled_at,due_at
+    scheduled_at,due_at,
+    (due_at IS NOT NULL AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')) AS is_overdue
     FROM platform_runs WHERE {where}
     ORDER BY {order} LIMIT %s""",tuple(params))
    rows=await cur.fetchall()

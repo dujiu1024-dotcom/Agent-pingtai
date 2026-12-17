@@ -174,8 +174,10 @@ def create_workbench_router(
         ):
             if not 1 <= limit <= 200:
                 raise HTTPException(400, "limit must be between 1 and 200")
-            if due not in (None, "today", "overdue"):
-                raise HTTPException(422, "due must be today or overdue")
+            if due not in (None, "today", "overdue", "unscheduled"):
+                raise HTTPException(
+                    422, "due must be today, overdue or unscheduled",
+                )
             principal, service = await task_context(request, "*", "read")
             try:
                 list_kwargs: dict[str, Any] = {
