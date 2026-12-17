@@ -1,6 +1,7 @@
 """P0-6：due_at 时刻语义、planned_date 只读派生与排期变更留痕。"""
 from __future__ import annotations
 
+import json
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -85,13 +86,14 @@ class ScheduleAuditTests(unittest.IsolatedAsyncioTestCase):
         audit = [c for c in calls if "platform_identity_audit" in c[0]]
         self.assertEqual(len(audit), 1)
         sql, params = audit[0]
-        self.assertIn("task.schedule_updated", sql)
+        self.assertIn("task.schedule.update", sql)
         self.assertEqual(params[0], "tenant-a")
         self.assertEqual(params[1], "actor-a")
         self.assertEqual(params[2], "task-a")
-        self.assertEqual(params[3], "actor-a")  # modified_by
-        self.assertEqual(params[6], OLD.isoformat())
-        self.assertEqual(params[7], NOW.isoformat())
+        self.assertEqual(params[3], "actor-a")  # actor
+        self.assertEqual(json.loads(params[4]), ["due_at"])  # changed_fields
+        self.assertEqual(json.loads(params[5])["due_at"], OLD.isoformat())  # before
+        self.assertEqual(json.loads(params[6])["due_at"], NOW.isoformat())  # after
 
     async def test_unchanged_schedule_does_not_spam_audit(self):
         changed, calls = await self._run(
@@ -103,14 +105,18 @@ class ScheduleAuditTests(unittest.IsolatedAsyncioTestCase):
 
 
 class DueContractSourceTests(unittest.TestCase):
-    def test_today_filters_on_due_at_and_matched_by_echoes_request(self):
+    def test_today_filters_on_planned_and_due_date_and_matched_by_echoes_request(self):
         lifecycle = (ROOT / "agent_platform" / "runtime" / "postgres_lifecycle.py").read_text(
             encoding="utf-8",
         )
         workbench = (ROOT / "agent_platform" / "api" / "workbench.py").read_text(
             encoding="utf-8",
         )
-        self.assertIn('where+=" AND due_at>=%s AND due_at<%s"', lifecycle)
+        # 契约 7.2-5：today 同时覆盖“计划日在今天”和“截止日在今天”。
+        self.assertIn(
+            'where+=" AND ((scheduled_at>=%s AND scheduled_at<%s) OR (due_at>=%s AND due_at<%s))"',
+            lifecycle,
+        )
         self.assertIn("AND due_at IS NULL", lifecycle)
         self.assertIn('"matched_by": due', workbench)
         self.assertIn('"planned_date": _planned_date(row.get("due_at"))', (

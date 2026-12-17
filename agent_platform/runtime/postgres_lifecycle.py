@@ -243,9 +243,13 @@ class PostgresRunStateStore(RunStateStore):
   order="created_at DESC"
   if due=="today":
    start=datetime.now(ZoneInfo("Asia/Shanghai")).replace(hour=0,minute=0,second=0,microsecond=0)
-   where+=" AND due_at>=%s AND due_at<%s"
-   params.extend([start.astimezone(timezone.utc),(start+timedelta(days=1)).astimezone(timezone.utc)])
-   order="due_at ASC"
+   end=start+timedelta(days=1)
+   where+=" AND ((scheduled_at>=%s AND scheduled_at<%s) OR (due_at>=%s AND due_at<%s))"
+   params.extend([
+    start.astimezone(timezone.utc),end.astimezone(timezone.utc),
+    start.astimezone(timezone.utc),end.astimezone(timezone.utc),
+   ])
+   order="COALESCE(scheduled_at,due_at) ASC"
   elif due=="overdue":
    where+=" AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')"
    order="due_at ASC"
@@ -294,21 +298,25 @@ class PostgresRunStateStore(RunStateStore):
     row=await cur.fetchone()
     if row is None:
      return False
-    if previous["scheduled_at"]!=scheduled_at or previous["due_at"]!=due_at:
+    changed=[]
+    if previous["scheduled_at"]!=scheduled_at:changed.append("scheduled_at")
+    if previous["due_at"]!=due_at:changed.append("due_at")
+    if changed:
+     def _stamp(value):
+      return value.isoformat() if value else None
      await c.execute("""INSERT INTO platform_identity_audit
       (tenant_id,actor_id,action,subject_id,outcome,detail)
-      VALUES (%s,%s,'task.schedule_updated',%s,'succeeded',
+      VALUES (%s,%s,'task.schedule.update',%s,'succeeded',
               jsonb_build_object(
-               'modified_by',%s::text,
-               'old_scheduled_at',%s::text,
-               'new_scheduled_at',%s::text,
-               'old_due_at',%s::text,
-               'new_due_at',%s::text))""",
-      (tenant_id,actor_id,task_id,actor_id,
-       previous["scheduled_at"].isoformat() if previous["scheduled_at"] else None,
-       scheduled_at.isoformat() if scheduled_at else None,
-       previous["due_at"].isoformat() if previous["due_at"] else None,
-       due_at.isoformat() if due_at else None))
+               'actor',%s::text,
+               'changed_fields',%s::jsonb,
+               'before',%s::jsonb,
+               'after',%s::jsonb))""",
+      (tenant_id,actor_id,task_id,actor_id,json.dumps(changed),
+       json.dumps({"scheduled_at":_stamp(previous["scheduled_at"]),
+                   "due_at":_stamp(previous["due_at"])}),
+       json.dumps({"scheduled_at":_stamp(scheduled_at),
+                   "due_at":_stamp(due_at)})))
   return True
 
  async def list_runs_by_task(self, tenant_id:str, task_id:str)->list[dict[str,Any]]:

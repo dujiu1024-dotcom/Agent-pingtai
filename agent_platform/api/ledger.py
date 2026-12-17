@@ -3,15 +3,26 @@
 The two books stay physically separate and are never written through this
 router: ``platform_finance_*`` (CNY, numeric(18,2)) is the only cash write path,
 ``platform_usage_ledger`` (USD, numeric(20,8)) is append-only cost telemetry.
-This API only reads, always derives the tenant from the authenticated
-Principal, and paginates by a stable ``(occurred_at, entry_id)`` cursor.
+
+Read model rules (architect contract):
+
+* ``book`` is ``company``, ``cost`` or ``all``;
+* ``occurred_at`` is always a UTC timestamp. Company entries use the business
+  day at 00:00 Asia/Shanghai converted to UTC; cost entries use the real event
+  time. Company items additionally carry ``entry_date``.
+* every item carries ``book`` so clients never have to sniff field shapes;
+* cursors are opaque tokens. Internal keys are company
+  ``(entry_date, created_at, entry_id)``, cost ``(occurred_at, entry_id)`` and
+  all ``(occurred_at, book, entry_id)``.
+* money is a fixed-width decimal string (company 2 places, cost 8 places).
 """
 from __future__ import annotations
 
 import inspect
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Protocol
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -23,9 +34,10 @@ from agent_platform.finance.ledger import (
 from agent_platform.identity.models import Principal
 
 READ_PERMISSION = "finance.read"
-BOOKS = ("company", "cost")
-MONEY = Decimal("0.01")
-COST_SCALE = Decimal("0.00000001")
+BOOKS = ("company", "cost", "all")
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+COMPANY_SCALE = 2
+COST_SCALE = 8
 
 
 class CompanyLedgerReader(Protocol):
@@ -36,6 +48,10 @@ class CompanyLedgerReader(Protocol):
 class CostLedgerReader(Protocol):
     async def list_usage_page(self, *args: Any, **kwargs: Any) -> tuple[list[Any], bool]: ...
     async def usage_summary(self, *args: Any, **kwargs: Any) -> dict[str, Any]: ...
+
+
+class UnifiedLedgerReader(Protocol):
+    async def list_entries(self, *args: Any, **kwargs: Any) -> tuple[list[dict[str, Any]], bool]: ...
 
 
 async def _principal(
@@ -66,8 +82,13 @@ async def _permitted(authorize: Callable[..., Any], actor: Principal) -> None:
 def _book(value: str) -> str:
     book = (value or "company").strip().lower()
     if book not in BOOKS:
-        raise HTTPException(400, "book must be 'company' or 'cost'")
+        raise HTTPException(400, "book must be 'company', 'cost' or 'all'")
     return book
+
+
+def _reject_client_tenant(request: Request) -> None:
+    if "tenant_id" in request.query_params:
+        raise HTTPException(400, "tenant_id is derived from the authenticated principal")
 
 
 def _company_date(value: str | None, field: str) -> date | None:
@@ -79,7 +100,7 @@ def _company_date(value: str | None, field: str) -> date | None:
         raise HTTPException(400, f"{field} must be a YYYY-MM-DD date") from exc
 
 
-def _cost_instant(value: str | None, field: str) -> datetime | None:
+def _aware_instant(value: str | None, field: str) -> datetime | None:
     if value is None or not value.strip():
         return None
     text = value.strip()
@@ -92,27 +113,67 @@ def _cost_instant(value: str | None, field: str) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _day_start(value: date) -> datetime:
+    return datetime.combine(value, time.min, tzinfo=SHANGHAI).astimezone(timezone.utc)
+
+
+def _company_occurred_at(value: date) -> datetime:
+    return _day_start(value)
+
+
 def _cost_range(
     date_from: str | None, date_to: str | None,
 ) -> tuple[datetime, datetime]:
-    end = _cost_instant(date_to, "to") or datetime.now(timezone.utc)
-    start = _cost_instant(date_from, "from") or (end - timedelta(days=30))
+    """Cost range; date-only bounds are cut at Asia/Shanghai midnight."""
+    start: datetime | None
+    end: datetime | None
+    try:
+        start_day = date.fromisoformat(date_from.strip()) if date_from and len(date_from.strip()) == 10 else None
+        end_day = date.fromisoformat(date_to.strip()) if date_to and len(date_to.strip()) == 10 else None
+    except ValueError as exc:
+        raise HTTPException(400, "from/to must be YYYY-MM-DD or ISO-8601 timestamps") from exc
+    start = _day_start(start_day) if start_day is not None else _aware_instant(date_from, "from")
+    end = (
+        _day_start(end_day + timedelta(days=1))
+        if end_day is not None else _aware_instant(date_to, "to")
+    )
+    end = end or datetime.now(timezone.utc)
+    start = start or (end - timedelta(days=30))
     if end <= start:
         raise HTTPException(400, "from must be earlier than to")
     return start, end
+
+
+def _all_range(
+    date_from: str | None, date_to: str | None,
+) -> tuple[datetime | None, datetime | None]:
+    if not date_from and not date_to:
+        return None, None
+    start, end = _cost_range(date_from or None, date_to or None)
+    # _cost_range fills defaults; the all view only applies the bounds given.
+    start_bound = start if date_from else None
+    end_bound = end if date_to else None
+    return start_bound, end_bound
 
 
 def _range_json(date_from: Any, date_to: Any) -> dict[str, str | None]:
     def render(value: Any) -> str | None:
         if value is None:
             return None
+        if isinstance(value, datetime):
+            return value.astimezone(timezone.utc).isoformat()
         return value.isoformat()
 
     return {"from": render(date_from), "to": render(date_to)}
 
 
-def _money(value: Any, scale: Decimal = MONEY) -> str:
-    return format(Decimal(str(value)).quantize(scale), "f")
+def _money(value: Any, places: int) -> str:
+    quantum = Decimal(1).scaleb(-places)
+    try:
+        amount = Decimal(str(value))
+    except (InvalidOperation, ValueError) as exc:
+        raise HTTPException(500, "ledger amount is not a decimal") from exc
+    return format(amount.quantize(quantum), f".{places}f")
 
 
 def _company_entry(entry: Any, tenant_id: str) -> dict[str, Any]:
@@ -120,9 +181,10 @@ def _company_entry(entry: Any, tenant_id: str) -> dict[str, Any]:
         "book": "company",
         "tenant_id": tenant_id,
         "entry_id": entry.entry_id,
-        "occurred_at": entry.entry_date.isoformat(),
+        "occurred_at": _company_occurred_at(entry.entry_date).isoformat(),
+        "entry_date": entry.entry_date.isoformat(),
         "type": entry.entry_type,
-        "amount": _money(entry.amount),
+        "amount": _money(entry.amount, COMPANY_SCALE),
         "currency": "CNY",
         "category": entry.category,
         "description": entry.description,
@@ -140,7 +202,7 @@ def _cost_entry(event: Any, tenant_id: str) -> dict[str, Any]:
         "book": "cost",
         "tenant_id": tenant_id,
         "entry_id": event.event_id,
-        "occurred_at": event.occurred_at.isoformat(),
+        "occurred_at": event.occurred_at.astimezone(timezone.utc).isoformat(),
         "currency": "USD",
         "cost_usd": _money(event.cost_usd, COST_SCALE),
         "run_id": event.run_id,
@@ -156,21 +218,71 @@ def _cost_entry(event: Any, tenant_id: str) -> dict[str, Any]:
     }
 
 
+def _union_entry(row: dict[str, Any], tenant_id: str) -> dict[str, Any]:
+    occurred = row["occurred_at"]
+    if isinstance(occurred, datetime):
+        occurred_text = occurred.astimezone(timezone.utc).isoformat()
+    else:
+        occurred_text = str(occurred)
+    if row["book"] == "company":
+        return {
+            "book": "company",
+            "tenant_id": tenant_id,
+            "entry_id": row["entry_id"],
+            "occurred_at": occurred_text,
+            "entry_date": row["entry_date"].isoformat(),
+            "type": row["entry_type"],
+            "amount": _money(row["amount"], COMPANY_SCALE),
+            "currency": "CNY",
+            "category": row["category"],
+            "description": row["description"],
+            "ledger_id": row["ledger_id"],
+            "run_id": row["run_id"],
+            "agent_id": row["agent_id"],
+            "source": row["source"],
+            "reverses_entry_id": row["reverses_entry_id"],
+            "created_at": row["created_at"].isoformat() if row["created_at"] else None,
+        }
+    return {
+        "book": "cost",
+        "tenant_id": tenant_id,
+        "entry_id": row["entry_id"],
+        "occurred_at": occurred_text,
+        "currency": "USD",
+        "cost_usd": _money(row["cost_usd"], COST_SCALE),
+        "run_id": row["run_id"],
+        "task_id": row["task_id"],
+        "agent_id": row["agent_id"],
+        "model_key": row["model_key"],
+        "input_tokens": row["input_tokens"],
+        "output_tokens": row["output_tokens"],
+        "tool_calls": row["tool_calls"],
+        "runtime_ms": row["runtime_ms"],
+        "source": row["source"],
+    }
+
+
 def create_ledger_router(
     *,
     resolve_principal: Callable[[Request], Any],
     authorize: Callable[..., Any],
     company_ledger_resolver: Callable[[Principal], Any],
     cost_ledger_resolver: Callable[[Principal], Any],
+    unified_ledger_resolver: Callable[[Principal], Any] | None = None,
 ) -> APIRouter:
     router = APIRouter(prefix="/api/platform/v1/ledger", tags=["ledger"])
 
     async def actor_and_books(request: Request, book: str):
+        _reject_client_tenant(request)
         actor = await _principal(request, resolve_principal)
         await _permitted(authorize, actor)
         if book == "company":
-            return actor, await _resolve(company_ledger_resolver, actor), None
-        return actor, None, await _resolve(cost_ledger_resolver, actor)
+            return actor, await _resolve(company_ledger_resolver, actor), None, None
+        if book == "cost":
+            return actor, None, await _resolve(cost_ledger_resolver, actor), None
+        if unified_ledger_resolver is None:
+            raise HTTPException(503, "unified ledger is not configured")
+        return actor, None, None, await _resolve(unified_ledger_resolver, actor)
 
     @router.get("/entries")
     async def list_entries(
@@ -187,16 +299,21 @@ def create_ledger_router(
         cursor: str | None = None,
     ):
         selected = _book(book)
-        actor, company, cost = await actor_and_books(request, selected)
+        actor, company, cost, unified = await actor_and_books(request, selected)
         decoded = _decode(cursor)
         if selected == "company":
             return await _company_entries(
                 actor, company, decoded, date_from, date_to,
                 entry_type, category, limit,
             )
-        return await _cost_entries(
-            actor, cost, decoded, date_from, date_to,
-            run_id, model_key, task_id, limit,
+        if selected == "cost":
+            return await _cost_entries(
+                actor, cost, decoded, date_from, date_to,
+                run_id, model_key, task_id, limit,
+            )
+        return await _all_entries(
+            actor, unified, decoded, date_from, date_to,
+            entry_type, category, run_id, model_key, task_id, limit,
         )
 
     @router.get("/summary")
@@ -210,7 +327,10 @@ def create_ledger_router(
         task_id: str | None = None,
     ):
         selected = _book(book)
-        actor, company, cost = await actor_and_books(request, selected)
+        if selected == "all":
+            # 两本账币种不同，summary 不做跨币种求和。
+            raise HTTPException(400, "summary requires book=company or book=cost")
+        actor, company, cost, _unified = await actor_and_books(request, selected)
         if selected == "company":
             start = _company_date(date_from, "from")
             end = _company_date(date_to, "to")
@@ -225,15 +345,15 @@ def create_ledger_router(
             return {
                 "book": "company",
                 "book_kind": "cash",
-                "currency": data.currency,
+                "currency": "CNY",
                 "tenant_id": actor.tenant_id,
                 "range": _range_json(data.date_from, data.date_to),
-                "income": _money(data.income),
-                "expense": _money(data.expense),
-                "net": _money(data.net),
-                "opening_balance": _money(data.opening_balance),
-                "closing_balance": _money(data.closing_balance),
-                "current_balance": _money(data.current_balance),
+                "income": _money(data.income, COMPANY_SCALE),
+                "expense": _money(data.expense, COMPANY_SCALE),
+                "net": _money(data.net, COMPANY_SCALE),
+                "opening_balance": _money(data.opening_balance, COMPANY_SCALE),
+                "closing_balance": _money(data.closing_balance, COMPANY_SCALE),
+                "current_balance": _money(data.current_balance, COMPANY_SCALE),
                 "entry_count": data.entry_count,
                 "proof_missing_count": data.proof_missing_count,
             }
@@ -285,9 +405,21 @@ def _clean(value: str | None) -> str | None:
     return text or None
 
 
-def _cursor_time(value: Any, label: str) -> Any:
+def _cursor_datetime(value: Any, field: str) -> datetime:
     if not isinstance(value, str) or not value:
-        raise HTTPException(400, f"cursor is missing {label}")
+        raise HTTPException(400, f"cursor is missing {field}")
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise HTTPException(400, "invalid pagination cursor") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise HTTPException(400, "invalid pagination cursor")
+    return parsed.astimezone(timezone.utc)
+
+
+def _cursor_date(value: Any, field: str) -> date:
+    if not isinstance(value, str) or not value:
+        raise HTTPException(400, f"cursor is missing {field}")
     try:
         return date.fromisoformat(value)
     except ValueError as exc:
@@ -301,11 +433,18 @@ async def _company_entries(
 ):
     cursor = None
     if decoded is not None:
-        occurred = _cursor_time(decoded.get("occurred_at"), "occurred_at")
-        entry_id = decoded.get("entry_id")
-        if not isinstance(entry_id, str) or not entry_id:
-            raise HTTPException(400, "cursor is missing entry_id")
-        cursor = (occurred, entry_id)
+        if "entry_date" in decoded:
+            cursor = (
+                _cursor_date(decoded.get("entry_date"), "entry_date"),
+                _cursor_datetime(decoded.get("created_at"), "created_at"),
+                _require_id(decoded.get("entry_id")),
+            )
+        else:
+            # 兼容旧 token：只有业务日和 entry_id。
+            cursor = (
+                _cursor_date(decoded.get("occurred_at"), "occurred_at"),
+                _require_id(decoded.get("entry_id")),
+            )
     try:
         rows, has_more = await service.list_entries(
             tenant_id=actor.tenant_id,
@@ -322,7 +461,11 @@ async def _company_entries(
     if has_more and rows:
         last = rows[-1]
         next_cursor = encode_cursor({
-            "occurred_at": last.entry_date.isoformat(),
+            "entry_date": last.entry_date.isoformat(),
+            "created_at": (
+                last.created_at.astimezone(timezone.utc).isoformat()
+                if last.created_at else "1970-01-01T00:00:00+00:00"
+            ),
             "entry_id": last.entry_id,
         })
     return {
@@ -345,17 +488,10 @@ async def _cost_entries(
     start, end = _cost_range(date_from, date_to)
     cursor = None
     if decoded is not None:
-        occurred = decoded.get("occurred_at")
-        entry_id = decoded.get("entry_id")
-        if not isinstance(occurred, str) or not isinstance(entry_id, str) or not entry_id:
-            raise HTTPException(400, "invalid pagination cursor")
-        try:
-            parsed = datetime.fromisoformat(occurred.replace("Z", "+00:00"))
-        except ValueError as exc:
-            raise HTTPException(400, "invalid pagination cursor") from exc
-        if parsed.tzinfo is None or parsed.utcoffset() is None:
-            raise HTTPException(400, "invalid pagination cursor")
-        cursor = (parsed.astimezone(timezone.utc), entry_id)
+        cursor = (
+            _cursor_datetime(decoded.get("occurred_at"), "occurred_at"),
+            _require_id(decoded.get("entry_id")),
+        )
     try:
         rows, has_more = await reader.list_usage_page(
             actor.tenant_id, start, end,
@@ -368,7 +504,7 @@ async def _cost_entries(
     if has_more and rows:
         last = rows[-1]
         next_cursor = encode_cursor({
-            "occurred_at": last.occurred_at.isoformat(),
+            "occurred_at": last.occurred_at.astimezone(timezone.utc).isoformat(),
             "entry_id": last.event_id,
         })
     return {
@@ -380,3 +516,56 @@ async def _cost_entries(
         "next_cursor": next_cursor,
         "has_more": has_more,
     }
+
+
+async def _all_entries(
+    actor: Principal, reader: Any, decoded: dict[str, Any] | None,
+    date_from: str | None, date_to: str | None,
+    entry_type: str | None, category: str | None,
+    run_id: str | None, model_key: str | None, task_id: str | None,
+    limit: int,
+):
+    start, end = _all_range(date_from, date_to)
+    cursor = None
+    if decoded is not None:
+        book = decoded.get("book")
+        if book not in ("company", "cost"):
+            raise HTTPException(400, "invalid pagination cursor")
+        cursor = (
+            _cursor_datetime(decoded.get("occurred_at"), "occurred_at"),
+            book,
+            _require_id(decoded.get("entry_id")),
+        )
+    try:
+        rows, has_more = await reader.list_entries(
+            actor.tenant_id,
+            occurred_from=start, occurred_to=end,
+            entry_type=entry_type, category=_clean(category),
+            run_id=_clean(run_id), model_key=_clean(model_key),
+            task_id=_clean(task_id), cursor=cursor, limit=limit,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    next_cursor = None
+    if has_more and rows:
+        last = rows[-1]
+        next_cursor = encode_cursor({
+            "occurred_at": last["occurred_at"].astimezone(timezone.utc).isoformat(),
+            "book": last["book"],
+            "entry_id": last["entry_id"],
+        })
+    return {
+        "book": "all",
+        "book_kind": "mixed",
+        "currency": None,
+        "tenant_id": actor.tenant_id,
+        "items": [_union_entry(row, actor.tenant_id) for row in rows],
+        "next_cursor": next_cursor,
+        "has_more": has_more,
+    }
+
+
+def _require_id(value: Any) -> str:
+    if not isinstance(value, str) or not value:
+        raise HTTPException(400, "invalid pagination cursor")
+    return value

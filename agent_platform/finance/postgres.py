@@ -275,8 +275,9 @@ class PostgresFinanceLedgerRepository:
         self, tenant_id: str, ledger_id: str, *,
         date_from: date | None = None, date_to: date | None = None,
         entry_type: str | None = None, category: str | None = None,
-        cursor: tuple[date, str] | None = None, limit: int = 50,
+        cursor: tuple[Any, ...] | None = None, limit: int = 50,
     ) -> tuple[list[FinanceEntry], bool]:
+        order = "e.entry_date DESC, e.entry_id DESC"
         where = ["e.tenant_id=%s", "e.ledger_id=%s"]
         params: list[Any] = [tenant_id, ledger_id]
         if date_from is not None:
@@ -292,8 +293,13 @@ class PostgresFinanceLedgerRepository:
             where.append("e.category=%s")
             params.append(category)
         if cursor is not None:
-            where.append("(e.entry_date, e.entry_id) < (%s, %s::uuid)")
-            params.extend([cursor[0], cursor[1]])
+            if len(cursor) >= 3:
+                where.append("(e.entry_date, e.created_at, e.entry_id) < (%s, %s, %s::uuid)")
+                params.extend([cursor[0], cursor[1], cursor[2]])
+                order = "e.entry_date DESC, e.created_at DESC, e.entry_id DESC"
+            else:
+                where.append("(e.entry_date, e.entry_id) < (%s, %s::uuid)")
+                params.extend([cursor[0], cursor[1]])
         params.append(limit + 1)
         connection = await self._connect()
         async with connection:
@@ -303,7 +309,7 @@ class PostgresFinanceLedgerRepository:
                     LEFT JOIN platform_file_assets f
                       ON f.tenant_id = e.tenant_id AND f.asset_id = e.proof_file_id
                     WHERE {' AND '.join(where)}
-                    ORDER BY e.entry_date DESC, e.entry_id DESC
+                    ORDER BY {order}
                     LIMIT %s""",
                 params,
             )

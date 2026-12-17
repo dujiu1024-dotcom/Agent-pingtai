@@ -48,3 +48,22 @@ async def tenant_has_single_approver(
     return await count_active_approvers(
         connection_factory, tenant_id=tenant_id, permission_key=permission_key,
     ) == 1
+
+
+async def allow_single_approver_self_approval(
+    connection_factory: ConnectionFactory, *,
+    tenant_id: str, permission_key: str, strict: bool,
+) -> bool:
+    """Kill switch that can only tighten.
+
+    ``strict`` comes from the startup default of
+    ``AGENT_PLATFORM_FINANCE_STRICT_APPROVAL``. When it is on, self approval is
+    refused without even counting approvers, so a single available approver can
+    never approve their own request. There is deliberately no switch that grants
+    self approval: the non-strict path still requires exactly one active approver.
+    """
+    if strict:
+        return False
+    return await tenant_has_single_approver(
+        connection_factory, tenant_id=tenant_id, permission_key=permission_key,
+    )

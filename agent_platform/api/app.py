@@ -185,6 +185,7 @@ def create_platform_app(
     finance_audit_writer: Any | None = None,
     ledger_company_resolver: Any | None = None,
     ledger_cost_resolver: Any | None = None,
+    ledger_unified_resolver: Any | None = None,
     ledger_authorizer: Any | None = None,
     publisher_key_registry: Any | None = None,
     publisher_key_authorizer: Any | None = None,
@@ -687,6 +688,7 @@ def create_platform_app(
             authorize=ledger_authorizer,
             company_ledger_resolver=ledger_company_resolver,
             cost_ledger_resolver=ledger_cost_resolver,
+            unified_ledger_resolver=ledger_unified_resolver,
         ))
     audit_configured = any(value is not None for value in (audit_reader, audit_authorizer, run_budget_audit_reader))
     if audit_configured:

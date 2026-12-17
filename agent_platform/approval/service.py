@@ -348,7 +348,24 @@ class PostgresApprovalRepository:
                      f"approval:{approval_id}",row["action_hash"],
                      "succeeded" if approved else "denied",
                      f"decision={'approved' if approved else 'rejected'};action={row['action']};resource={row['resource']}"
-                     + (";self_approval=true" if allow_self_approval else ""),
+                     + (";self_approval=true;self_approval_reason=single_available_approver"
+                        if allow_self_approval else ""),
                      str(row["run_id"]) if row["run_id"] else None),
+                )
+                await connection.execute(
+                    """INSERT INTO platform_identity_audit
+                       (tenant_id,actor_id,action,subject_id,outcome,detail)
+                       VALUES (%s,%s,'approval.decision',%s,'succeeded',%s::jsonb)""",
+                    (tenant_id, approver_id, approval_id, json.dumps({
+                        "approval_id": approval_id,
+                        "decision": "approved" if approved else "rejected",
+                        "action": row["action"],
+                        "resource": row["resource"],
+                        "run_id": str(row["run_id"]) if row["run_id"] else None,
+                        "self_approval": bool(allow_self_approval),
+                        "self_approval_reason": (
+                            "single_available_approver" if allow_self_approval else None
+                        ),
+                    })),
                 )
                 return True

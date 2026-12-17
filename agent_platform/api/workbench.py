@@ -9,6 +9,7 @@ import logging
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -112,6 +113,19 @@ def _parse_optional_datetime(value: Any, field: str) -> datetime | None:
     return parsed
 
 
+def _today_match(item: Mapping[str, Any]) -> str | None:
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    matched: list[str] = []
+    for key, label in (("scheduled_at", "planned_date"), ("due_at", "due_at")):
+        try:
+            parsed = _parse_optional_datetime(item.get(key), key)
+        except HTTPException:
+            parsed = None
+        if parsed is not None and parsed.astimezone(ZoneInfo("Asia/Shanghai")).date() == today:
+            matched.append(label)
+    return "+".join(matched) if matched else None
+
+
 def create_workbench_router(
     *,
     features: Mapping[str, bool],
@@ -181,9 +195,13 @@ def create_workbench_router(
                 )
             except PermissionError as exc:
                 raise HTTPException(403, str(exc)) from exc
+            rendered = [dict(item) for item in items]
+            if due == "today":
+                for item in rendered:
+                    item["matched_by"] = _today_match(item)
             return {
-                "items": [dict(item) for item in items],
-                "count": len(items),
+                "items": rendered,
+                "count": len(rendered),
                 "matched_by": due,
                 "unscheduled_count": unscheduled,
             }
@@ -323,6 +341,12 @@ def create_workbench_router(
                 if "due_at" in body
                 else _parse_optional_datetime(current.get("due_at"), "due_at")
             )
+            if current.get("status") == "running":
+                current_scheduled = _parse_optional_datetime(
+                    current.get("scheduled_at"), "scheduled_at",
+                )
+                if scheduled_at != current_scheduled:
+                    raise HTTPException(409, "running task cannot change scheduled_at")
             try:
                 updated = await service.reschedule_task(
                     tenant_id=principal.tenant_id, task_id=task_id,
@@ -333,6 +357,9 @@ def create_workbench_router(
                 raise HTTPException(403, str(exc)) from exc
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
+            except Exception as exc:
+                # 审计与变更在同一事务：审计写失败时变更未生效，按 503 暴露。
+                raise HTTPException(503, "task schedule audit failed") from exc
             if updated is None:
                 raise HTTPException(409, "task not found or already in a terminal state")
             return dict(updated)
