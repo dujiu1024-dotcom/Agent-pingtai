@@ -12,7 +12,7 @@
 | 事项 | 结论 | 需要变更条数 |
 |---|---|---|
 | 账本 API | 保持「现金账 / 成本账」两本物理账**不合并**；新增一个**只读统一账本读模型** `/ledger/*` 供首页「账」使用；写入口只保留现金账，成本账只由系统写入 | 7（L5–L8、L10、L12、L13）；另 1 条明确不做（L11） |
-| 计划日 / `due_at` | 类型、时区、可空语义、校验主体**全部沿用现状**（`timestamptz`，非 date）；需要补齐「今天」判定口径、未排期计数口径、变更留痕、`planned_date` 派生字段 | 6（S5–S10） |
+| 计划日 / `due_at` | 类型、时区、可空语义、校验主体**全部沿用现状**（`timestamptz`，非 date）；需要补齐「今天」判定口径、未排期计数口径、变更留痕、`planned_date` 派生字段 | 8（S5–S10、S12、S13） |
 
 一句话口径：**账本 = 一个只读游标流 + 两个互不写入的物理账；排期 = 两个 UTC 时刻 + 一个由服务端派生的本地自然日，任何变更留痕不可缺。**
 
@@ -328,7 +328,7 @@
 | `running` / `paused` 改 `scheduled_at` | 409 | **未实现**（只排除了终态）→ S9 |
 | `scheduled_at` 在过去 | 允许落库，响应回显 `scheduled_in_past: true` | **未实现** → S8 |
 | 请求体含 `planned_date` | 422 | 未实现 → S10 |
-| `limit` 越界 / `due` 非法枚举 | 422 | 已实现（`api/workbench.py:161-164`） |
+| `limit` 越界 / `due` 非法枚举 | 422 | 枚举校验机制已实现（`api/workbench.py:161-164`）；新增 `unscheduled` / `none` 需扩枚举 |
 
 ### 3.6 变更留痕（原值 / 新值 / 修改人）
 
@@ -366,13 +366,16 @@
 - 只改排期，不改 `input/output/status/priority/dispatch_ready`，不重排队（`postgres_lifecycle.py:281-285` 只 SET 两列 + `updated_at`）；
 - 返回完整任务视图（含 `planned_date`、`is_overdue`）。
 
-`GET /api/platform/v1/workbench/tasks?due=today|overdue`（沿用 + 修正口径）：
+`GET /api/platform/v1/workbench/tasks?due=today|overdue|unscheduled|none`（沿用 + 修正口径）：
 
-- `due=today`：`status NOT IN (终态)` 且 `scheduled_at` **或** `due_at` 落在 `Asia/Shanghai` 当日；
-- `due=overdue`：`due_at IS NOT NULL AND due_at < now()` 且非终态；
-- 逐条返回 `matched_by ∈ {scheduled, due, both}`（仅 `due=today` 出现）；
-- `unscheduled_count` 口径改为 `scheduled_at IS NULL`；
-- 排序：`due=today` 按 `COALESCE(scheduled_at, due_at, created_at)` 升序；`due=overdue` 按 `due_at` 升序。
+- `due=today`：未终态，且命中**两条独立腿**之一——计划日腿：`scheduled_at` 落在 `Asia/Shanghai` 当日；截止日腿：`due_at` 落在当日。两腿互不替代：`scheduled_at IS NULL` 的任务只是不通过计划日腿进入，`due_at` 在今天时仍应通过截止日腿进入。
+- `due=overdue`：`due_at IS NOT NULL AND due_at < now()` 且未终态。
+- `due=unscheduled`：`scheduled_at IS NULL`（与 `planned_date IS NULL`、`unscheduled_count` 同一口径）；**不是** `due_at IS NULL`。
+- `due=none`：`due_at IS NULL`，用于「没有截止日」的筛选。它与 `due=unscheduled` 是两个不同问题，可同时成立（既未排期又无截止），不得互相替代或合并成一个参数。
+- `matched_by`：**仅列表接口、仅 `due=today`、item 级**字段，取值 `planned_date | due_at | planned_date+due_at`（三选一）。详情 `GET /tasks/{task_id}` 与其它过滤条件（`overdue` / `unscheduled` / `none` / 不带 `due`）**不返回该键**（键不出现，不是 `null`）。
+- `is_overdue`：列表与详情都返回，**读时计算、不落库**；`due_at IS NULL` 时为 `false`。判定必须与 `due=overdue` **共用同一个未终态集合与同一个判定函数**（单一实现，禁止两处各写一份）；未终态集合 = `status NOT IN ('succeeded','failed','cancelled','timed_out')`。
+- `unscheduled_count` 口径 = `scheduled_at IS NULL`。
+- 排序：`due=today` 按 `COALESCE(scheduled_at, due_at, created_at)` 升序；`due=overdue` 按 `due_at` 升序；`due=unscheduled` / `due=none` 按 `created_at DESC`。
 
 ### 3.8 与 `available_at` 的边界
 
@@ -415,6 +418,8 @@
 | S9 | `running` / `paused` 禁止改 `scheduled_at`（只允许改 `due_at`） | **需要变更** | 后端：`update_task_schedule` 的 WHERE 需按状态区分可改列；或服务层先读状态再校验。前端：编辑弹窗在运行中禁用“计划开始”。迁移：无 |
 | S10 | 响应新增派生 `planned_date`；请求含该字段 → 422 | **需要变更** | 后端：`_task_view` 增加 `planned_date`（`ZoneInfo("Asia/Shanghai")`），`submit/reschedule` 入参白名单拒绝该键。前端：`task-model.ts:67-68` 增补 `planned_date?: string \| null`；Gantt/列表按该字段落格。迁移：无（派生，不落库） |
 | S11 | 终态集合含 `timed_out` | **沿用（改文档）** | 代码已排除 `timed_out`（`postgres_lifecycle.py:250`），与 `RunStatus.TERMINAL` 一致（`runtime/lifecycle.py:32`）。B2-03 §2.1 第 6 条写的是 `NOT IN ('succeeded','failed','cancelled')`，**少写了 `timed_out`**，应修文档而非改代码 |
+| S12 | `is_overdue`：列表与详情都返回、读时计算不落库、`due_at IS NULL` 为 `false`，且与 `due=overdue` 共用同一未终态集合与同一判定函数（见 3.7） | **需要变更** | 后端：`_task_view`（`workbench_tasks.py:145-175`）增加该字段，并抽出**单一判定函数**供 `list_task_records` 的 overdue 分支（`postgres_lifecycle.py:249-251`）复用；禁止两处各写一份。前端：列表/详情直接读该字段，删掉前端自算逻辑。迁移：无（读时计算，不落库） |
+| S13 | 新增 `due=unscheduled`（`scheduled_at IS NULL`）与 `due=none`（`due_at IS NULL`）两个过滤值；`matched_by` 值域收紧为 `planned_date \| due_at \| planned_date+due_at` 且仅列表 + 仅 `due=today` + item 级（见 3.7） | **需要变更** | 后端：`api/workbench.py:163` 枚举由两值扩到四值；`list_task_records`（`postgres_lifecycle.py:238-263`）加两分支与各自排序；`matched_by` 从“回显请求参数”改为条目级三值，且详情与其它过滤条件不输出该键。前端：任务中心筛选器新增“未排期”“无截止”两项，不再用“无截止”冒充“未排期”。迁移：无 |
 
 ---
 
@@ -460,7 +465,7 @@
 1. 领取：`scheduled_at = now()+1h` 的 run 不被 worker 领取；到点后被领取且只被领取一次（10 并发 worker，`SKIP LOCKED` 不变）。
 2. 重试继承：手动重试生成的新 run，`scheduled_at`/`due_at` 与原 run 完全一致（`postgres_lifecycle.py:174`）。
 3. 校验：`due_at <= scheduled_at` → 422；无偏移 → 422；终态 PATCH → 409；`running` 改 `scheduled_at` → 409；请求含 `planned_date` → 422。
-4. 空值：不传 `scheduled_at` → 列 NULL、`planned_date` 为 null、`unscheduled_count` +1、不参与“今天”；不传 `due_at` → 不进逾期统计。
+4. 空值：不传 `scheduled_at` → 列 NULL、`planned_date` 为 null、`unscheduled_count` +1、**不通过 `due=today` 的计划日腿进入**（若 `due_at` 落在今天，仍应通过截止日腿进入）；不传 `due_at` → 不进逾期统计、`is_overdue` 恒为 `false`。
 5. 今天/逾期：`due=today` 同时覆盖“计划日在今天”和“截止日在今天”，逐条 `matched_by` 正确；`due=overdue` 只返回 `due_at < now()` 且非终态（含 `timed_out` 被排除）。
 6. 留痕：每次 PATCH 在 `platform_identity_audit` 新增一条 `task.schedule.update`，`detail` 含 before/after/actor/changed_fields；审计写失败时变更未生效（503）。
 7. 时区：`+08:00` 与 `Z` 表示同一时刻落库一致；`planned_date` 在 `2026-12-17T00:30:00+08:00` 为 `2026-12-17`，在 `2026-12-16T23:30:00+00:00` 为 `2026-12-17`。
