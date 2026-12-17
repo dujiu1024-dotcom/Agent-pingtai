@@ -11,7 +11,7 @@
 
 | 事项 | 结论 | 需要变更条数 |
 |---|---|---|
-| 账本 API | 保持「现金账 / 成本账」两本物理账**不合并**；新增一个**只读统一账本读模型** `/ledger/*` 供首页「账」使用；写入口只保留现金账，成本账只由系统写入 | 5（L5–L8、L10）；另 1 条明确不做（L11） |
+| 账本 API | 保持「现金账 / 成本账」两本物理账**不合并**；新增一个**只读统一账本读模型** `/ledger/*` 供首页「账」使用；写入口只保留现金账，成本账只由系统写入 | 7（L5–L8、L10、L12、L13）；另 1 条明确不做（L11） |
 | 计划日 / `due_at` | 类型、时区、可空语义、校验主体**全部沿用现状**（`timestamptz`，非 date）；需要补齐「今天」判定口径、未排期计数口径、变更留痕、`planned_date` 派生字段 | 6（S5–S10） |
 
 一句话口径：**账本 = 一个只读游标流 + 两个互不写入的物理账；排期 = 两个 UTC 时刻 + 一个由服务端派生的本地自然日，任何变更留痕不可缺。**
@@ -181,11 +181,11 @@
 - **只允许游标，不接受 `offset` / 页码**；`limit` 1..200，默认 50。
 - `book` 三档的排序键（均 DESC）：
   - `company`：`(entry_date, created_at, entry_id)`；
-  - `cost`：`(occurred_at, entry_id)` —— **去掉 `created_at` 档，原因：`platform_usage_ledger` 无 `created_at` 列，只有 `occurred_at` 与 `recorded_at`（`016:59-60`），不把 `recorded_at` 冒充 `created_at`**；
-  - `all`：`(occurred_at, book, entry_id)` —— 同样去掉 `created_at` 档，理由同上；`book` 参与排序是为了在两源 `occurred_at` 完全相等时给出跨源稳定次序（`company` < `cost`）。
-- **游标对客户端不透明**：客户端只做回传，不得解析、拼接或改写。内部键按档位为：`company = (entry_date, created_at, entry_id)`、`cost = (occurred_at, entry_id)`、`all = (occurred_at, book, entry_id)`；编码与解码只在服务端（复用 `api/public_contract.py:107-126`，`entry_id` 以字符串写入 JSON，避免 UUID 类型歧义）。
-- 现金账现有 SQL 是 `(entry_date, entry_id) < (…)` 的行值比较（`finance/postgres.py:294-307`），统一读模型要扩成三列行值比较；索引 `114:77-78` 覆盖 `(tenant_id, ledger_id, entry_date DESC, entry_id DESC)`，`created_at` 档为同日内的稳定补充。
-- 成本侧**当前没有游标**：`quotas/postgres.py:262-272` 是 `ORDER BY occurred_at,event_id LIMIT`，`api/quotas.py:194-210` 只有 `limit`。这是 L7 的变更点，改造后排序键按上面 `cost` 档对齐。
+  - `cost`：`(occurred_at, recorded_at, entry_id)` —— 成本表无 `created_at`，用 `recorded_at` 做 tiebreak。该列 `NOT NULL DEFAULT now()`（`016:60`），`platform_quota_settle` 插入时不显式赋值（`016:188-196`），且表上有 `BEFORE UPDATE OR DELETE` 拒绝触发器（`016:83-92`），因此它**就是插入时刻且不可改**，与 company 的 `created_at` 同一语义；`occurred_at` 仍是实际发生时刻，两者不互相替代。注意 `now()` 是事务开始时间，同一事务内一次写多行会共享同一个 `recorded_at`，此时由 `entry_id` 定序；
+  - `all`：`(occurred_at, 本账插入时刻, book, entry_id)`，其中“本账插入时刻”company 取 `created_at`、cost 取 `recorded_at`；`book` 参与排序是为了在两源时间戳完全相等时给出稳定的跨源次序（`company` < `cost`）。
+- **游标对客户端不透明**：客户端只做回传，不得解析、拼接或改写。内部键按档位为：`company = (entry_date, created_at, entry_id)`、`cost = (occurred_at, recorded_at, entry_id)`、`all = (occurred_at, 本账插入时刻, book, entry_id)`；编码与解码只在服务端（复用 `api/public_contract.py:107-126`，`entry_id` 以字符串写入 JSON，避免 UUID 类型歧义）。
+- 现金账现有 SQL 是 `(entry_date, entry_id) < (…)` 的行值比较（`finance/postgres.py:294-307`），统一读模型要扩成三列行值比较；索引 `114:77-78` 覆盖 `(tenant_id, ledger_id, entry_date DESC, entry_id DESC)`，`created_at` 档为同日内的稳定补充。成本侧现有索引只到 `(tenant_id, occurred_at DESC)`（`016:63-66`），`recorded_at` 档需要在 `occurred_at` 相同的极小区间内排序，键集规模由 `limit` 约束，可接受。
+- 成本侧**当前没有游标**：`quotas/postgres.py:262-272` 是 `ORDER BY occurred_at,event_id LIMIT`，`api/quotas.py:194-210` 只有 `limit`。这是 L7 的变更点，改造后排序键按上面 `cost` 档对齐（补 `recorded_at` 一档）。
 - `all` 的合并实现：两源各按自身键取 `limit+1`，再按 `all` 键归并；游标只需回传最后一条的 `all` 键，服务端据此对两源分别做 `<=` 裁剪。不允许“先全量拉取再内存分页”。
 
 ### 2.6 租户由服务端推导
@@ -244,10 +244,10 @@
 
 `platform_finance_entries.entry_id` 是 `uuid`（`111:24`，`DEFAULT gen_random_uuid()`），**不是序列**；`platform_usage_ledger.event_id` 同理（`016:43`）。这带来一个必须写清的边界：
 
-- keyset 分页只能保证“按当前排序键有序”，不能保证“新写入一定排在游标之后”。同一天（company）或同一微秒（cost）内新增的行，其 `created_at` / `occurred_at` 可能与游标键相等，而 `entry_id` 是随机 uuid，**可能小于游标里的 `entry_id`**，于是这条新行落在游标之前，后续翻页看不到它。
+- keyset 分页只能保证“按当前排序键有序”，不能保证“新写入一定排在游标之后”。只有当新行与游标键的**第一档完全相等**（company 同 `entry_date`、cost 同 `occurred_at` 微秒）时才可能落到游标之前：此时第二档 `created_at` / `recorded_at` 相同、而 `entry_id` 是随机 uuid，可能小于游标里的 `entry_id`，后续翻页看不到它。
 - 这是**只追加账本配非单调主键的固有边界**，不是实现缺陷；换成 offset 分页只会更糟（既有重复又有跳过），因此不回退 offset。
-- **残余风险限定在同一微秒的并发写入**：只有“与游标键完全同 `entry_date`/`occurred_at` 且 `entry_id` 更小”的行才会漏；跨日的现金流水、跨微秒的成本事件不受影响。人工记账是低频操作，实际触发面很小。
-- 契约要求：① 客户端翻页结束后如需“条数对得上”，以 `/ledger/summary` 的 `entry_count` 对账，不以翻页条数为准；② 服务端必须把游标里的 `entry_id` 原样参与比较，不得用 `created_at` 近似截断；③ 前端不得假设“第 N 页之后不会出现更早的条目”。
+- **残余风险收窄为“同一微秒的并发写入”**：`recorded_at = now()` 取的是事务开始时刻，长事务可能拿到更早的 `recorded_at`，但只要它的 `occurred_at` 更晚，排序仍在游标之后、不会漏；真正漏行要求 `occurred_at` 与游标**完全相等**且插入时刻/`entry_id` 更小，即同一微秒内的并发写入（含同一事务内一次写多行共享 `recorded_at` 的情形）。跨日现金流水、跨微秒成本事件不受影响。
+- 契约要求：① 客户端翻页结束后如需“条数对得上”，以 `/ledger/summary` 的 `entry_count` 对账，不以翻页条数为准；② 服务端必须把游标里的 `entry_id` 原样参与比较，不得用插入时刻近似截断；③ 前端不得假设“第 N 页之后不会出现更早的条目”。
 
 ### 2.11 `GET /runs/{id}/budget-usage` 的语义
 
@@ -260,7 +260,7 @@
 5. **账本是唯一事实源，账户是投影**：`platform_usage_ledger` 是事实，`platform_run_budget_accounts` 是其上的预算投影。两者不一致时**以账本为准**，并且必须**报出不一致**（响应带 `ledger_mismatch: true` 与差额字段），不允许静默取账户值把账做平。
 6. **硬性 run 预算（调用前 `reserve` / 调用后 `settle` 的强约束）不在本轮**；本端点只负责“读”，不对执行链路做准入拦截。
 
-现状差距：`api/runs.py:235-249` 只有账户分支，未配置账本时直接 404，**没有回退分支**；`max_*`/`remaining_*` 也从不返回 `null`。因此第 2、3、4、5 条属于**需要变更**，第 1、6 条沿用。
+现状差距：`api/runs.py:235-249` 只有账户分支，未配置账本时直接 404，**没有回退分支**；`max_*`/`remaining_*` 也从不返回 `null`。因此第 2、3、4、5 条属于**需要变更**（L12），第 1、6 条沿用。
 
 ### 2.12 治理约束：财务严格审批只能收紧
 
@@ -272,7 +272,7 @@
 4. **每次单审批人自批都要落审计并记录原因**：即开关关闭期间若发生“申请人 = 审批人”的支出审批，必须写一条审计（含 `approval_id`、`entry_id`、`actor_id`、`requested_by`、`decided_by`、`reason`），原因字段非空；审计写失败时审批不得生效。
 5. 该约束与 B2-05 §5.2「审批人不得自审」一致，只是把“单自然人租户怎么办”从**配置问题**升级为**显式开关 + 审计**问题。
 
-现状：全仓检索 `AGENT_PLATFORM_FINANCE_STRICT_APPROVAL` 无任何命中，代码中尚未实现该开关；本条为**新增契约**，实现前不得对外宣称已具备该能力。
+现状：全仓检索 `AGENT_PLATFORM_FINANCE_STRICT_APPROVAL` 无任何命中，代码中尚未实现该开关；本条为**新增契约**（L13），实现前不得对外宣称已具备该能力。
 
 ---
 
@@ -397,6 +397,8 @@
 | L9 | 成本币种口径固定 USD，不新增 `currency` 列 | **沿用** | 无（列名 `*_usd`，`016:10-13`）。读模型输出常量 `USD` |
 | L10 | 财务 `run_id` 的类型/格式约束 | **需要变更（低优先）** | B2-05 §1.3 声称 114 会补 `CHECK (run_id ~ uuid)`，但 `114` 全文无该约束（仅 `:79-81` 索引），属于**文档与实现脱节**。建议新增迁移 `118` 补格式 CHECK，或由 B2-05 明确放弃该条；不影响本轮 P0 主链路 |
 | L11 | 通用幂等中间件 `api/idempotency.py` | **不并入（明确不做）** | 该模块未挂载（`api/app.py` 无引用），若同时启用会与资源级幂等冲突。契约只认资源级唯一索引 |
+| L12 | `GET /runs/{run_id}/budget-usage` 语义：账户分支 + 成本账回退、`source` 必填、`max_*`/`remaining_*` 可为 `null`、账本为事实源并报出投影不一致（见 2.11） | **需要变更** | 后端：`api/runs.py:232-264` 现仅账户分支、未配置直接 404，需补回退（`platform_usage_ledger` 聚合 + `platform_quota_reservations` 未过期活跃预留，`016:19-41`）与 `source` / `ledger_mismatch` / 差额字段；`max_*`、`remaining_*` 在回退分支返回 `null`。前端：Run 详情按 `source` 决定是否展示“剩余额度”，`null` 不得渲染成 0 或“无限”。迁移：无（只读，不动表） |
+| L13 | `AGENT_PLATFORM_FINANCE_STRICT_APPROVAL` 单向收紧：打开后禁用单可用审批人自批、不得新增允许自批的开关、每次单审批人自批必须落审计并记录原因（见 2.12） | **需要变更（新增契约）** | 后端：新增开关解析（默认关闭）、租户内仅一名 `finance.approve` 主体时的自批拦截、`approval` 决策链路写 `detail.reason` 且非空、审计失败则审批不生效；该开关全仓检索无命中，属新增能力。前端：审批页在“仅一名审批人”时禁用自批并强制填写原因。迁移：无（复用 `platform_identity_audit.detail`，`011:22-39` 已 append-only） |
 
 ### 4.2 计划日 / 截止日
 
@@ -421,6 +423,7 @@
 - **无破坏性迁移**：本轮全部变更要么是新增读模型/字段，要么是修正查询口径与补齐审计；没有列类型变更、没有表重命名。
 - 需要新迁移的只有 **L10**（`run_id` 格式 CHECK，建议 `118_finance_run_id_check.sql`），且它是独立的低优先项；其余变更不进迁移。
 - **历史数据回填**只有一处：`platform_usage_ledger.task_id`（L6），做法是 `UPDATE platform_usage_ledger u SET task_id = r.task_id FROM platform_runs r WHERE u.tenant_id = r.tenant_id AND u.run_id = r.run_id AND u.task_id IS NULL`。该表有 append-only 触发器（`016:83-92`），回填必须由迁移/运维账号在窗口内执行并临时禁触发器，**不能由应用发起**；执行前须备份并按租户分批。
+- `source`、`ledger_mismatch` 属**纯响应增量**：不新增列、不改列类型、无需迁移；客户端按“缺字段 = 旧服务端”兼容，不得因缺键报错。
 - 前端兼容：`task-model.ts:67-68` 已声明 `scheduled_at/due_at` 可选，新增 `planned_date`、`cost_usd` 改字符串都属加法或类型收紧，旧页面不会拿到未定义字段就崩，但 `cost_usd` 类型变化需要同步改展示代码（`features/quality-cost`、任务详情）。
 
 ---
@@ -443,8 +446,8 @@
 
 ### 7.1 账本
 
-1. 统一读模型：`book=company` 与 `book=cost` 分别只返回对应来源；`book=all` 按 `(occurred_at, book, entry_id)` 全局有序，翻页无重复、无跳过（造 3 页数据，比较并集）。
-2. 游标：`limit=1` 逐页取完，条数等于 `entry_count`；游标不透明（客户端不解析内部键），内部键 company=`(entry_date, created_at, entry_id)`、cost=`(occurred_at, entry_id)`、all=`(occurred_at, book, entry_id)`；非法 cursor 返回 400。
+1. 统一读模型：`book=company` 与 `book=cost` 分别只返回对应来源；`book=all` 按 `(occurred_at, 本账插入时刻, book, entry_id)` 全局有序（company 插入时刻=`created_at`、cost=`recorded_at`），翻页无重复、无跳过（造 3 页数据，比较并集）。
+2. 游标：`limit=1` 逐页取完，条数等于 `entry_count`；游标不透明（客户端不解析内部键），内部键 company=`(entry_date, created_at, entry_id)`、cost=`(occurred_at, recorded_at, entry_id)`、all=`(occurred_at, 本账插入时刻, book, entry_id)`；非法 cursor 返回 400。
 3. 幂等：同 `Idempotency-Key` 重放返回同一 `entry_id` 且 `idempotent_replay=true`，余额不变；同键不同体 409。
 4. 只追加：对现金流水直接 `UPDATE amount` 被 `114` 触发器拒绝；`DELETE` 无接口；冲正两次 409。
 5. 成本不可改：对 `platform_usage_ledger` 执行 `UPDATE` 抛 `platform_usage_ledger is append-only`（`016:83-92`）。
