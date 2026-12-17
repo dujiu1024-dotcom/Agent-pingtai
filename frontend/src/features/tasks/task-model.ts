@@ -63,9 +63,14 @@ export type TaskRecord = {
   trace_id?: string | null
   last_error?: string | null
   duration_ms?: number | null
-  cost_usd?: number | null
+  /** 后端 usage.cost_usd 按 Decimal 字符串返回；历史版本可能是 number。 */
+  cost_usd?: number | string | null
   scheduled_at?: string | null
   due_at?: string | null
+  /** 服务端按 Asia/Shanghai 派生的只读计划日期，不接受客户端写入。 */
+  planned_date?: string | null
+  is_overdue?: boolean | null
+  matched_by?: 'scheduled' | 'due' | 'both' | string | null
   created_at?: string
   updated_at?: string
   started_at?: string | null
@@ -273,6 +278,17 @@ export function formatDuration(ms?: number | null): string {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return '—'
   const s = Math.floor(ms / 1000)
   return s < 60 ? `${Math.round(ms)} ms` : `${Math.floor(s / 60)}m ${s % 60}s`
+}
+
+/**
+ * 任务成本按 Decimal 字符串（或历史 number）格式化。
+ * cost_usd 不是 JSON number：不能再用 `typeof === 'number'` 判断。
+ */
+export function formatTaskCost(value?: number | string | null): string {
+  if (value === null || value === undefined || value === '') return ''
+  const numeric = Number(value)
+  if (!Number.isFinite(numeric)) return ''
+  return ` · $${numeric.toFixed(4)}`
 }
 
 /** Parse one Server-Sent Events frame from the Run event broker. */

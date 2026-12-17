@@ -7,6 +7,7 @@ import { eventLabel, localizedJson, valueLabel } from '@/lib/i18n/labels'
 import {
   filterRunEvents,
   formatDuration,
+  formatTaskCost,
   classifyRunEvents,
   resolveAgentId,
   resolveProjectLabel,
@@ -29,6 +30,12 @@ import type {
 } from './task-model'
 import './task-controls.css'
 import { TaskKanban } from './TaskKanban'
+import { TaskDueEditor, TaskScheduleView } from './TaskScheduleView'
+import {
+  formatShanghaiDateTime,
+  isTaskOverdue,
+  plannedDateLabel,
+} from './schedule-model'
 const TASKS = '/platform/v1/workbench/tasks',
   RUNS = '/platform/v1/runs',
   AGENT_REGISTRY = '/platform/v1/registry/agent'
@@ -195,11 +202,14 @@ function Card({
   )
 }
 export function TaskCommandCenter() {
-  const [sp, setSp] = useSearchParams(),
-    // 默认视图改为列表，支持 URL 中已有的 view 参数
-    [view, setView] = useState<'kanban' | 'list'>(
-      sp.get('view') === 'kanban' ? 'kanban' : 'list',
-    )
+  const [sp, setSp] = useSearchParams()
+  // view 直接由 URL 派生，保证从侧边栏「日程」进入时能立即切换视图。
+  const view =
+    sp.get('view') === 'kanban'
+      ? 'kanban'
+      : sp.get('view') === 'schedule'
+        ? 'schedule'
+        : 'list'
   const visibleColumns = normalizeTaskListColumns(sp.get('columns'))
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([])
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -427,109 +437,112 @@ export function TaskCommandCenter() {
         </div>
       </div>
       <div className="task-toolbar">
-        <input
-          aria-label="搜索任务"
-          placeholder="搜索标题 / ID"
-          value={sp.get('q') ?? ''}
-          onChange={(e) => set('q', e.target.value)}
-        />
-        <select
-          aria-label="状态筛选"
-          value={sp.get('status') ?? ''}
-          onChange={(e) => set('status', e.target.value)}
-        >
-          <option value="">全部状态</option>
-          {statuses.map((s) => (
-            <option key={s} value={s}>
-              {valueLabel(s)}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="优先级筛选"
-          value={sp.get('priority') ?? ''}
-          onChange={(e) => set('priority', e.target.value)}
-        >
-          <option value="">全部优先级</option>
-          {Object.entries(priority).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <input
-          aria-label="项目筛选"
-          placeholder="项目 ID"
-          value={sp.get('project_id') ?? ''}
-          onChange={(e) => set('project_id', e.target.value)}
-        />
-        <input
-          aria-label="智能体筛选"
-          placeholder="智能体标识"
-          value={sp.get('agent_id') ?? ''}
-          onChange={(e) => set('agent_id', e.target.value)}
-        />
-        <input
-          aria-label="创建人筛选"
-          placeholder="创建人"
-          value={sp.get('created_by') ?? ''}
-          onChange={(e) => set('created_by', e.target.value)}
-        />
-        <select
-          aria-label="标签筛选"
-          value={sp.get('tag') ?? ''}
-          onChange={(e) => set('tag', e.target.value)}
-        >
-          <option value="">全部标签</option>
-          {availableTags.map((tag) => (
-            <option key={tag} value={tag}>
-              {tag}
-            </option>
-          ))}
-        </select>
-        <label className="task-date-filter">
-          创建时间起
-          <input
-            aria-label="创建时间起"
-            type="datetime-local"
-            value={sp.get('from') ?? ''}
-            onChange={(e) => set('from', e.target.value)}
-          />
-        </label>
-        <label className="task-date-filter">
-          创建时间止
-          <input
-            aria-label="创建时间止"
-            type="datetime-local"
-            value={sp.get('to') ?? ''}
-            onChange={(e) => set('to', e.target.value)}
-          />
-        </label>
-        <select
-          aria-label="排序字段"
-          value={sortKey}
-          onChange={(e) => set('sort', e.target.value)}
-        >
-          <option value="created_at">创建时间</option>
-          <option value="updated_at">更新时间</option>
-          <option value="duration_ms">运行耗时</option>
-          <option value="priority">优先级</option>
-        </select>
-        <select
-          aria-label="排序方向"
-          value={sortDirection === 1 ? 'asc' : 'desc'}
-          onChange={(e) => set('order', e.target.value)}
-        >
-          <option value="desc">降序</option>
-          <option value="asc">升序</option>
-        </select>
+        {view !== 'schedule' && (
+          <>
+            <input
+              aria-label="搜索任务"
+              placeholder="搜索标题 / ID"
+              value={sp.get('q') ?? ''}
+              onChange={(e) => set('q', e.target.value)}
+            />
+            <select
+              aria-label="状态筛选"
+              value={sp.get('status') ?? ''}
+              onChange={(e) => set('status', e.target.value)}
+            >
+              <option value="">全部状态</option>
+              {statuses.map((s) => (
+                <option key={s} value={s}>
+                  {valueLabel(s)}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="优先级筛选"
+              value={sp.get('priority') ?? ''}
+              onChange={(e) => set('priority', e.target.value)}
+            >
+              <option value="">全部优先级</option>
+              {Object.entries(priority).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="项目筛选"
+              placeholder="项目 ID"
+              value={sp.get('project_id') ?? ''}
+              onChange={(e) => set('project_id', e.target.value)}
+            />
+            <input
+              aria-label="智能体筛选"
+              placeholder="智能体标识"
+              value={sp.get('agent_id') ?? ''}
+              onChange={(e) => set('agent_id', e.target.value)}
+            />
+            <input
+              aria-label="创建人筛选"
+              placeholder="创建人"
+              value={sp.get('created_by') ?? ''}
+              onChange={(e) => set('created_by', e.target.value)}
+            />
+            <select
+              aria-label="标签筛选"
+              value={sp.get('tag') ?? ''}
+              onChange={(e) => set('tag', e.target.value)}
+            >
+              <option value="">全部标签</option>
+              {availableTags.map((tag) => (
+                <option key={tag} value={tag}>
+                  {tag}
+                </option>
+              ))}
+            </select>
+            <label className="task-date-filter">
+              创建时间起
+              <input
+                aria-label="创建时间起"
+                type="datetime-local"
+                value={sp.get('from') ?? ''}
+                onChange={(e) => set('from', e.target.value)}
+              />
+            </label>
+            <label className="task-date-filter">
+              创建时间止
+              <input
+                aria-label="创建时间止"
+                type="datetime-local"
+                value={sp.get('to') ?? ''}
+                onChange={(e) => set('to', e.target.value)}
+              />
+            </label>
+            <select
+              aria-label="排序字段"
+              value={sortKey}
+              onChange={(e) => set('sort', e.target.value)}
+            >
+              <option value="created_at">创建时间</option>
+              <option value="updated_at">更新时间</option>
+              <option value="duration_ms">运行耗时</option>
+              <option value="priority">优先级</option>
+            </select>
+            <select
+              aria-label="排序方向"
+              value={sortDirection === 1 ? 'asc' : 'desc'}
+              onChange={(e) => set('order', e.target.value)}
+            >
+              <option value="desc">降序</option>
+              <option value="asc">升序</option>
+            </select>
+          </>
+        )}
         <div className="task-view-switch">
-          {(['kanban', 'list'] as const).map((v) => (
+          {(['kanban', 'list', 'schedule'] as const).map((v) => (
             <button
               className={view === v ? 'selected' : ''}
               key={v}
               onClick={() => {
-                setView(v)
                 // 同步 view 到 URL
                 const n = new URLSearchParams(sp)
                 if (v === 'list') n.delete('view')
@@ -537,7 +550,7 @@ export function TaskCommandCenter() {
                 setSp(n)
               }}
             >
-              {v === 'kanban' ? '看板' : '列表'}
+              {v === 'kanban' ? '看板' : v === 'list' ? '列表' : '日程'}
             </button>
           ))}
           <Link className="button-secondary" to="/operations/tasks/timeline">
@@ -576,7 +589,9 @@ export function TaskCommandCenter() {
           </details>
         )}
       </div>
-      {q.isPending ? (
+      {view === 'schedule' ? (
+        <TaskScheduleView />
+      ) : q.isPending ? (
         <LoadingState label="正在加载任务" />
       ) : q.isError ? (
         <ErrorState
@@ -821,8 +836,9 @@ export function TaskCommandCenter() {
         </>
       )}
       <p className="task-data-note">
-        状态列完全来自服务端枚举；无可信依赖与截止时间字段时不显示
-        Gantt。写操作仅限任务详情页的取消与重试。
+        状态列完全来自服务端枚举；日程视图只经
+        <code>GET /workbench/tasks?due=today|overdue</code>
+        读取，不直连库、不自造时间。改期只提交 due_at，并会写入审计留痕。
       </p>
     </section>
   )
@@ -953,12 +969,7 @@ export function TaskDetailPage() {
             ['Trace ID', t.trace_id ?? '—'],
             ['最后错误', t.last_error ?? '—'],
             ['耗时', formatDuration(t.duration_ms)],
-            [
-              '成本',
-              typeof t.cost_usd === 'number'
-                ? `$${t.cost_usd.toFixed(4)}`
-                : '—',
-            ],
+            ['成本', formatTaskCost(t.cost_usd).replace(/^ · /, '') || '—'],
             ['创建时间', dt(t.created_at)],
             ['更新时间', dt(t.updated_at)],
           ].map(([k, v]) => (
@@ -975,6 +986,23 @@ export function TaskDetailPage() {
             output: t.output ?? null,
           })}
         </pre>
+      </section>
+      <section className="task-detail-panel">
+        <h2>排期</h2>
+        <dl>
+          {[
+            ['计划日期（只读）', plannedDateLabel(t)],
+            ['计划开始', formatShanghaiDateTime(t.scheduled_at)],
+            ['截止时间', formatShanghaiDateTime(t.due_at)],
+            ['是否逾期', isTaskOverdue(t) ? '是' : '否'],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <dt>{k}</dt>
+              <dd>{v}</dd>
+            </div>
+          ))}
+        </dl>
+        <TaskDueEditor task={t} />
       </section>
       <section className="task-detail-panel">
         <h2>运行列表</h2>
@@ -1018,7 +1046,8 @@ export function TaskDetailPage() {
         </section>
       ) : null}
       <p className="task-data-note">
-        任务写操作直接调用服务端任务接口；按钮是否可用由服务端状态枚举决定。
+        任务写操作直接调用服务端任务接口；按钮是否可用由服务端状态枚举决定。 改
+        due_at 会写入 <code>task.schedule.update</code> 审计，留痕不可撤销。
       </p>
     </section>
   )
