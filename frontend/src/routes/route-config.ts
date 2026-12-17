@@ -20,11 +20,11 @@ export interface NavigationGroup {
 /** B2-01：`/`、`/app` 与 auth 入口在免登录模式下统一落到指令中心。 */
 export const DEFAULT_LANDING_PATH = '/workspace/quickstart'
 
-/** B2-05 交付的能力键；账入口与财务路由都用它做门控依据。 */
+/** 账入口能力键（沿用 B2-05 键名）；账路由用它做门控依据。 */
 export const FINANCE_LEDGER_CAPABILITY = 'finance_ledger'
 
 /**
- * 本前端批次已交付的能力。B2-05 页面随该批次一起发布，因此在此登记
+ * 本前端批次已交付的能力。P0-5 账本页随该批次一起发布，因此在此登记
  * `finance_ledger`；服务端 bootstrap 尚未声明该键时，入口仍按「页面已交付」
  * 展示，避免四项主导航缺一项。若未来拆批发布，只需从这里移除该键，
  * 入口会立刻回落到服务端能力控制。
@@ -51,7 +51,7 @@ export interface PrimaryNavItem {
 /**
  * B2-01：一级导航固定四项，顺序不可变。
  * 「日程」复用任务中心路由，`view=schedule` 表示日程视图；
- * 「账」由 B2-05 财务账本页承载，与「成本」（模型用量）数据源不同。
+ * 「账」由 P0-5 账本页承载（公司账 + 成本账），与「成本」（模型用量）数据源不同。
  */
 export const primaryNavigation: PrimaryNavItem[] = [
   { id: 'my-work', label: '我的事', path: '/workspace/tasks', icon: '☰' },
@@ -145,10 +145,10 @@ export const pageRoutes: PageRoute[] = [
   {
     path: '/workspace/finance-ledger',
     pageId: 'WS-FINANCE-LEDGER',
-    title: '财务账本',
+    title: '账本',
     section: '工作空间',
     description:
-      '单账本 CNY 资金流水：手工记账、无凭证先录、财务审批与余额/月度汇总。主责 B2-05。',
+      'P0-5 一本账：公司账与成本账按 book 切换，按时间范围查看汇总与游标分页流水；读取需要 finance.read。',
     capability: FINANCE_LEDGER_CAPABILITY,
     owner: '#744',
   },

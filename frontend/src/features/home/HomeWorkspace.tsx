@@ -15,12 +15,14 @@ import { apiClient } from '@/lib/api'
 import { EmptyState, ErrorState, LoadingState } from '@/components/States'
 import {
   formatDuration,
+  formatTaskCost,
   resolveAgentId,
   resolveTaskTitle,
   unwrapList,
 } from '@/features/tasks/task-model'
 import type { TaskRecord } from '@/features/tasks/task-model'
 import { Dashboard } from '@/features/dashboard/Dashboard'
+import { ScheduleOverview } from './ScheduleOverview'
 import './HomeWorkspace.css'
 
 type AgentRegistryItem = {
@@ -302,9 +304,7 @@ function TaskListPanel() {
                       : task.started_at
                         ? '执行中'
                         : '耗时未提供'}
-                    {typeof task.cost_usd === 'number'
-                      ? ` · $${task.cost_usd.toFixed(4)}`
-                      : ''}
+                    {formatTaskCost(task.cost_usd)}
                   </small>
                 </span>
               </Link>
@@ -607,6 +607,7 @@ export function HomeWorkspace({ authEnabled }: { authEnabled: boolean }) {
         </div>
       </header>
       <Dashboard embedded />
+      <ScheduleOverview />
       <div className="home-r3-main-grid">
         <TaskListPanel />
         <div className="home-r3-side-stack">

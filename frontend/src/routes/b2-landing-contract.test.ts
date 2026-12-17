@@ -145,19 +145,19 @@ describe('B2-01 /403 contract', () => {
   })
 })
 
-describe('B2-01 / B2-05 page mounting', () => {
-  it('mounts QuickStartPage and FinanceLedgerPage for their canonical routes', async () => {
-    const [{ resolveLandingPage }, { QuickStartPage }, { FinanceLedgerPage }] =
+describe('B2-01 / P0-5 page mounting', () => {
+  it('mounts QuickStartPage and LedgerPage for their canonical routes', async () => {
+    const [{ resolveLandingPage }, { QuickStartPage }, { LedgerPage }] =
       await Promise.all([
         import('../App'),
         import('../features/quickstart/QuickStartPage'),
-        import('../features/finance/FinanceLedgerPage'),
+        import('../features/ledger/LedgerPage'),
       ])
     expect(resolveLandingPage('/workspace/quickstart')?.type).toBe(
       QuickStartPage,
     )
     expect(resolveLandingPage('/workspace/finance-ledger')?.type).toBe(
-      FinanceLedgerPage,
+      LedgerPage,
     )
     expect(resolveLandingPage('/workspace/overview')).toBeNull()
   })

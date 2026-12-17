@@ -25,7 +25,7 @@ const anonymousHeadings: Record<string, string | null> = {
   '/operations/tasks/timeline': null,
   '/workspace/collaboration': '智能体协作中心',
   '/workspace/quality-cost': '成本与质量中心',
-  '/workspace/finance-ledger': '财务账本',
+  '/workspace/finance-ledger': '账本',
   '/403': '无权访问',
   '/workspace/office': '智能体工作层',
   '/operations/dashboard': '欢迎回来！',
