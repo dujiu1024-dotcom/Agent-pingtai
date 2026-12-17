@@ -19,16 +19,24 @@ class PlannedDateTests(unittest.TestCase):
         # UTC 16:30 已经是上海次日。
         self.assertEqual(_planned_date("2026-12-17T16:30:00Z"), "2026-12-18")
 
-    def test_planned_date_is_null_without_due_at(self):
+    def test_planned_date_is_null_without_scheduled_at(self):
         self.assertIsNone(_planned_date(None))
 
-    def test_task_view_exposes_read_only_planned_date(self):
+    def test_planned_date_ignores_due_at(self):
+        # 口径：planned_date 只由 scheduled_at 派生；只有 due_at 时应为 null。
         view = _task_view({
             "task_id": "t", "run_id": "r", "agent_id": "a", "status": "queued",
             "due_at": datetime(2026, 12, 17, 15, 59, tzinfo=timezone.utc),
         })
+        self.assertIsNone(view["planned_date"])
+
+    def test_task_view_exposes_read_only_planned_date(self):
+        view = _task_view({
+            "task_id": "t", "run_id": "r", "agent_id": "a", "status": "queued",
+            "scheduled_at": datetime(2026, 12, 17, 15, 59, tzinfo=timezone.utc),
+        })
         self.assertEqual(view["planned_date"], "2026-12-17")
-        self.assertEqual(view["due_at"], "2026-12-17T15:59:00+00:00")
+        self.assertEqual(view["scheduled_at"], "2026-12-17T15:59:00+00:00")
 
 
 class ScheduleAuditTests(unittest.IsolatedAsyncioTestCase):
@@ -117,9 +125,9 @@ class DueContractSourceTests(unittest.TestCase):
             'where+=" AND ((scheduled_at>=%s AND scheduled_at<%s) OR (due_at>=%s AND due_at<%s))"',
             lifecycle,
         )
-        self.assertIn("AND due_at IS NULL", lifecycle)
+        self.assertIn("AND scheduled_at IS NULL", lifecycle)
         self.assertIn('"matched_by": due', workbench)
-        self.assertIn('"planned_date": _planned_date(row.get("due_at"))', (
+        self.assertIn('"planned_date": _planned_date(row.get("scheduled_at"))', (
             ROOT / "agent_platform" / "runtime" / "workbench_tasks.py"
         ).read_text(encoding="utf-8"))
         self.assertGreaterEqual(workbench.count('"planned_date" in body'), 2)

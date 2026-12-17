@@ -42,7 +42,11 @@ if DSN:
     from agent_platform.quotas.run_usage_view import RunBudgetUsageView
     from agent_platform.quotas.service import Budget, QuotaReservation, UsageEvent
     from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
-    from agent_platform.runtime.workbench_tasks import _normalize_schedule, _planned_date
+    from agent_platform.runtime.workbench_tasks import (
+        _normalize_schedule,
+        _planned_date,
+        _task_view,
+    )
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 _MIGRATED = False
@@ -575,15 +579,10 @@ class _StoreTaskService:
         self.tenant_id = tenant_id
 
     def _view(self, row) -> dict:
-        return {
-            "task_id": row["task_id"],
-            "run_id": str(row["run_id"]),
-            "status": row["status"],
-            "scheduled_at": row["scheduled_at"].isoformat() if row["scheduled_at"] else None,
-            "due_at": row["due_at"].isoformat() if row["due_at"] else None,
-            "planned_date": _planned_date(row["due_at"]),
-            "cost_usd": "0.00000000",
-        }
+        # 用生产同一份视图实现，避免测试复制 planned_date/is_overdue 口径。
+        view = _task_view(row)
+        view["cost_usd"] = "0.00000000"
+        return view
 
     async def list_tasks(self, *, tenant_id, actor_id, limit=100, due=None):
         rows = await self.store.list_task_records(
@@ -746,21 +745,45 @@ class ScheduleContractTests(_LedgerBase):
         self.assertEqual(terminal.status_code, 409)
 
     async def test_7_2_4_null_schedule_semantics(self):
+        """7.2.4：unscheduled/planned_date 只看 scheduled_at，与 due_at 解耦。"""
         task_id = str(uuid4())
         await self._create_run(task_id=task_id,
                                scheduled_at=datetime.now(timezone.utc),
-                               due_at=datetime.now(timezone.utc) + timedelta(hours=2))
-        cleared = await self._patch(task_id, {"scheduled_at": None, "due_at": None})
+                               due_at=datetime.now(timezone.utc) + timedelta(days=1))
+        before = (await self.client.get("/api/platform/v1/workbench/tasks")).json()
+
+        cleared = await self._patch(task_id, {"scheduled_at": None})
         self.assertEqual(cleared.status_code, 200)
-        self.assertIsNone(cleared.json()["scheduled_at"])
-        self.assertIsNone(cleared.json()["due_at"])
-        self.assertIsNone(cleared.json()["planned_date"])
+        body = cleared.json()
+        self.assertIsNone(body["scheduled_at"])
+        self.assertIsNotNone(body["due_at"], "只清 scheduled_at，不动 due_at")
+        self.assertIsNone(body["planned_date"], "planned_date 由 scheduled_at 派生")
+        self.assertFalse(body["is_overdue"])
+
         listing = (await self.client.get("/api/platform/v1/workbench/tasks")).json()
-        self.assertGreaterEqual(listing["unscheduled_count"], 1)
+        self.assertEqual(
+            listing["unscheduled_count"], before["unscheduled_count"] + 1,
+            "unscheduled_count 同样是 scheduled_at IS NULL",
+        )
+        unscheduled_ids = {item["task_id"] for item in (await self.client.get(
+            "/api/platform/v1/workbench/tasks", params={"due": "unscheduled"},
+        )).json()["items"]}
+        self.assertIn(task_id, unscheduled_ids, "due=unscheduled 只看 scheduled_at")
+        self.assertEqual(len(unscheduled_ids), listing["unscheduled_count"])
+
         today_ids = {item["task_id"] for item in (await self.client.get(
             "/api/platform/v1/workbench/tasks", params={"due": "today"},
         )).json()["items"]}
         self.assertNotIn(task_id, today_ids)
+        overdue_ids = {item["task_id"] for item in (await self.client.get(
+            "/api/platform/v1/workbench/tasks", params={"due": "overdue"},
+        )).json()["items"]}
+        self.assertNotIn(task_id, overdue_ids, "due_at 在未来，不参与逾期")
+
+        # 再把 due_at 也清空：仍不在逾期，planned_date 保持 null。
+        cleared_due = await self._patch(task_id, {"due_at": None})
+        self.assertEqual(cleared_due.status_code, 200)
+        self.assertIsNone(cleared_due.json()["planned_date"])
         overdue_ids = {item["task_id"] for item in (await self.client.get(
             "/api/platform/v1/workbench/tasks", params={"due": "overdue"},
         )).json()["items"]}
@@ -795,6 +818,10 @@ class ScheduleContractTests(_LedgerBase):
         self.assertEqual(matched.get(due_today), "due_at")
         self.assertEqual(matched.get(both_today), "planned_date+due_at")
         self.assertNotIn(overdue, matched)
+        flags = {item["task_id"]: item["is_overdue"] for item in body["items"]}
+        self.assertFalse(flags[planned_today])
+        self.assertFalse(flags[due_today])
+        self.assertFalse(flags[both_today])
 
         overdue_body = (await self.client.get(
             "/api/platform/v1/workbench/tasks", params={"due": "overdue"},
@@ -803,6 +830,20 @@ class ScheduleContractTests(_LedgerBase):
         self.assertIn(overdue, overdue_ids)
         self.assertNotIn(timed_out, overdue_ids)
         self.assertNotIn(finished, overdue_ids)
+        overdue_items = {item["task_id"]: item for item in overdue_body["items"]}
+        self.assertTrue(overdue_items[overdue]["is_overdue"])
+        for terminal in (timed_out, finished):
+            terminal_detail = (await self.client.get(
+                f"/api/platform/v1/workbench/tasks/{terminal}",
+            )).json()
+            self.assertFalse(
+                terminal_detail["is_overdue"], "终态即使过期也不算逾期",
+            )
+        detail = (await self.client.get(
+            f"/api/platform/v1/workbench/tasks/{overdue}",
+        )).json()
+        self.assertTrue(detail["is_overdue"], "详情与列表必须同一判定")
+        self.assertEqual(detail["is_overdue"], overdue_items[overdue]["is_overdue"])
 
     async def test_7_2_6_audit_written_and_failure_rolls_back(self):
         task_id = str(uuid4())

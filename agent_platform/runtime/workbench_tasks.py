@@ -137,7 +137,11 @@ def _usage_cost(usage: Any) -> str | None:
 
 
 def _planned_date(value: Any) -> str | None:
-    """派生的只读计划日：due_at 在 Asia/Shanghai 的日期，不落库。"""
+    """派生的只读计划日：scheduled_at 在 Asia/Shanghai 的日期，不落库。
+
+    注意：`planned_date` 看的是“计划什么时候做”（scheduled_at），
+    `is_overdue` 看的是“什么时候到期”（due_at），两者故意不是同一列。
+    """
     if value is None:
         return None
     if isinstance(value, str):
@@ -207,7 +211,7 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "duration_ms": duration_ms,
         "scheduled_at": _json_value(row.get("scheduled_at")),
         "due_at": _json_value(row.get("due_at")),
-        "planned_date": _planned_date(row.get("due_at")),
+        "planned_date": _planned_date(row.get("scheduled_at")),
         "is_overdue": (
             bool(row["is_overdue"]) if "is_overdue" in row else _is_overdue(row)
         ),

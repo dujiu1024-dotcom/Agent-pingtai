@@ -246,7 +246,7 @@ class PostgresRunStateStore(RunStateStore):
 
  async def list_task_records(self, tenant_id:str, actor_id:str, *, limit:int=100,due:str|None=None)->list[dict[str,Any]]:
   if not 1<=limit<=200:raise ValueError("limit must be between 1 and 200")
-  if due not in (None,"today","overdue"):raise ValueError("due must be today or overdue")
+  if due not in (None,"today","overdue","unscheduled"):raise ValueError("due must be today, overdue or unscheduled")
   where="tenant_id=%s AND created_by=%s AND task_id IS NOT NULL"
   params:list[Any]=[tenant_id,actor_id]
   order="created_at DESC"
@@ -262,6 +262,9 @@ class PostgresRunStateStore(RunStateStore):
   elif due=="overdue":
    where+=f" AND {_OVERDUE_SQL}"
    order="due_at ASC"
+  elif due=="unscheduled":
+   # 与 count_unscheduled_tasks 同口径：scheduled_at IS NULL（尚未排期）。
+   where+=" AND scheduled_at IS NULL"
   params.append(limit)
   c=await self._connect()
   async with c:
@@ -280,7 +283,7 @@ class PostgresRunStateStore(RunStateStore):
   c=await self._connect()
   async with c:
    cur=await c.execute("""SELECT count(*) AS total FROM platform_runs
-    WHERE tenant_id=%s AND created_by=%s AND task_id IS NOT NULL AND due_at IS NULL""",
+    WHERE tenant_id=%s AND created_by=%s AND task_id IS NOT NULL AND scheduled_at IS NULL""",
     (tenant_id,actor_id))
    row=await cur.fetchone()
   return int(row["total"] if row else 0)
