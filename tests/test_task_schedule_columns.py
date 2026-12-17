@@ -49,7 +49,9 @@ class RunScheduleMigrationTests(unittest.TestCase):
 
     def test_http_contract_has_due_filters_and_patch(self):
         source = API.read_text(encoding="utf-8")
-        self.assertIn('due not in (None, "today", "overdue")', source)
+        self.assertIn(
+            'due not in (None, "today", "overdue", "unscheduled")', source,
+        )
         self.assertIn('"matched_by": due', source)
         self.assertIn('"unscheduled_count": unscheduled', source)
         self.assertIn('@router.patch("/tasks/{task_id}/schedule")', source)

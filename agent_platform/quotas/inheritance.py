@@ -73,11 +73,12 @@ class RunBudgetInheritanceService:
         self, group: QuotaReservationGroup, *, model_key: str,
         input_tokens: int, output_tokens: int, cost_usd: Decimal,
         project_id: str | None = None, agent_id: str | None = None,
+        task_id: str | None = None,
     ):
         # The group service atomically settles the tenant scope once and
         # releases sibling root/project/Agent reservations in one transaction.
         return await self.reservation_groups.settle_run(
             group, model_key=model_key, input_tokens=input_tokens,
             output_tokens=output_tokens, cost_usd=cost_usd,
-            project_id=project_id, agent_id=agent_id,
+            project_id=project_id, agent_id=agent_id, task_id=task_id,
         )

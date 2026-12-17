@@ -15,8 +15,10 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from agent_platform.control_plane.agent_routing import FALLBACK_REASONS, ROUTING_REASONS
 from agent_platform.control_plane.registry import RegistryService
@@ -120,17 +122,62 @@ def _normalize_schedule(
     return scheduled_at, due_at
 
 
-def _usage_cost(usage: Any) -> float | None:
+def _usage_cost(usage: Any) -> str | None:
+    """Return cost as a decimal string; floats lose cents at scale."""
     if not isinstance(usage, Mapping):
         return None
     for key in ("cost_usd", "estimated_cost_usd", "total_cost_usd"):
         try:
-            value = float(usage[key])
-        except (KeyError, TypeError, ValueError):
+            value = Decimal(str(usage[key]))
+        except (KeyError, TypeError, ValueError, InvalidOperation):
             continue
-        if value >= 0:
-            return value
+        if value.is_finite() and value >= 0:
+            return format(value, "f")
     return None
+
+
+def _planned_date(value: Any) -> str | None:
+    """派生的只读计划日：scheduled_at 在 Asia/Shanghai 的日期，不落库。
+
+    注意：`planned_date` 看的是“计划什么时候做”（scheduled_at），
+    `is_overdue` 看的是“什么时候到期”（due_at），两者故意不是同一列。
+    """
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
+
+
+TERMINAL_TASK_STATUSES = ("succeeded", "failed", "cancelled", "timed_out")
+
+
+def _is_overdue(row: Mapping[str, Any], *, now: datetime | None = None) -> bool:
+    """与 `GET /workbench/tasks?due=overdue` 同一口径：due_at < now() 且非终态。
+
+    列表/详情查询在 SQL 里算出同名列（同一个数据库时钟），此函数只作为
+    没有该列的旧记录（如幂等回放读到的快照）的兜底，避免前后端各算一套。
+    """
+    due = row.get("due_at")
+    if isinstance(due, str):
+        try:
+            due = datetime.fromisoformat(due.replace("Z", "+00:00"))
+        except ValueError:
+            return False
+    if not isinstance(due, datetime):
+        return False
+    if due.tzinfo is None or due.utcoffset() is None:
+        due = due.replace(tzinfo=timezone.utc)
+    if str(row.get("status")) in TERMINAL_TASK_STATUSES:
+        return False
+    return due < (now or datetime.now(timezone.utc))
 
 
 def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -164,6 +211,10 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "duration_ms": duration_ms,
         "scheduled_at": _json_value(row.get("scheduled_at")),
         "due_at": _json_value(row.get("due_at")),
+        "planned_date": _planned_date(row.get("scheduled_at")),
+        "is_overdue": (
+            bool(row["is_overdue"]) if "is_overdue" in row else _is_overdue(row)
+        ),
         "created_at": _json_value(row.get("created_at")),
         "updated_at": _json_value(row.get("updated_at")),
         "started_at": _json_value(started),

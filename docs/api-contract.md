@@ -177,3 +177,35 @@ derived from the Principal. The UI must not expose unsupported actions as active
 - Cookie 会话的 CSRF 检查仅豁免安全方法；Bearer/API credential 的 CSRF 处理不替代 RBAC、资源授权、CORS 或审计。
 - 本节引用的是各安全边界的独立回归测试；它们不能被解释为所有可选 router 均已挂载，也不能替代逐路由端点矩阵及真实部署验收。
 - 本契约不承诺未挂载的可选能力可访问；能力状态以 bootstrap capability 与 router composition 为准。
+
+## 任务排期字段与过滤（Workbench）
+
+适用于 `GET /api/platform/v1/workbench/tasks`（列表）与 `GET /api/platform/v1/workbench/tasks/{task_id}`（详情）。字段均为只读派生，不落库、不可写；写入只经 `PATCH /api/platform/v1/workbench/tasks/{task_id}/schedule`。
+
+| 字段 | 类型 / 可空 | 端点 | 口径 |
+|---|---|---|---|
+| `scheduled_at` | string(ISO-8601 带偏移) / null | 列表、详情 | 用户意图“计划何时开始”，影响 worker 领取时机 |
+| `due_at` | string(ISO-8601 带偏移) / null | 列表、详情 | 用户意图“何时到期”，只用于逾期判定，不影响领取 |
+| `planned_date` | `YYYY-MM-DD` / null | 列表、详情 | **由 `scheduled_at` 的 `Asia/Shanghai` 日期派生**；`scheduled_at` 为 null 即 null（只看 `due_at` 不会产生值） |
+| `is_overdue` | boolean | 列表、详情 | 读时计算：`due_at` 非空且 `due_at < now()` 且状态非 `succeeded/failed/cancelled/timed_out`；与 `due=overdue` 共用同一判定，`due_at` 为 null 一律 false；列表与详情结果必须一致 |
+| `matched_by` | string / **仅列表、仅 `due=today` 的 item** | 仅列表且 `due=today` | 取值 `planned_date`（`scheduled_at` 的上海日期=今天）、`due_at`（`due_at` 的上海日期=今天）、`planned_date+due_at`（两者都是今天） |
+| `matched_by`（顶层） | string / null | 仅列表 | 回显本次过滤名：`today` / `overdue` / `unscheduled` / null |
+| `unscheduled_count` | integer | 仅列表 | 当前 actor 名下、`task_id` 非空、**`scheduled_at IS NULL`** 的条数，与 `due=unscheduled` 同一谓词 |
+
+**过滤口径**
+
+- `due=today`：`scheduled_at` 或 `due_at` 的上海日期 = 今天（并集）；逐条 `matched_by` 见上表。
+- `due=overdue`：`is_overdue` 的同一判定（`due_at < now()` 且非终态）；item 不返回 `matched_by`。
+- `due=unscheduled`：`scheduled_at IS NULL`；条数与 `unscheduled_count` 相等；item 不返回 `matched_by`。
+- `due` 只接受 `today` / `overdue` / `unscheduled`（缺省不过滤），其他值返回 422；`due=none` P0 不开放。
+
+`matched_by` 不扩展到详情，也不扩展到 `overdue` / `unscheduled` / 无过滤的列表；详情与其他过滤一律不返回该字段。
+
+## 审批归属与 `task_id` 读口径（迁移 119 起）
+
+审批的归属主体是 **Run**；task 是 Run 的上级，两者只通过 `run_id` 关联，不双写。
+
+- **写路径**：`POST /api/platform/v1/approvals` 及可信执行层创建的审批一律不写 `platform_approvals.task_id`；数据库有 `BEFORE INSERT` 守卫，携带非空 `task_id` 的新写入直接失败（SQLSTATE `23514`）。列保留且可空，仅服务存量行。
+- **读路径**：`GET /api/platform/v1/approvals/{approval_id}` 与 `GET /api/platform/v1/approvals`（列表 item）返回 `task_id`，取值 = `COALESCE(platform_runs.task_id, platform_approvals.task_id)`：新审批由 `run_id` join 推导，存量审批回落列内历史值，两者都没有则为 `null`。
+- **聚合口径**：按 task 统计审批数一律用 `platform_approvals.run_id = platform_runs.run_id` join 后按 `platform_runs.task_id` 分组，不要读 `platform_approvals.task_id` 列，否则新审批会漏计。
+- **边界**：不写 `platform_tasks` 影子行、不删列；未来非 Run 类审批另立 `subject_type/subject_id` 泛化，不再新增第二个外键。

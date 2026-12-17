@@ -229,6 +229,7 @@ class QuotaEnforcedHarnessAdapter:
             price_card_version=price_card_version,
             project_id=context.project_id,
             agent_id=context.agent_id,
+            task_id=getattr(context, "task_id", None),
             tool_calls=tool_calls,
             runtime_ms=int((monotonic() - started) * 1000),
             storage_bytes=storage_bytes,

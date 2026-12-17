@@ -132,9 +132,10 @@ class PostgresQuotaStore:
             async with connection.transaction():
                 cursor = await connection.execute(
                     """SELECT platform_quota_settle(
-                    %s,%s,%s,%s,%s,%s,%s,%s,NULL,%s,%s,%s,%s,%s,%s) AS settled""",
+                    %s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) AS settled""",
                     (UUID(reservation_id),UUID(event.event_id),event.model_key,event.input_tokens,
-                     event.output_tokens,event.cost_usd,event.project_id,event.agent_id,event.tool_calls,
+                     event.output_tokens,event.cost_usd,event.project_id,event.agent_id,event.task_id,
+                     event.tool_calls,
                      event.runtime_ms,event.storage_bytes,event.price_card_version,event.source,event.occurred_at),
                 )
                 row = await cursor.fetchone()
@@ -261,7 +262,7 @@ class PostgresQuotaStore:
         async with connection:
             cursor = await connection.execute(
                 """SELECT event_id,tenant_id,run_id,model_key,input_tokens,output_tokens,
-                          cost_usd,occurred_at,project_id,agent_id,tool_calls,runtime_ms,
+                          cost_usd,occurred_at,project_id,agent_id,task_id,tool_calls,runtime_ms,
                           storage_bytes,price_card_version,source,root_run_id
                    FROM platform_usage_ledger
                    WHERE tenant_id=%s AND occurred_at >= %s AND occurred_at < %s
@@ -278,12 +279,142 @@ class PostgresQuotaStore:
                 input_tokens=row["input_tokens"],output_tokens=row["output_tokens"],
                 cost_usd=Decimal(row["cost_usd"]),occurred_at=row["occurred_at"],
                 project_id=row["project_id"],agent_id=row["agent_id"],
+                task_id=row.get("task_id"),
                 tool_calls=row["tool_calls"],runtime_ms=row["runtime_ms"],
                 storage_bytes=row["storage_bytes"],price_card_version=row["price_card_version"],
                 source=row["source"],root_run_id=str(row["root_run_id"]) if row["root_run_id"] else str(row["run_id"]),
             )
             for row in rows
         ]
+
+    async def list_usage_page(
+        self, tenant_id: str, start: datetime, end: datetime, *,
+        run_id: str | None = None, model_key: str | None = None,
+        task_id: str | None = None,
+        cursor: tuple[datetime, str] | tuple[datetime, datetime, str] | None = None,
+        limit: int = 100,
+    ) -> tuple[list[UsageEvent], bool]:
+        """Read the cost book with a stable keyset cursor.
+
+        Current key is ``(occurred_at, recorded_at, event_id)``: ``recorded_at``
+        is the append-only insert timestamp and is the real intra-second
+        tiebreak, while ``event_id`` only breaks exact ties. The legacy
+        ``(occurred_at, event_id)`` pair is still accepted so old tokens keep
+        working. Offset pagination is deliberately not offered: usage rows are
+        appended continuously, so an offset would silently skip entries.
+        """
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("tenant_id is required")
+        if (
+            isinstance(limit, bool) or not isinstance(limit, int)
+            or limit < 1 or limit > 200
+        ):
+            raise ValueError("limit must be an integer between 1 and 200")
+        if (
+            not isinstance(start, datetime) or not isinstance(end, datetime)
+            or start.tzinfo is None or end.tzinfo is None or end <= start
+        ):
+            raise ValueError("usage range must be ordered and timezone-aware")
+        for label, value in (("run_id", run_id), ("model_key", model_key), ("task_id", task_id)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"{label} filter must be a non-empty string")
+        cursor_time = cursor_recorded = cursor_id = None
+        if cursor is not None:
+            valid = (
+                isinstance(cursor, tuple) and len(cursor) in (2, 3)
+                and isinstance(cursor[0], datetime) and cursor[0].tzinfo is not None
+                and isinstance(cursor[-1], str) and cursor[-1].strip()
+            )
+            if valid and len(cursor) == 3:
+                valid = isinstance(cursor[1], datetime) and cursor[1].tzinfo is not None
+            if not valid:
+                raise ValueError(
+                    "cursor must be (occurred_at, recorded_at, event_id) "
+                    "or the legacy (occurred_at, event_id) pair",
+                )
+            cursor_time, cursor_id = cursor[0], cursor[-1]
+            if len(cursor) == 3:
+                cursor_recorded = cursor[1]
+        connection = await self._connection_factory()
+        async with connection:
+            cursor_row = await connection.execute(
+                """SELECT event_id,tenant_id,run_id,model_key,input_tokens,output_tokens,
+                          cost_usd,occurred_at,project_id,agent_id,task_id,tool_calls,runtime_ms,
+                          storage_bytes,price_card_version,source,root_run_id,recorded_at
+                   FROM platform_usage_ledger
+                   WHERE tenant_id=%s AND occurred_at >= %s AND occurred_at < %s
+                     AND (%s::text IS NULL OR run_id=%s)
+                     AND (%s::text IS NULL OR model_key=%s)
+                     AND (%s::text IS NULL OR task_id=%s)
+                     AND (%s::timestamptz IS NULL
+                          OR (occurred_at,recorded_at,event_id) > (%s::timestamptz,%s::timestamptz,%s::uuid))
+                   ORDER BY occurred_at,recorded_at,event_id LIMIT %s""",
+                (
+                    tenant_id, start, end, run_id, run_id, model_key, model_key,
+                    task_id, task_id, cursor_time, cursor_time, cursor_recorded,
+                    cursor_id, limit + 1,
+                ),
+            )
+            rows = await cursor_row.fetchall()
+        has_more = len(rows) > limit
+        rows = rows[:limit]
+        return [
+            UsageEvent(
+                event_id=str(row["event_id"]),tenant_id=row["tenant_id"],
+                run_id=str(row["run_id"]),model_key=row["model_key"],
+                input_tokens=row["input_tokens"],output_tokens=row["output_tokens"],
+                cost_usd=Decimal(row["cost_usd"]),occurred_at=row["occurred_at"],
+                project_id=row["project_id"],agent_id=row["agent_id"],
+                task_id=row.get("task_id"),
+                tool_calls=row["tool_calls"],runtime_ms=row["runtime_ms"],
+                storage_bytes=row["storage_bytes"],price_card_version=row["price_card_version"],
+                source=row["source"],root_run_id=str(row["root_run_id"]) if row["root_run_id"] else str(row["run_id"]),
+                recorded_at=row.get("recorded_at"),
+            )
+            for row in rows
+        ], has_more
+
+    async def usage_summary(
+        self, tenant_id: str, start: datetime, end: datetime, *,
+        run_id: str | None = None, model_key: str | None = None,
+        task_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Aggregate the read-only cost book over an explicit time range."""
+        if not isinstance(tenant_id, str) or not tenant_id.strip():
+            raise ValueError("tenant_id is required")
+        if (
+            not isinstance(start, datetime) or not isinstance(end, datetime)
+            or start.tzinfo is None or end.tzinfo is None or end <= start
+        ):
+            raise ValueError("usage range must be ordered and timezone-aware")
+        for label, value in (("run_id", run_id), ("model_key", model_key), ("task_id", task_id)):
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"{label} filter must be a non-empty string")
+        connection = await self._connection_factory()
+        async with connection:
+            cursor = await connection.execute(
+                """SELECT COUNT(*) AS event_count,
+                          COALESCE(SUM(input_tokens),0) AS input_tokens,
+                          COALESCE(SUM(output_tokens),0) AS output_tokens,
+                          COALESCE(SUM(cost_usd),0) AS cost_usd,
+                          COALESCE(SUM(tool_calls),0) AS tool_calls,
+                          COALESCE(SUM(runtime_ms),0) AS runtime_ms
+                   FROM platform_usage_ledger
+                   WHERE tenant_id=%s AND occurred_at >= %s AND occurred_at < %s
+                     AND (%s::text IS NULL OR run_id=%s)
+                     AND (%s::text IS NULL OR model_key=%s)
+                     AND (%s::text IS NULL OR task_id=%s)""",
+                (tenant_id, start, end, run_id, run_id, model_key, model_key, task_id, task_id),
+            )
+            row = await cursor.fetchone()
+        return {
+            "event_count": int(row["event_count"]),
+            "input_tokens": int(row["input_tokens"]),
+            "output_tokens": int(row["output_tokens"]),
+            "cost_usd": str(Decimal(row["cost_usd"])),
+            "tool_calls": int(row["tool_calls"]),
+            "runtime_ms": int(row["runtime_ms"]),
+        }
 
 
     async def heartbeat_reservation(

@@ -5,6 +5,7 @@ import so an incorrectly configured process never becomes a healthy API.
 """
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping
@@ -18,6 +19,7 @@ from agent_platform.api.graph import GraphAccessScope
 from agent_platform.api.office import OfficeStateService, create_office_router
 from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.api.scheduler import create_scheduler_router
+from agent_platform.approval.approvers import allow_single_approver_self_approval
 from agent_platform.approval.policy import ActionRequest, RiskLevel
 from agent_platform.approval.postgres import PostgresApprovalVerifier, PostgresAuditReader
 from agent_platform.approval.service import ApprovalService, PostgresApprovalRepository
@@ -51,7 +53,7 @@ from agent_platform.control_plane.postgres_connectors import (
     PostgresConnectorRepository,
     PostgresConnectorSink,
 )
-from agent_platform.control_plane.registry import RegistryService
+from agent_platform.control_plane.registry import RegistryNotFound, RegistryService
 from agent_platform.control_plane.sessions_assets import ObjectStorage, SessionAssetService
 from agent_platform.events.admin import WebhookSubscriptionService
 from agent_platform.events.outbox import OutboxRelay, PostgresOutboxStore
@@ -64,6 +66,7 @@ from agent_platform.extensions.postgres import PostgresTrustedPublisherKeyReposi
 from agent_platform.extensions.publishers import TrustedPublisherKeyRegistry
 from agent_platform.finance.ledger import FINANCE_APPROVAL_ACTION, FinanceLedgerService
 from agent_platform.finance.postgres import PostgresFinanceLedgerRepository
+from agent_platform.finance.unified_read import PostgresUnifiedLedgerReader
 from agent_platform.graph.governance import GraphGovernanceService
 from agent_platform.graph.postgres_governance import PostgresGraphGovernanceRepository
 from agent_platform.graph.postgres_repository import PostgresGraphRepository
@@ -73,6 +76,7 @@ from agent_platform.i18n.preferences import (
     PostgresLocalePreferenceStore,
     TenantLocalePreferenceService,
 )
+from agent_platform.identity.bootstrap import ensure_local_owner
 from agent_platform.identity.models import Principal, ResourceRef
 from agent_platform.identity.postgres import PostgresIdentityRepository
 from agent_platform.identity.service import AuthorizationDenied, IdentityService
@@ -91,6 +95,7 @@ from agent_platform.knowledge.rag import RAGService
 from agent_platform.knowledge.service import KnowledgeService
 from agent_platform.memory.postgres_repository import PostgresMemoryRepository
 from agent_platform.memory.service import MemoryService
+from agent_platform.models.demo import DEMO_MOCK_BASE_URL
 from agent_platform.observability.alert_store import PostgresAlertEventStore
 from agent_platform.observability.evaluation_store import PostgresEvaluationRepository
 from agent_platform.observability.operational_health import OperationalHealthMonitor
@@ -105,12 +110,15 @@ from agent_platform.production_config import (
 from agent_platform.quotas.concurrency import QuotaReservationMaintenanceWorker
 from agent_platform.quotas.policies import PostgresQuotaPolicyRepository, QuotaPolicyService
 from agent_platform.quotas.postgres import PostgresQuotaStore
+from agent_platform.quotas.run_ledger import PostgresRunBudgetLedger
+from agent_platform.quotas.run_usage_view import RunBudgetUsageView
 from agent_platform.quotas.service import Budget, QuotaService
 from agent_platform.runtime.interventions import RunInterventionService
 from agent_platform.runtime.lifecycle import RunLifecycleManager
 from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
 from agent_platform.runtime.production_composition import (
     ProductionRunExecution,
+    create_pause_executor_resolver,
     load_trusted_run_execution_builder,
 )
 from agent_platform.runtime.replay import RunReplayService
@@ -440,21 +448,33 @@ def create_production_app(
         resolve_sessions = None
         authorize_session = None
 
-    finance_self_approval = os.environ.get(
-        "AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL", "false",
+    strict_approval = os.environ.get(
+        "AGENT_PLATFORM_FINANCE_STRICT_APPROVAL", "false",
     ).strip().lower()
-    if finance_self_approval not in {"true", "false", "1", "0", "yes", "no"}:
-        raise RuntimeError("AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL must be a boolean")
-    finance_self_approval_enabled = finance_self_approval in {"true", "1", "yes"}
+    if strict_approval not in {"true", "false", "1", "0", "yes", "no"}:
+        raise RuntimeError("AGENT_PLATFORM_FINANCE_STRICT_APPROVAL must be a boolean")
+    strict_approval_enabled = strict_approval in {"true", "1", "yes"}
+
+    async def single_owner_self_approval(record: Any) -> bool:
+        """单 owner 自审批：仅当租户确实只有一个可用审批人时成立。
+
+        第二个可用审批人一出现，计数立刻大于 1，自审批立即失效并回落到他人
+        审批。每次决策仍要求显式 confirm_self_approval。
+        ``AGENT_PLATFORM_FINANCE_STRICT_APPROVAL`` 只能收紧：打开后即使只有
+        一个审批人也拒绝自批，不存在任何“允许自批”的开关。
+        """
+        permission_key = (
+            "finance.approve" if record.action == FINANCE_APPROVAL_ACTION
+            else "tool.execute"
+        )
+        return await allow_single_approver_self_approval(
+            connection_factory, tenant_id=record.tenant_id,
+            permission_key=permission_key, strict=strict_approval_enabled,
+        )
 
     approval_service = ApprovalService(
         PostgresApprovalRepository(connection_factory),
-        self_approval_allowed=(
-            lambda record: (
-                finance_self_approval_enabled
-                and record.action == FINANCE_APPROVAL_ACTION
-            )
-        ),
+        self_approval_allowed=single_owner_self_approval,
     )
 
     finance_repository = PostgresFinanceLedgerRepository(connection_factory)
@@ -478,6 +498,25 @@ def create_production_app(
         return FinanceLedgerService(
             finance_repository, verify_approval=verify_finance_approval,
         )
+
+    async def resolve_cost_ledger(_principal: Any) -> Any:
+        # 成本账只读，直接使用共享的 PostgreSQL 配额存储；tenant 由路由从
+        # Principal 传入，客户端不能指定。
+        return quota_store
+
+    unified_ledger_reader = PostgresUnifiedLedgerReader(connection_factory)
+
+    async def resolve_unified_ledger(_principal: Any) -> Any:
+        return unified_ledger_reader
+
+    # Run 预算回读：宿主配了 per-run 预算账本就读它，否则回退到成本账与
+    # 配额预留，保证 /runs/{id}/budget-usage 与 book=cost 金额一致。
+    run_budget_usage = RunBudgetUsageView(
+        connection_factory, PostgresRunBudgetLedger(connection_factory),
+    )
+
+    async def resolve_run_budget_usage(_principal: Any) -> Any:
+        return run_budget_usage
 
     async def authorize_finance(principal: Any, permission_key: str) -> bool:
         try:
@@ -1019,16 +1058,29 @@ def create_production_app(
         finance_approval_service=approval_service,
         finance_approval_verifier=verify_finance_approval,
         finance_audit_writer=finance_audit,
+        ledger_company_resolver=resolve_finance_service,
+        ledger_cost_resolver=resolve_cost_ledger,
+        ledger_unified_resolver=resolve_unified_ledger,
+        ledger_authorizer=authorize_finance,
+        run_budget_ledger_resolver=resolve_run_budget_usage,
         registry_service_resolver=resolve_registry,
         registry_authorizer=authorize_registry,
         workflow_compiler_resolver=workflow_compiler_resolver,
         session_service_resolver=resolve_sessions,
         session_authorizer=authorize_session,
         approval_service=approval_service,
+        approval_lifecycle_resolver=resolve_run_lifecycle,
         approval_authorizer=authorize_approval,
         approval_risk_resolver=resolve_approval_risk,
         local_principal_resolver=local_principal_resolver,
         run_executor_resolver=(run_execution.run_executor_resolver if run_execution else None),
+        run_pause_executor_resolver=(
+            create_pause_executor_resolver(
+                run_store=run_execution.run_store,
+                executor_resolver=run_execution.run_executor_resolver,
+            )
+            if run_execution else None
+        ),
         task_service_resolver=(run_execution.task_service_resolver if run_execution else None),
         task_authorizer=(run_execution.task_authorizer if run_execution else None),
         task_worker=(run_execution.task_worker if run_execution else None),
@@ -1184,12 +1236,149 @@ def create_production_app(
         app.router.on_startup.append(scheduler_service.start)
         app.router.on_shutdown.append(scheduler_service.stop)
 
+    async def ensure_local_tenant_owner() -> None:
+        """本地单用户模式首次启动自动补租户与 owner，免手工 SQL。
+
+        本地部署没有交互式 bootstrap 步骤；缺租户/用户时所有请求都会在
+        ``resolve_local_principal`` 直接失败。这里幂等创建 tenant、owner、
+        membership、内置角色与 tenant_admin 绑定，已有账号不覆盖密码。
+        """
+        if not local_owner_email:
+            return
+        tenant_id = (local_tenant_id or "fde").strip()
+        connection = await connection_factory()
+        async with connection:
+            await ensure_local_owner(
+                connection,
+                tenant_id=tenant_id,
+                email=local_owner_email,
+                display_name=os.environ.get("LOCAL_OWNER_NAME") or None,
+                tenant_display_name=os.environ.get("LOCAL_TENANT_NAME") or None,
+            )
+
+    app.router.on_startup.append(ensure_local_tenant_owner)
+
+    async def ensure_local_demo_registry() -> None:
+        """本地/开发引导：仅在租户尚无 Agent 时种一套 DEMO/MOCK 闭环配置。
+
+        生产路径不种（要求显式 ``local_owner_email``）；已有 active Agent 时
+        整体跳过，不覆盖任何现有 provider/template/agent。provider 明确标记
+        ``demo=true``，base_url 指向本地 mock，回复与日志都带 DEMO/MOCK 前缀。
+        """
+        if not local_owner_email or os.environ.get(
+            "AGENT_PLATFORM_DISABLE_LOCAL_DEMO_SEED", "",
+        ).strip().lower() in {"1", "true", "yes", "on"}:
+            return
+        import logging
+        tenant_id = (local_tenant_id or "fde").strip()
+        registry = RegistryService(PostgresRegistryRepository(
+            tenant_id=tenant_id, connection_factory=connection_factory,
+        ))
+
+        async def active(kind: str, item_id: str) -> Any | None:
+            try:
+                return await registry.resolve_active(
+                    tenant_id=tenant_id, kind=kind, item_id=item_id,
+                )
+            except RegistryNotFound:
+                return None
+
+        if await active("agent", "local-assistant") is not None:
+            return
+
+        created: list[str] = []
+        provider = await active("model_provider", "local-demo-provider")
+        if provider is None:
+            await registry.create_draft(
+                tenant_id=tenant_id, kind="model_provider",
+                item_id="local-demo-provider",
+                definition={
+                    "name": "DEMO/MOCK Provider（非真实模型）",
+                    "description": "本地闭环验证专用；不调用任何真实模型供应商。",
+                    "provider_type": "openai-compatible",
+                    "base_url": DEMO_MOCK_BASE_URL,
+                    "demo": True,
+                },
+                actor_id="local-bootstrap",
+            )
+            provider = await registry.publish(
+                tenant_id=tenant_id, kind="model_provider",
+                item_id="local-demo-provider", version=1,
+            )
+            created.append("model_provider:local-demo-provider")
+        template = await active("model_template", "local-demo-template")
+        if template is None:
+            await registry.create_draft(
+                tenant_id=tenant_id, kind="model_template",
+                item_id="local-demo-template",
+                definition={
+                    "name": "DEMO/MOCK Chat Template（非真实模型）",
+                    "description": "仅用于验证提交→执行→记账闭环。",
+                    "provider_id": "local-demo-provider",
+                    "provider_version": provider.version,
+                    "model_id": "local-demo-model",
+                    "parameters": {"max_tokens": 256},
+                    "context_window_tokens": 8192,
+                    "capabilities": ["chat"],
+                    "allowed_data_levels": ["public", "internal"],
+                    "demo": True,
+                },
+                actor_id="local-bootstrap",
+            )
+            template = await registry.publish(
+                tenant_id=tenant_id, kind="model_template",
+                item_id="local-demo-template", version=1,
+            )
+            created.append("model_template:local-demo-template")
+        if await active("agent", "local-assistant") is None:
+            await registry.create_draft(
+                tenant_id=tenant_id, kind="agent", item_id="local-assistant",
+                definition={
+                    "name": "本地演示助手（DEMO/MOCK）",
+                    "description": "DEMO/MOCK：仅验证平台闭环，不是真实模型。",
+                    "instructions": (
+                        "你是本地 DEMO/MOCK 助手。你的回复只用于验证平台"
+                        "提交、执行、记账闭环，不代表真实模型能力。"
+                    ),
+                    "model_template_id": "local-demo-template",
+                    "tool_ids": [],
+                    "skill_ids": [],
+                    "demo": True,
+                },
+                actor_id="local-bootstrap",
+            )
+            await registry.publish(
+                tenant_id=tenant_id, kind="agent",
+                item_id="local-assistant", version=1,
+            )
+            created.append("agent:local-assistant")
+        if not created:
+            return
+        logging.getLogger(__name__).warning(
+            "DEMO/MOCK local seed created: %s (not a real model)", created,
+        )
+        connection = await connection_factory()
+        async with connection:
+            await connection.execute(
+                """INSERT INTO platform_identity_audit
+                   (tenant_id,actor_id,action,subject_id,outcome,detail)
+                   VALUES (%s,'local-bootstrap','registry.local_demo_seeded',%s,
+                           'succeeded',%s::jsonb)""",
+                (tenant_id, tenant_id, json.dumps({
+                    "demo": True,
+                    "notice": "DEMO/MOCK provider, not a real model",
+                    "created": created,
+                })),
+            )
+
+    app.router.on_startup.append(ensure_local_demo_registry)
+
     async def ensure_local_worker_budget() -> None:
         """本地单用户模式补齐 queue/default 与 worker_pool/local 并发预算。
 
-        批次扇出与任务 worker 共用同一并发池；缺少预算时两者都会被
-        “concurrency budget not configured” 直接拒绝，因此这里只在该本地
-        部署首次启动时补两条最长有效期的并发预算。
+        每个 Run 被 worker 领取时先占 queue 槽位、再占 worker_pool 槽位；
+        任一预算缺失都会抛 “concurrency budget not configured” 被直接拒绝，
+        因此这里只在该本地部署首次启动时补两条最长有效期的并发预算。
         """
         if not local_owner_email:
             return

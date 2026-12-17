@@ -176,7 +176,7 @@ class FinanceLedgerRepository(Protocol):
         self, tenant_id: str, ledger_id: str, *,
         date_from: date | None = None, date_to: date | None = None,
         entry_type: str | None = None, category: str | None = None,
-        cursor: tuple[date, str] | None = None, limit: int = 50,
+        cursor: tuple[Any, ...] | None = None, limit: int = 50,
     ) -> tuple[list[FinanceEntry], bool]: ...
 
     async def summary(
@@ -518,7 +518,7 @@ class FinanceLedgerService:
         self, *, tenant_id: str, ledger_id: str | None = None,
         date_from: date | None = None, date_to: date | None = None,
         entry_type: str | None = None, category: str | None = None,
-        cursor: tuple[date, str] | None = None, limit: int = 50,
+        cursor: tuple[Any, ...] | None = None, limit: int = 50,
     ) -> tuple[list[FinanceEntry], bool]:
         resolved = self._resolve_ledger_id(ledger_id)
         if await self.repository.get_ledger(tenant_id, resolved) is None:
@@ -676,7 +676,7 @@ class InMemoryFinanceLedgerRepository:
         self, tenant_id: str, ledger_id: str, *,
         date_from: date | None = None, date_to: date | None = None,
         entry_type: str | None = None, category: str | None = None,
-        cursor: tuple[date, str] | None = None, limit: int = 50,
+        cursor: tuple[Any, ...] | None = None, limit: int = 50,
     ) -> tuple[list[FinanceEntry], bool]:
         rows = [
             item for item in self.entries
@@ -686,12 +686,29 @@ class InMemoryFinanceLedgerRepository:
             and (entry_type is None or item.entry_type == entry_type)
             and (category is None or item.category == category)
         ]
-        rows.sort(key=lambda item: (item.entry_date, item.entry_id), reverse=True)
+        rows.sort(
+            key=lambda item: (
+                item.entry_date,
+                item.created_at or datetime.min.replace(tzinfo=timezone.utc),
+                item.entry_id,
+            ),
+            reverse=True,
+        )
         if cursor is not None:
-            rows = [
-                item for item in rows
-                if (item.entry_date, item.entry_id) < cursor
-            ]
+            if len(cursor) >= 3:
+                rows = [
+                    item for item in rows
+                    if (
+                        item.entry_date,
+                        item.created_at or datetime.min.replace(tzinfo=timezone.utc),
+                        item.entry_id,
+                    ) < (cursor[0], cursor[1], cursor[2])
+                ]
+            else:
+                rows = [
+                    item for item in rows
+                    if (item.entry_date, item.entry_id) < (cursor[0], cursor[1])
+                ]
         has_more = len(rows) > limit
         return rows[:limit], has_more
 
