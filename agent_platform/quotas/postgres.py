@@ -320,10 +320,10 @@ class PostgresQuotaStore:
                 raise ValueError(f"{label} filter must be a non-empty string")
         cursor_time = cursor_recorded = cursor_id = None
         if cursor is not None:
-            valid = (
+            valid: bool = (
                 isinstance(cursor, tuple) and len(cursor) in (2, 3)
                 and isinstance(cursor[0], datetime) and cursor[0].tzinfo is not None
-                and isinstance(cursor[-1], str) and cursor[-1].strip()
+                and isinstance(cursor[-1], str) and bool(cursor[-1].strip())
             )
             if valid and len(cursor) == 3:
                 valid = isinstance(cursor[1], datetime) and cursor[1].tzinfo is not None
