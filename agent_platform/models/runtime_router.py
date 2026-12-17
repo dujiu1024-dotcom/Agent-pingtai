@@ -811,6 +811,7 @@ class OpenAICompatibleModelRouter:
                         cost_usd=Decimal(actual_micros) / Decimal(1_000_000),
                         project_id=getattr(snapshot, "project_id", None),
                         agent_id=getattr(snapshot, "agent_id", None),
+                        task_id=getattr(snapshot, "task_id", None),
                         price_card_version=price_card_version,
                         source="provider_reported",
                     )

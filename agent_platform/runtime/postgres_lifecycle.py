@@ -278,13 +278,38 @@ class PostgresRunStateStore(RunStateStore):
   scheduled_at,due_at=_normalize_schedule(scheduled_at,due_at)
   c=await self._connect()
   async with c:
-   cur=await c.execute("""UPDATE platform_runs
-    SET scheduled_at=%s,due_at=%s,updated_at=now()
-    WHERE tenant_id=%s AND task_id=%s AND created_by=%s
-      AND status NOT IN ('succeeded','failed','cancelled','timed_out')
-    RETURNING task_id""",(scheduled_at,due_at,tenant_id,task_id,actor_id))
-   row=await cur.fetchone()
-  return row is not None
+   async with c.transaction():
+    cur=await c.execute("""SELECT scheduled_at,due_at FROM platform_runs
+     WHERE tenant_id=%s AND task_id=%s AND created_by=%s
+       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+     FOR UPDATE""",(tenant_id,task_id,actor_id))
+    previous=await cur.fetchone()
+    if previous is None:
+     return False
+    cur=await c.execute("""UPDATE platform_runs
+     SET scheduled_at=%s,due_at=%s,updated_at=now()
+     WHERE tenant_id=%s AND task_id=%s AND created_by=%s
+       AND status NOT IN ('succeeded','failed','cancelled','timed_out')
+     RETURNING task_id""",(scheduled_at,due_at,tenant_id,task_id,actor_id))
+    row=await cur.fetchone()
+    if row is None:
+     return False
+    if previous["scheduled_at"]!=scheduled_at or previous["due_at"]!=due_at:
+     await c.execute("""INSERT INTO platform_identity_audit
+      (tenant_id,actor_id,action,subject_id,outcome,detail)
+      VALUES (%s,%s,'task.schedule_updated',%s,'succeeded',
+              jsonb_build_object(
+               'modified_by',%s::text,
+               'old_scheduled_at',%s::text,
+               'new_scheduled_at',%s::text,
+               'old_due_at',%s::text,
+               'new_due_at',%s::text))""",
+      (tenant_id,actor_id,task_id,actor_id,
+       previous["scheduled_at"].isoformat() if previous["scheduled_at"] else None,
+       scheduled_at.isoformat() if scheduled_at else None,
+       previous["due_at"].isoformat() if previous["due_at"] else None,
+       due_at.isoformat() if due_at else None))
+  return True
 
  async def list_runs_by_task(self, tenant_id:str, task_id:str)->list[dict[str,Any]]:
   c=await self._connect()

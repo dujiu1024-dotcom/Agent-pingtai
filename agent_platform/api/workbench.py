@@ -197,6 +197,8 @@ def create_workbench_router(
                 raise HTTPException(400, "JSON object is required") from exc
             if not isinstance(body, dict):
                 raise HTTPException(400, "JSON object is required")
+            if "planned_date" in body:
+                raise HTTPException(422, "planned_date is server-derived and read-only")
             agent_id = str(body.get("agent_id") or "").strip()
             task_input = body.get("input")
             if not isinstance(task_input, dict) or not task_input:
@@ -302,6 +304,8 @@ def create_workbench_router(
                 raise HTTPException(400, "JSON object is required") from exc
             if not isinstance(body, Mapping):
                 raise HTTPException(400, "JSON object is required")
+            if "planned_date" in body:
+                raise HTTPException(422, "planned_date is server-derived and read-only")
             current = await service.get_task(
                 tenant_id=principal.tenant_id, task_id=task_id,
                 actor_id=principal.user_id,

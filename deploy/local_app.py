@@ -5,6 +5,7 @@
 进程环境变量仍然优先。
 """
 import os
+from pathlib import Path
 
 from agent_platform.configuration.environment import load_env_files
 
@@ -16,8 +17,11 @@ from agent_platform.production import create_production_app  # noqa: E402
 from deploy.local_runtime import build_run_execution  # noqa: E402
 from deploy.local_storage import LocalFileObjectStorage  # noqa: E402
 
-_storage_root = os.environ.get(
-    "LOCAL_OBJECT_STORAGE_DIR", "/Users/longyi/.fde-local-data/files",
+# 默认落到仓库内 .local-data/，不再依赖某台机器的 macOS 绝对路径；
+# 需要换盘时仍可用 LOCAL_OBJECT_STORAGE_DIR 覆盖。
+_repo_root = Path(__file__).resolve().parents[1]
+_storage_root = os.environ.get("LOCAL_OBJECT_STORAGE_DIR") or str(
+    _repo_root / ".local-data" / "files"
 )
 
 app = create_production_app(

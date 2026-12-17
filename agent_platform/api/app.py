@@ -30,6 +30,7 @@ from agent_platform.api.identity import create_identity_router
 from agent_platform.api.identity_context import IdentityContextResolver
 from agent_platform.api.knowledge_memory import create_knowledge_memory_router
 from agent_platform.api.knowledge_upload import create_knowledge_upload_router
+from agent_platform.api.ledger import create_ledger_router
 from agent_platform.api.localization import create_locale_preferences_router
 from agent_platform.api.notifications import create_notifications_router
 from agent_platform.api.observability import create_observability_router
@@ -113,6 +114,7 @@ def create_platform_app(
     run_executor_resolver: Any | None = None,
     tool_effect_reconciliation_resolver: Any | None = None,
     approval_service: Any | None = None,
+    approval_lifecycle_resolver: Any | None = None,
     approval_authorizer: Any | None = None,
     approval_risk_resolver: Any | None = None,
     local_principal_resolver: Any | None = None,
@@ -181,6 +183,9 @@ def create_platform_app(
     finance_approval_service: Any | None = None,
     finance_approval_verifier: Any | None = None,
     finance_audit_writer: Any | None = None,
+    ledger_company_resolver: Any | None = None,
+    ledger_cost_resolver: Any | None = None,
+    ledger_authorizer: Any | None = None,
     publisher_key_registry: Any | None = None,
     publisher_key_authorizer: Any | None = None,
     auth_enabled: Any = ...,
@@ -648,6 +653,7 @@ def create_platform_app(
         app.include_router(create_approval_router(
             service=approval_service, authorize_approver=approval_authorizer,
             resolve_risk_level=approval_risk_resolver,
+            resolve_lifecycle=approval_lifecycle_resolver,
         ))
     if connection_factory is not None:
         app.include_router(create_notifications_router(
@@ -663,6 +669,24 @@ def create_platform_app(
             approval_service=finance_approval_service,
             verify_approval=finance_approval_verifier,
             audit_writer=finance_audit_writer or resource_audit_writer,
+        ))
+    ledger_configured = any(value is not None for value in (
+        ledger_company_resolver, ledger_cost_resolver, ledger_authorizer,
+    ))
+    if ledger_configured:
+        if (
+            ledger_company_resolver is None
+            or ledger_cost_resolver is None
+            or ledger_authorizer is None
+        ):
+            raise ValueError(
+                "ledger company/cost resolvers and authorizer must be configured together"
+            )
+        app.include_router(create_ledger_router(
+            resolve_principal=_principal_from_request,
+            authorize=ledger_authorizer,
+            company_ledger_resolver=ledger_company_resolver,
+            cost_ledger_resolver=ledger_cost_resolver,
         ))
     audit_configured = any(value is not None for value in (audit_reader, audit_authorizer, run_budget_audit_reader))
     if audit_configured:

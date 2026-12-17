@@ -1,6 +1,7 @@
 """Tenant-scoped human approval lifecycle for supervised tool execution."""
 from __future__ import annotations
 
+import inspect
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -143,7 +144,8 @@ class ApprovalService:
         return record.action_hash
 
     async def decide(self, *, tenant_id: str, approval_id: str,
-                     approver_id: str, approved: bool) -> bool:
+                     approver_id: str, approved: bool,
+                     confirm_self_approval: bool = False) -> bool:
         if not approver_id:
             raise ValueError("approver is required")
         record = await self.repository.get(tenant_id, approval_id)
@@ -160,8 +162,16 @@ class ApprovalService:
         allow_self_approval = False
         if record.requested_by == approver_id:
             predicate = self.self_approval_allowed
-            if predicate is None or not predicate(record):
+            permitted = predicate(record) if predicate is not None else False
+            if inspect.isawaitable(permitted):
+                permitted = await permitted
+            if not permitted:
                 raise PermissionError("requester cannot approve their own action")
+            # 单 owner 自审批必须每次显式确认，不能默认勾选/自动通过。
+            if not confirm_self_approval:
+                raise PermissionError(
+                    "self approval requires explicit confirmation on every decision"
+                )
             allow_self_approval = True
         if record.expires_at <= self.clock():
             return False
@@ -337,7 +347,8 @@ class PostgresApprovalRepository:
                      "approval.approve" if approved else "approval.reject",
                      f"approval:{approval_id}",row["action_hash"],
                      "succeeded" if approved else "denied",
-                     f"decision={'approved' if approved else 'rejected'};action={row['action']};resource={row['resource']}",
+                     f"decision={'approved' if approved else 'rejected'};action={row['action']};resource={row['resource']}"
+                     + (";self_approval=true" if allow_self_approval else ""),
                      str(row["run_id"]) if row["run_id"] else None),
                 )
                 return True

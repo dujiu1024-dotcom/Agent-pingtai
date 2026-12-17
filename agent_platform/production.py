@@ -18,6 +18,7 @@ from agent_platform.api.graph import GraphAccessScope
 from agent_platform.api.office import OfficeStateService, create_office_router
 from agent_platform.api.route_health import assert_production_extras_present
 from agent_platform.api.scheduler import create_scheduler_router
+from agent_platform.approval.approvers import tenant_has_single_approver
 from agent_platform.approval.policy import ActionRequest, RiskLevel
 from agent_platform.approval.postgres import PostgresApprovalVerifier, PostgresAuditReader
 from agent_platform.approval.service import ApprovalService, PostgresApprovalRepository
@@ -73,6 +74,7 @@ from agent_platform.i18n.preferences import (
     PostgresLocalePreferenceStore,
     TenantLocalePreferenceService,
 )
+from agent_platform.identity.bootstrap import ensure_local_owner
 from agent_platform.identity.models import Principal, ResourceRef
 from agent_platform.identity.postgres import PostgresIdentityRepository
 from agent_platform.identity.service import AuthorizationDenied, IdentityService
@@ -440,21 +442,24 @@ def create_production_app(
         resolve_sessions = None
         authorize_session = None
 
-    finance_self_approval = os.environ.get(
-        "AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL", "false",
-    ).strip().lower()
-    if finance_self_approval not in {"true", "false", "1", "0", "yes", "no"}:
-        raise RuntimeError("AGENT_PLATFORM_FINANCE_ALLOW_SELF_APPROVAL must be a boolean")
-    finance_self_approval_enabled = finance_self_approval in {"true", "1", "yes"}
+    async def single_owner_self_approval(record: Any) -> bool:
+        """单 owner 自审批：仅当租户确实只有一个可用审批人时成立。
+
+        第二个可用审批人一出现，计数立刻大于 1，自审批立即失效并回落到他人
+        审批。每次决策仍要求显式 confirm_self_approval。
+        """
+        permission_key = (
+            "finance.approve" if record.action == FINANCE_APPROVAL_ACTION
+            else "tool.execute"
+        )
+        return await tenant_has_single_approver(
+            connection_factory, tenant_id=record.tenant_id,
+            permission_key=permission_key,
+        )
 
     approval_service = ApprovalService(
         PostgresApprovalRepository(connection_factory),
-        self_approval_allowed=(
-            lambda record: (
-                finance_self_approval_enabled
-                and record.action == FINANCE_APPROVAL_ACTION
-            )
-        ),
+        self_approval_allowed=single_owner_self_approval,
     )
 
     finance_repository = PostgresFinanceLedgerRepository(connection_factory)
@@ -478,6 +483,11 @@ def create_production_app(
         return FinanceLedgerService(
             finance_repository, verify_approval=verify_finance_approval,
         )
+
+    async def resolve_cost_ledger(_principal: Any) -> Any:
+        # 成本账只读，直接使用共享的 PostgreSQL 配额存储；tenant 由路由从
+        # Principal 传入，客户端不能指定。
+        return quota_store
 
     async def authorize_finance(principal: Any, permission_key: str) -> bool:
         try:
@@ -1019,12 +1029,16 @@ def create_production_app(
         finance_approval_service=approval_service,
         finance_approval_verifier=verify_finance_approval,
         finance_audit_writer=finance_audit,
+        ledger_company_resolver=resolve_finance_service,
+        ledger_cost_resolver=resolve_cost_ledger,
+        ledger_authorizer=authorize_finance,
         registry_service_resolver=resolve_registry,
         registry_authorizer=authorize_registry,
         workflow_compiler_resolver=workflow_compiler_resolver,
         session_service_resolver=resolve_sessions,
         session_authorizer=authorize_session,
         approval_service=approval_service,
+        approval_lifecycle_resolver=resolve_run_lifecycle,
         approval_authorizer=authorize_approval,
         approval_risk_resolver=resolve_approval_risk,
         local_principal_resolver=local_principal_resolver,
@@ -1184,12 +1198,34 @@ def create_production_app(
         app.router.on_startup.append(scheduler_service.start)
         app.router.on_shutdown.append(scheduler_service.stop)
 
+    async def ensure_local_tenant_owner() -> None:
+        """本地单用户模式首次启动自动补租户与 owner，免手工 SQL。
+
+        本地部署没有交互式 bootstrap 步骤；缺租户/用户时所有请求都会在
+        ``resolve_local_principal`` 直接失败。这里幂等创建 tenant、owner、
+        membership、内置角色与 tenant_admin 绑定，已有账号不覆盖密码。
+        """
+        if not local_owner_email:
+            return
+        tenant_id = (local_tenant_id or "fde").strip()
+        connection = await connection_factory()
+        async with connection:
+            await ensure_local_owner(
+                connection,
+                tenant_id=tenant_id,
+                email=local_owner_email,
+                display_name=os.environ.get("LOCAL_OWNER_NAME") or None,
+                tenant_display_name=os.environ.get("LOCAL_TENANT_NAME") or None,
+            )
+
+    app.router.on_startup.append(ensure_local_tenant_owner)
+
     async def ensure_local_worker_budget() -> None:
         """本地单用户模式补齐 queue/default 与 worker_pool/local 并发预算。
 
-        批次扇出与任务 worker 共用同一并发池；缺少预算时两者都会被
-        “concurrency budget not configured” 直接拒绝，因此这里只在该本地
-        部署首次启动时补两条最长有效期的并发预算。
+        每个 Run 被 worker 领取时先占 queue 槽位、再占 worker_pool 槽位；
+        任一预算缺失都会抛 “concurrency budget not configured” 被直接拒绝，
+        因此这里只在该本地部署首次启动时补两条最长有效期的并发预算。
         """
         if not local_owner_email:
             return

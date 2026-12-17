@@ -15,8 +15,10 @@ import os
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from agent_platform.control_plane.agent_routing import FALLBACK_REASONS, ROUTING_REASONS
 from agent_platform.control_plane.registry import RegistryService
@@ -120,17 +122,34 @@ def _normalize_schedule(
     return scheduled_at, due_at
 
 
-def _usage_cost(usage: Any) -> float | None:
+def _usage_cost(usage: Any) -> str | None:
+    """Return cost as a decimal string; floats lose cents at scale."""
     if not isinstance(usage, Mapping):
         return None
     for key in ("cost_usd", "estimated_cost_usd", "total_cost_usd"):
         try:
-            value = float(usage[key])
-        except (KeyError, TypeError, ValueError):
+            value = Decimal(str(usage[key]))
+        except (KeyError, TypeError, ValueError, InvalidOperation):
             continue
-        if value >= 0:
-            return value
+        if value.is_finite() and value >= 0:
+            return format(value, "f")
     return None
+
+
+def _planned_date(value: Any) -> str | None:
+    """派生的只读计划日：due_at 在 Asia/Shanghai 的日期，不落库。"""
+    if value is None:
+        return None
+    if isinstance(value, str):
+        try:
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if not isinstance(value, datetime):
+        return None
+    if value.tzinfo is None or value.utcoffset() is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(ZoneInfo("Asia/Shanghai")).date().isoformat()
 
 
 def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -164,6 +183,7 @@ def _task_view(row: Mapping[str, Any]) -> dict[str, Any]:
         "duration_ms": duration_ms,
         "scheduled_at": _json_value(row.get("scheduled_at")),
         "due_at": _json_value(row.get("due_at")),
+        "planned_date": _planned_date(row.get("due_at")),
         "created_at": _json_value(row.get("created_at")),
         "updated_at": _json_value(row.get("updated_at")),
         "started_at": _json_value(started),
