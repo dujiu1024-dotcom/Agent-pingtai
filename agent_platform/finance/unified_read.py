@@ -38,7 +38,10 @@ class PostgresUnifiedLedgerReader:
 
         ``created_at`` is the real monotonic tiebreak inside the same instant:
         company rows use ``platform_finance_entries.created_at``, cost rows use
-        ``platform_usage_ledger.recorded_at`` (append-only insert time).
+        ``platform_usage_ledger.recorded_at`` (append-only insert time). Note
+        ``recorded_at`` is ``now()``, i.e. transaction start time: rows written in
+        one transaction share it, so it is only non-decreasing, never a sequence.
+        Exact ties are ordered by ``entry_id`` (byte order of the uuid).
         """
         if not 1 <= limit <= 200:
             raise ValueError("limit must be between 1 and 200")

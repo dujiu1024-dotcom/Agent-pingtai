@@ -16,7 +16,7 @@ import unittest
 from datetime import datetime, time, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 DSN = os.environ.get("AGENT_PLATFORM_TEST_DSN")
@@ -299,6 +299,59 @@ class LedgerContractTests(_LedgerBase):
                 params={"book": "all", "cursor": "eyJib29rIjogImJhZCJ9"},
             )
             self.assertEqual(bad_all.status_code, 400)
+
+    async def test_7_1_2_same_transaction_ties_use_entry_id(self):
+        """recorded_at 是 now()（事务开始时间）：同事务多行同值，靠 entry_id 定序。"""
+        run_id = await self._create_run()
+        start = datetime(2020, 1, 1, tzinfo=timezone.utc)
+        end = datetime(2030, 1, 1, tzinfo=timezone.utc)
+        await self.quota.put_budget(Budget(
+            tenant_id=self.tenant, scope_type="tenant", scope_id=self.tenant,
+            period_start=start, period_end=end,
+            hard_tokens=10**6, hard_cost_usd=Decimal("100"),
+        ))
+        stamp = datetime(2026, 12, 16, 6, 0, tzinfo=timezone.utc)
+        pairs = []
+        for _ in range(3):
+            reservation_id, event_id = str(uuid4()), str(uuid4())
+            await self.quota.reserve(QuotaReservation(
+                reservation_id=reservation_id, tenant_id=self.tenant, run_id=run_id,
+                scope_type="tenant", scope_id=self.tenant,
+                reserved_tokens=2, reserved_cost_usd=Decimal("0.01"),
+                created_at=datetime.now(timezone.utc), period_start=start, period_end=end,
+                reserved_input_tokens=1, reserved_output_tokens=1,
+            ))
+            pairs.append((reservation_id, event_id))
+        async with await self.connect() as conn:
+            async with conn.transaction():
+                for reservation_id, event_id in pairs:
+                    await conn.execute(
+                        """INSERT INTO platform_usage_ledger
+                           (event_id,reservation_id,tenant_id,run_id,model_key,
+                            input_tokens,output_tokens,cost_usd,source,occurred_at,recorded_at)
+                           VALUES (%s,%s,%s,%s,'tie-model',1,1,0.01000000,
+                                   'provider_reported',%s,%s)""",
+                        (event_id, reservation_id, self.tenant, run_id, stamp, stamp),
+                    )
+        async with await self._ledger_client() as client:
+            seen, cursor = [], None
+            while True:
+                params = {"book": "cost", "limit": 1}
+                if cursor:
+                    params["cursor"] = cursor
+                body = (await client.get(
+                    "/api/platform/v1/ledger/entries", params=params,
+                )).json()
+                seen.extend(body["items"])
+                cursor = body["next_cursor"]
+                if not body["has_more"]:
+                    break
+        self.assertEqual(len(seen), 3, "同 recorded_at 的三条必须被逐页取全")
+        self.assertEqual(len({item["entry_id"] for item in seen}), 3)
+        self.assertEqual(len({item["created_at"] for item in seen}), 1,
+                         "同一事务写入的 recorded_at 应相同")
+        ordered = [UUID(item["entry_id"]) for item in seen]
+        self.assertEqual(ordered, sorted(ordered), "同 recorded_at 时按 entry_id 定序")
 
     async def test_7_1_3_idempotent_replay_returns_same_entry_and_conflicts(self):
         key = f"idem-{uuid4().hex}"

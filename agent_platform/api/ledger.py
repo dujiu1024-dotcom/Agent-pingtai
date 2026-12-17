@@ -15,8 +15,9 @@ Read model rules (architect contract):
   ``(entry_date, created_at, entry_id)``, cost
   ``(occurred_at, created_at, entry_id)`` and all
   ``(occurred_at, created_at, book, entry_id)``. ``created_at`` is the real
-  intra-instant tiebreak (cost uses ``platform_usage_ledger.recorded_at``);
-  ``entry_id`` only breaks exact ties. Clients must not parse cursors.
+  intra-instant tiebreak (cost uses ``platform_usage_ledger.recorded_at``, which
+  is ``now()`` and therefore non-decreasing, not a sequence); ``entry_id`` only
+  breaks exact ties. Clients must not parse cursors.
 * money is a fixed-width decimal string (company 2 places, cost 8 places).
 """
 from __future__ import annotations
