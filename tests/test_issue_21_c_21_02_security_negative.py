@@ -194,7 +194,9 @@ class SecurityNegativeRegressionTests(unittest.IsolatedAsyncioTestCase):
             )
         self.assertEqual(self.executed, [])
         self.assertEqual(self.audit.records[-1]["outcome"], "denied")
-        self.assertEqual(self.audit.records[-1]["detail"], "RuntimeError")
+        self.assertEqual(
+            self.audit.records[-1]["detail"], "authorization=error:RuntimeError",
+        )
 
     async def test_write_ahead_audit_failure_prevents_tool_execution(self):
         class UnavailableAudit:

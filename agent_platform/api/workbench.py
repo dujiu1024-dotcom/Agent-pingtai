@@ -9,6 +9,7 @@ import logging
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Mapping, Protocol, Sequence
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
@@ -112,6 +113,19 @@ def _parse_optional_datetime(value: Any, field: str) -> datetime | None:
     return parsed
 
 
+def _today_match(item: Mapping[str, Any]) -> str | None:
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
+    matched: list[str] = []
+    for key, label in (("scheduled_at", "planned_date"), ("due_at", "due_at")):
+        try:
+            parsed = _parse_optional_datetime(item.get(key), key)
+        except HTTPException:
+            parsed = None
+        if parsed is not None and parsed.astimezone(ZoneInfo("Asia/Shanghai")).date() == today:
+            matched.append(label)
+    return "+".join(matched) if matched else None
+
+
 def create_workbench_router(
     *,
     features: Mapping[str, bool],
@@ -160,8 +174,10 @@ def create_workbench_router(
         ):
             if not 1 <= limit <= 200:
                 raise HTTPException(400, "limit must be between 1 and 200")
-            if due not in (None, "today", "overdue"):
-                raise HTTPException(422, "due must be today or overdue")
+            if due not in (None, "today", "overdue", "unscheduled"):
+                raise HTTPException(
+                    422, "due must be today, overdue or unscheduled",
+                )
             principal, service = await task_context(request, "*", "read")
             try:
                 list_kwargs: dict[str, Any] = {
@@ -181,9 +197,13 @@ def create_workbench_router(
                 )
             except PermissionError as exc:
                 raise HTTPException(403, str(exc)) from exc
+            rendered = [dict(item) for item in items]
+            if due == "today":
+                for item in rendered:
+                    item["matched_by"] = _today_match(item)
             return {
-                "items": [dict(item) for item in items],
-                "count": len(items),
+                "items": rendered,
+                "count": len(rendered),
                 "matched_by": due,
                 "unscheduled_count": unscheduled,
             }
@@ -197,6 +217,8 @@ def create_workbench_router(
                 raise HTTPException(400, "JSON object is required") from exc
             if not isinstance(body, dict):
                 raise HTTPException(400, "JSON object is required")
+            if "planned_date" in body:
+                raise HTTPException(422, "planned_date is server-derived and read-only")
             agent_id = str(body.get("agent_id") or "").strip()
             task_input = body.get("input")
             if not isinstance(task_input, dict) or not task_input:
@@ -302,6 +324,8 @@ def create_workbench_router(
                 raise HTTPException(400, "JSON object is required") from exc
             if not isinstance(body, Mapping):
                 raise HTTPException(400, "JSON object is required")
+            if "planned_date" in body:
+                raise HTTPException(422, "planned_date is server-derived and read-only")
             current = await service.get_task(
                 tenant_id=principal.tenant_id, task_id=task_id,
                 actor_id=principal.user_id,
@@ -319,6 +343,12 @@ def create_workbench_router(
                 if "due_at" in body
                 else _parse_optional_datetime(current.get("due_at"), "due_at")
             )
+            if current.get("status") == "running":
+                current_scheduled = _parse_optional_datetime(
+                    current.get("scheduled_at"), "scheduled_at",
+                )
+                if scheduled_at != current_scheduled:
+                    raise HTTPException(409, "running task cannot change scheduled_at")
             try:
                 updated = await service.reschedule_task(
                     tenant_id=principal.tenant_id, task_id=task_id,
@@ -329,6 +359,9 @@ def create_workbench_router(
                 raise HTTPException(403, str(exc)) from exc
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
+            except Exception as exc:
+                # 审计与变更在同一事务：审计写失败时变更未生效，按 503 暴露。
+                raise HTTPException(503, "task schedule audit failed") from exc
             if updated is None:
                 raise HTTPException(409, "task not found or already in a terminal state")
             return dict(updated)

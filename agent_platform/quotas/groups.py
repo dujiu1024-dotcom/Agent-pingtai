@@ -276,6 +276,7 @@ class QuotaReservationGroupService:
     async def settle_run(self, group: QuotaReservationGroup, *, model_key: str,
                          input_tokens: int, output_tokens: int, cost_usd: Decimal,
                          project_id: str | None = None, agent_id: str | None = None,
+                         task_id: str | None = None,
                          occurred_at: datetime | None = None, source: str = "provider_reported") -> UsageEvent:
         primary = next((r for r in group.reservations if r.scope_type == "tenant"),
                        group.reservations[0])
@@ -287,7 +288,7 @@ class QuotaReservationGroupService:
             tenant_id=group.tenant_id, run_id=group.run_id,
             model_key=model_key, input_tokens=input_tokens, output_tokens=output_tokens,
             cost_usd=cost_usd, occurred_at=event_time,
-            project_id=project_id, agent_id=agent_id, source=source,
+            project_id=project_id, agent_id=agent_id, task_id=task_id, source=source,
             root_run_id=group.root_run_id,
         )
         if isinstance(self.store, InMemoryQuotaStore):
@@ -298,11 +299,12 @@ class QuotaReservationGroupService:
                         existing_event.tenant_id, existing_event.run_id, existing_event.root_run_id,
                         existing_event.model_key, existing_event.input_tokens,
                         existing_event.output_tokens, existing_event.cost_usd,
-                        existing_event.project_id, existing_event.agent_id, existing_event.source,
+                        existing_event.project_id, existing_event.agent_id,
+                        existing_event.task_id, existing_event.source,
                     ) != (
                         event.tenant_id, event.run_id, event.root_run_id, event.model_key,
                         event.input_tokens, event.output_tokens, event.cost_usd,
-                        event.project_id, event.agent_id, event.source,
+                        event.project_id, event.agent_id, event.task_id, event.source,
                     ):
                         raise ValueError("reservation group was settled with different usage")
                     return existing_event
@@ -336,11 +338,11 @@ class QuotaReservationGroupService:
                             settled_row["model_key"], settled_row["input_tokens"],
                             settled_row["output_tokens"], Decimal(settled_row["cost_usd"]),
                             settled_row["project_id"], settled_row["agent_id"],
-                            settled_row["source"],
+                            settled_row.get("task_id"), settled_row["source"],
                         ) != (
                             event.tenant_id, event.run_id, event.model_key,
                             event.input_tokens, event.output_tokens, event.cost_usd,
-                            event.project_id, event.agent_id, event.source,
+                            event.project_id, event.agent_id, event.task_id, event.source,
                         ):
                             raise ValueError("reservation group was settled with different usage")
                         return UsageEvent(
@@ -352,6 +354,7 @@ class QuotaReservationGroupService:
                             cost_usd=Decimal(settled_row["cost_usd"]),
                             occurred_at=settled_row["occurred_at"],
                             project_id=settled_row["project_id"], agent_id=settled_row["agent_id"],
+                            task_id=settled_row.get("task_id"),
                             source=settled_row["source"],
                             root_run_id=str(settled_row["root_run_id"]) if settled_row.get("root_run_id") else group.root_run_id,
                         )

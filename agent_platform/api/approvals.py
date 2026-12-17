@@ -6,6 +6,7 @@ from typing import Any, Callable
 
 from fastapi import APIRouter, HTTPException, Request
 
+from agent_platform.approval.lifecycle_resume import resume_run_after_approval
 from agent_platform.approval.policy import RiskLevel
 from agent_platform.approval.service import ApprovalService
 from agent_platform.identity.models import Principal
@@ -13,7 +14,8 @@ from agent_platform.identity.models import Principal
 
 def create_approval_router(*, service: ApprovalService,
                            authorize_approver: Callable[[Principal, str, str], Any],
-                           resolve_risk_level: Callable[[Principal, str, str], Any]) -> APIRouter:
+                           resolve_risk_level: Callable[[Principal, str, str], Any],
+                           resolve_lifecycle: Callable[[Principal], Any] | None = None) -> APIRouter:
     router = APIRouter(prefix="/api/platform/v1/approvals", tags=["approvals"])
 
     def principal(request: Request) -> Principal:
@@ -68,6 +70,7 @@ def create_approval_router(*, service: ApprovalService,
             if await can_approve(actor, x.action, x.resource):
                 visible.append({
                     "approval_id": x.approval_id, "run_id": x.run_id,
+                    "task_id": x.task_id,
                     "action": x.action, "resource": x.resource,
                     "risk_level": x.risk_level, "requested_by": x.requested_by,
                     "status": x.status, "expires_at": x.expires_at.isoformat(),
@@ -87,6 +90,8 @@ def create_approval_router(*, service: ApprovalService,
             raise HTTPException(404, "approval not found")
         return {
             "approval_id": record.approval_id, "run_id": record.run_id,
+            # 归属主体是 Run；task_id 由 run 推导，存量行回落列值。
+            "task_id": record.task_id,
             "action": record.action, "resource": record.resource,
             "risk_level": record.risk_level, "action_hash": record.action_hash,
             "requested_by": record.requested_by, "decided_by": record.decided_by,
@@ -106,9 +111,15 @@ def create_approval_router(*, service: ApprovalService,
             approved = body.get("approved") if isinstance(body, dict) else None
             if not isinstance(approved, bool):
                 raise ValueError("approved must be boolean")
+            # 单 owner 自审批必须每次显式确认；缺省、字符串真值一律不算。
+            confirm_self_approval = (
+                body.get("confirm_self_approval") is True
+                if isinstance(body, dict) else False
+            )
             changed = await service.decide(
                 tenant_id=actor.tenant_id, approval_id=approval_id,
                 approver_id=actor.user_id, approved=approved,
+                confirm_self_approval=confirm_self_approval,
             )
         except PermissionError as exc:
             raise HTTPException(403, str(exc)) from exc
@@ -116,7 +127,19 @@ def create_approval_router(*, service: ApprovalService,
             raise HTTPException(400, str(exc)) from exc
         if not changed:
             raise HTTPException(409, "approval is expired, already decided, or unavailable")
-        return {"approval_id": approval_id, "status": "approved" if approved else "rejected"}
+        self_approval = record.requested_by == actor.user_id
+        run_resume = "not_requested"
+        if approved and record.run_id:
+            run_resume = await resume_run_after_approval(
+                resolve_lifecycle, actor, record.run_id,
+            )
+        return {
+            "approval_id": approval_id,
+            "status": "approved" if approved else "rejected",
+            "run_id": record.run_id,
+            "self_approval": self_approval,
+            "run_resume": run_resume,
+        }
 
     @router.post("/{approval_id}/revoke")
     async def revoke_approval(approval_id: str, request: Request):
