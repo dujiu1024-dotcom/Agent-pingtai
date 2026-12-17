@@ -10,6 +10,13 @@ from zoneinfo import ZoneInfo
 
 from agent_platform.runtime.lifecycle import _ALLOWED, RunSnapshot, RunStateStore, RunStatus
 
+# 「逾期」唯一判定口径：due_at 非空、早于当前时刻、任务未到终态。
+# 列表过滤与列表/详情的 is_overdue 投影都引用这一份，避免各写一套。
+_OVERDUE_SQL = (
+    "(due_at IS NOT NULL AND due_at<now() AND status NOT IN "
+    "('succeeded','failed','cancelled','timed_out'))"
+)
+
 
 def _normalize_schedule(
     scheduled_at: datetime | None, due_at: datetime | None,
@@ -204,7 +211,7 @@ class PostgresRunStateStore(RunStateStore):
     idempotency_key,request_digest,registry_snapshot,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
     scheduled_at,due_at,
-    (due_at IS NOT NULL AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')) AS is_overdue
+    {_OVERDUE_SQL} AS is_overdue
     FROM platform_runs WHERE tenant_id=%s AND task_id=%s"""
    params:list[Any]=[tenant_id,task_id]
    if actor_id is not None:
@@ -231,7 +238,7 @@ class PostgresRunStateStore(RunStateStore):
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
     scheduled_at,due_at,
-    (due_at IS NOT NULL AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')) AS is_overdue
+    {_OVERDUE_SQL} AS is_overdue
     FROM platform_runs WHERE tenant_id=%s AND created_by=%s AND idempotency_key=%s""",
     (tenant_id,actor_id,idempotency_key))
    row=await cur.fetchone()
@@ -239,7 +246,7 @@ class PostgresRunStateStore(RunStateStore):
 
  async def list_task_records(self, tenant_id:str, actor_id:str, *, limit:int=100,due:str|None=None)->list[dict[str,Any]]:
   if not 1<=limit<=200:raise ValueError("limit must be between 1 and 200")
-  if due not in (None,"today","overdue","unscheduled"):raise ValueError("due must be today, overdue or unscheduled")
+  if due not in (None,"today","overdue"):raise ValueError("due must be today or overdue")
   where="tenant_id=%s AND created_by=%s AND task_id IS NOT NULL"
   params:list[Any]=[tenant_id,actor_id]
   order="created_at DESC"
@@ -253,11 +260,8 @@ class PostgresRunStateStore(RunStateStore):
    ])
    order="COALESCE(scheduled_at,due_at) ASC"
   elif due=="overdue":
-   where+=" AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')"
+   where+=f" AND {_OVERDUE_SQL}"
    order="due_at ASC"
-  elif due=="unscheduled":
-   # 与 count_unscheduled_tasks 同口径：due_at IS NULL（无截止）。
-   where+=" AND due_at IS NULL"
   params.append(limit)
   c=await self._connect()
   async with c:
@@ -266,7 +270,7 @@ class PostgresRunStateStore(RunStateStore):
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
     scheduled_at,due_at,
-    (due_at IS NOT NULL AND due_at<now() AND status NOT IN ('succeeded','failed','cancelled','timed_out')) AS is_overdue
+    {_OVERDUE_SQL} AS is_overdue
     FROM platform_runs WHERE {where}
     ORDER BY {order} LIMIT %s""",tuple(params))
    rows=await cur.fetchall()
