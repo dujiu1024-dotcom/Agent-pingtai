@@ -118,6 +118,7 @@ from agent_platform.runtime.lifecycle import RunLifecycleManager
 from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
 from agent_platform.runtime.production_composition import (
     ProductionRunExecution,
+    create_pause_executor_resolver,
     load_trusted_run_execution_builder,
 )
 from agent_platform.runtime.replay import RunReplayService
@@ -1073,6 +1074,13 @@ def create_production_app(
         approval_risk_resolver=resolve_approval_risk,
         local_principal_resolver=local_principal_resolver,
         run_executor_resolver=(run_execution.run_executor_resolver if run_execution else None),
+        run_pause_executor_resolver=(
+            create_pause_executor_resolver(
+                run_store=run_execution.run_store,
+                executor_resolver=run_execution.run_executor_resolver,
+            )
+            if run_execution else None
+        ),
         task_service_resolver=(run_execution.task_service_resolver if run_execution else None),
         task_authorizer=(run_execution.task_authorizer if run_execution else None),
         task_worker=(run_execution.task_worker if run_execution else None),

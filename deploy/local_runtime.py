@@ -73,6 +73,7 @@ from agent_platform.tools.registry_tools import (
     REGISTRY_TOOL_HANDLERS,
     tool_schemas_for_llm,
 )
+from deploy.local_replay import ReplayToolTransport, replay_tools_enabled
 
 SECRET_REF = "secret://fde/models/sensenova"
 
@@ -566,9 +567,13 @@ def _build_model_router(
         ),
     })
     cost_estimator = CatalogModelCostEstimator(catalog)
+    base_transport: Any = OpenAICompatibleHTTPTransport()
+    # 本地/测试专用回放模型：只在显式启用时包一层脚本传输，生产不装配。
+    if replay_tools_enabled():
+        base_transport = ReplayToolTransport(base_transport)
     return OpenAICompatibleModelRouter(
         resolver=RegistryModelResolver(_EnvSecretResolver(), allow_insecure_loopback=True),
-        transport=_DemoAwareTransport(OpenAICompatibleHTTPTransport()),
+        transport=_DemoAwareTransport(base_transport),
         usage_recorder=PostgresModelUsageRecorder(
             connection_factory, cost_estimator=cost_estimator,
         ),
@@ -842,7 +847,11 @@ def _graph_factory(
         tenant_id = str(task_record.get("tenant_id") or "")
         run_id = str(task_record.get("run_id") or "")
         agent_id = str(task_record.get("agent_id") or "")
-        task_id = str(task_record["task_id"]) if task_record.get("task_id") else None
+        # 本地 Workbench 任务卡就是 platform_runs 行（task_id == run_id），
+        # platform_tasks 是旧的派工队列，Workbench 提交不会写这张表；审批若带
+        # task_id 会撞 platform_approvals_task_fk。审批改按 run 关联，任务卡
+        # 的暂停/续跑状态由 Run 的 paused/interrupted 状态体现。
+        approval_task_id: str | None = None
         session_id = task_record.get("session_id")  # 用于 assistant 内部查 DB 历史
         actor_id = str(
             task_record.get("created_by") or task_record.get("actor_id") or agent_id
@@ -1115,7 +1124,7 @@ def _graph_factory(
                                             f"{run_id}:r{round_idx}"
                                         ),
                                         approval_coordinator=approval_coordinator,
-                                        task_id=task_id,
+                                        task_id=approval_task_id,
                                     )
                                     tool_calls_history.append({
                                         "tool_name": "registry_list_agents",
@@ -1187,7 +1196,7 @@ def _graph_factory(
                                     arguments=tool_args,
                                 ),
                                 approval_coordinator=approval_coordinator,
-                                task_id=task_id,
+                                task_id=approval_task_id,
                             )
                             tool_calls_history.append({
                                 "tool_name": tool_name,

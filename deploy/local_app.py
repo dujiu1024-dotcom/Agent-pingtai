@@ -14,6 +14,10 @@ from agent_platform.configuration.environment import load_env_files
 load_env_files()
 
 from agent_platform.production import create_production_app  # noqa: E402
+from deploy.local_replay import (  # noqa: E402
+    replay_tools_enabled,
+    seed_local_replay_registry,
+)
 from deploy.local_runtime import build_run_execution  # noqa: E402
 from deploy.local_storage import LocalFileObjectStorage  # noqa: E402
 
@@ -30,3 +34,22 @@ app = create_production_app(
     local_owner_email=os.environ.get("LOCAL_OWNER_EMAIL"),
     local_tenant_id=os.environ.get("LOCAL_TENANT_ID", "fde"),
 )
+
+if replay_tools_enabled():
+    # 本地/测试专用回放种子的启动钩子；不开受控触发入口，生产入口没有这段。
+    import logging
+
+    from agent_platform.production_config import load_production_settings
+
+    async def _seed_local_replay() -> None:
+        settings = load_production_settings()
+        created = await seed_local_replay_registry(
+            dsn=settings.postgres_dsn,
+            tenant_id=os.environ.get("LOCAL_TENANT_ID", "fde"),
+        )
+        if created:
+            logging.getLogger("agent_platform.deploy.replay").warning(
+                "REPLAY/TEST DOUBLE seed ready: %s", created,
+            )
+
+    app.router.on_startup.append(_seed_local_replay)

@@ -112,6 +112,7 @@ def create_platform_app(
     run_budget_ledger_resolver: Any | None = None,
     run_budget_audit_reader: Any | None = None,
     run_executor_resolver: Any | None = None,
+    run_pause_executor_resolver: Any | None = None,
     tool_effect_reconciliation_resolver: Any | None = None,
     approval_service: Any | None = None,
     approval_lifecycle_resolver: Any | None = None,
@@ -803,6 +804,7 @@ def create_platform_app(
             resolve_details=run_detail_resolver,
             resolve_budget_ledger=run_budget_ledger_resolver,
             resolve_executor=run_executor_resolver,
+            resolve_pause=run_pause_executor_resolver,
             resolve_tool_effects=tool_effect_reconciliation_resolver,
         ))
     if run_replay_resolver is not None:
