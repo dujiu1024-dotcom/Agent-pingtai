@@ -81,7 +81,9 @@ describe('P0-6 home schedule entry', () => {
     expect(screen.getByRole('heading', { name: '日程' })).toBeTruthy()
     expect(await screen.findByText('整理账单')).toBeTruthy()
     expect(screen.getByText('今天该做')).toBeTruthy()
-    expect(screen.getByText('逾期')).toBeTruthy()
+    expect(
+      document.querySelector('.home-r3-schedule-overdue')?.textContent,
+    ).toBe('逾期')
     expect(screen.getByText('未排期')).toBeTruthy()
     expect(
       screen.getByRole('link', { name: /打开日程/ }).getAttribute('href'),
