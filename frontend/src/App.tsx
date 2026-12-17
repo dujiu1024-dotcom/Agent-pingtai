@@ -33,7 +33,7 @@ import { OperationsDashboard } from '@/components'
 import { AuthProvider } from '@/providers/AuthProvider'
 import { OfficeWorkspace } from '@/components/OfficeWorkspace'
 import { CostQualityCenter } from '@/features/quality-cost/CostQualityCenter'
-import { FinanceLedgerPage } from '@/features/finance/FinanceLedgerPage'
+import { LedgerPage } from '@/features/ledger/LedgerPage'
 import { QuickStartPage } from '@/features/quickstart/QuickStartPage'
 import { SystemOpsPage } from '@/features/admin/SystemOpsPage'
 import { AuditCenterPage } from '@/features/audit/AuditCenterPage'
@@ -560,10 +560,10 @@ function RouteGuard({
   )
 }
 
-/** Resolve the B2-01 default landing page and the B2-05 finance ledger page. */
+/** Resolve the B2-01 default landing page and the P0-5 ledger page. */
 export function resolveLandingPage(routePath: string): ReactElement | null {
   if (routePath === '/workspace/quickstart') return <QuickStartPage />
-  if (routePath === '/workspace/finance-ledger') return <FinanceLedgerPage />
+  if (routePath === '/workspace/finance-ledger') return <LedgerPage />
   return null
 }
 

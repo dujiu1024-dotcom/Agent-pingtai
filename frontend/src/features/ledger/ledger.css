@@ -1,0 +1,295 @@
+.ledger-page {
+  display: grid;
+  gap: 16px;
+}
+
+.ledger-heading {
+  align-items: flex-start;
+  gap: 18px;
+}
+
+.ledger-heading code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #eef3ff;
+  color: #3159b7;
+  font-size: 0.92em;
+}
+
+.ledger-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border, #e3e9f3);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ledger-book-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 9px;
+  background: #f2f5fb;
+}
+
+.ledger-book-tabs button {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #5d6a83;
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.ledger-book-tabs button.is-active {
+  background: #fff;
+  color: #2f6af0;
+  box-shadow: 0 2px 8px rgb(28 37 64 / 10%);
+}
+
+.ledger-field {
+  display: grid;
+  gap: 5px;
+  color: #64708a;
+  font-size: 11px;
+}
+
+.ledger-field input,
+.ledger-field select {
+  min-height: 34px;
+  padding: 0 9px;
+  border: 1px solid var(--border, #e3e9f3);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink, #1c2540);
+  font: inherit;
+  font-size: 12px;
+}
+
+.ledger-range-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-bottom: 9px;
+  color: #7a879e;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ledger-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.ledger-summary-group {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border, #e3e9f3);
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 4px 16px rgb(28 37 64 / 4%);
+}
+
+.ledger-summary-group header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ledger-summary-group header span {
+  color: var(--ink, #1c2540);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ledger-summary-group header small {
+  color: #7a879e;
+  font-size: 10.5px;
+}
+
+.ledger-summary-group dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.ledger-summary-group dl div {
+  display: grid;
+  gap: 4px;
+}
+
+.ledger-summary-group dt {
+  color: #77839a;
+  font-size: 11px;
+}
+
+.ledger-summary-group dd {
+  margin: 0;
+  color: var(--ink, #1c2540);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+}
+
+.ledger-summary-group dd.ledger-income {
+  color: #2f7a4f;
+}
+
+.ledger-summary-group dd.ledger-expense {
+  color: #b0442f;
+}
+
+.ledger-entries {
+  display: grid;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border, #e3e9f3);
+  border-radius: 12px;
+  background: #fff;
+}
+
+.ledger-entries-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ledger-entries-head h2 {
+  margin: 0;
+  color: var(--ink, #1c2540);
+  font-size: 15px;
+}
+
+.ledger-entries-head p {
+  margin: 4px 0 0;
+  color: #77839a;
+  font-size: 11px;
+}
+
+.ledger-entries-head .button-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+}
+
+.ledger-table-wrap {
+  overflow-x: auto;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ledger-table th,
+.ledger-table td {
+  padding: 10px 9px;
+  border-bottom: 1px solid #edf0f5;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ledger-table th {
+  color: #6d7a91;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.ledger-table td {
+  color: #37425a;
+}
+
+.ledger-table tbody tr:hover {
+  background: #fafbfe;
+}
+
+.ledger-table .ledger-amount-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ledger-table .ledger-nowrap {
+  white-space: nowrap;
+}
+
+.ledger-book-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.ledger-book-badge--company {
+  background: #eaf0ff;
+  color: #2f5fc4;
+}
+
+.ledger-book-badge--cost {
+  background: #f3ecff;
+  color: #7048b5;
+}
+
+.ledger-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #77839a;
+  font-size: 11px;
+}
+
+.ledger-pager .button-secondary {
+  height: 34px;
+  padding: 0 14px;
+}
+
+.ledger-note {
+  padding: 10px 12px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.ledger-note--warn {
+  border: 1px solid #f0dfb5;
+  background: #fffaf0;
+  color: #835f1e;
+}
+
+.ledger-footnote {
+  margin: 0;
+  color: #7a879e;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+@media (max-width: 900px) {
+  .ledger-heading {
+    display: grid;
+  }
+
+  .ledger-controls {
+    justify-content: flex-start;
+  }
+
+  .ledger-range-hint {
+    padding-bottom: 0;
+  }
+}
