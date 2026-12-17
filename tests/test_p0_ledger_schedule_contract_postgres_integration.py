@@ -38,6 +38,7 @@ if DSN:
     from agent_platform.finance.unified_read import PostgresUnifiedLedgerReader
     from agent_platform.identity.models import Principal
     from agent_platform.quotas.postgres import PostgresQuotaStore
+    from agent_platform.quotas.run_ledger import PostgresRunBudgetLedger
     from agent_platform.quotas.run_usage_view import RunBudgetUsageView
     from agent_platform.quotas.service import Budget, QuotaReservation, UsageEvent
     from agent_platform.runtime.postgres_lifecycle import PostgresRunStateStore
@@ -236,10 +237,18 @@ class LedgerContractTests(_LedgerBase):
         self.assertEqual(len(merged), 5, "3 页并集应覆盖全部 5 条")
         self.assertEqual(len({item["entry_id"] for item in merged}), 5, "翻页不得重复")
         keys = [
-            (datetime.fromisoformat(item["occurred_at"]), item["book"], item["entry_id"])
+            (
+                datetime.fromisoformat(item["occurred_at"]),
+                datetime.fromisoformat(item["created_at"]),
+                item["book"],
+                item["entry_id"],
+            )
             for item in merged
         ]
-        self.assertEqual(keys, sorted(keys), "all 必须按 (occurred_at, book, entry_id) 全局有序")
+        self.assertEqual(
+            keys, sorted(keys),
+            "all 必须按 (occurred_at, created_at, book, entry_id) 全局有序",
+        )
         self.assertEqual(merged[0]["book"], "company")
         self.assertEqual(merged[1]["book"], "company")
         self.assertEqual(merged[2]["occurred_at"], merged[1]["occurred_at"],
@@ -449,12 +458,60 @@ class LedgerContractTests(_LedgerBase):
             )).json()["items"]
         self.assertEqual(len(items), 1)
         self.assertEqual(items[0]["entry_id"], event_id)
-        view = RunBudgetUsageView(self.connect)
+        view = RunBudgetUsageView(self.connect, PostgresRunBudgetLedger(self.connect))
         report = await view.get_run_budget_report(self.tenant, run_id)
         self.assertIsNotNone(report)
+        self.assertEqual(report["source"], "quota_usage_ledger")
+        self.assertFalse(report["run_budget_enforced"])
         self.assertEqual(report["calls"][0]["call_id"], event_id)
         self.assertEqual(report["budget"]["actual_cost_usd"], items[0]["cost_usd"])
         self.assertEqual(report["budget"]["actual_cost_usd"], "1.23456789")
+
+        # 投影账户存在且与成本账一致：source 切到 run_budget_ledger，金额不变。
+        async with await self.connect() as conn:
+            await conn.execute(
+                """INSERT INTO platform_run_budget_accounts
+                   (tenant_id,run_id,max_tokens,max_cost_usd,reserved_tokens,
+                    reserved_cost_usd,actual_tokens,actual_cost_usd)
+                   VALUES (%s,%s,256,10,0,0,10,1.23456789)""",
+                (self.tenant, run_id),
+            )
+        matched = await view.get_run_budget_report(self.tenant, run_id)
+        self.assertEqual(matched["source"], "run_budget_ledger")
+        self.assertEqual(matched["budget"]["actual_cost_usd"], items[0]["cost_usd"])
+
+        # 账户与账本不一致：以成本账为准，并显式报出差异。
+        async with await self.connect() as conn:
+            await conn.execute(
+                "UPDATE platform_run_budget_accounts SET actual_cost_usd=9.99 "
+                "WHERE tenant_id=%s AND run_id=%s",
+                (self.tenant, run_id),
+            )
+        with self.assertLogs("agent_platform.quotas.run_usage_view", level="WARNING"):
+            mismatched = await view.get_run_budget_report(self.tenant, run_id)
+        self.assertEqual(mismatched["source"], "quota_usage_ledger")
+        self.assertEqual(mismatched["budget"]["actual_cost_usd"], "1.23456789")
+        self.assertEqual(
+            mismatched["account_mismatch"]["account_actual_cost_usd"], "9.99000000",
+        )
+
+        # 活跃预留只认同 tenant、未过期：过期 active 记录不得计入 reserved。
+        async with await self.connect() as conn:
+            await conn.execute(
+                """INSERT INTO platform_quota_reservations
+                   (reservation_id,tenant_id,run_id,scope_type,scope_id,period_start,
+                    reserved_tokens,reserved_cost_usd,status,expires_at,
+                    reserved_input_tokens,reserved_output_tokens)
+                   VALUES (%s,%s,%s,'tenant',%s,%s,10,5.00,'active',
+                           now()-interval '1 hour',5,5)""",
+                (str(uuid4()), self.tenant, run_id, self.tenant,
+                 datetime(2020, 1, 1, tzinfo=timezone.utc)),
+            )
+        expired = await view.get_run_budget_report(self.tenant, run_id)
+        self.assertEqual(expired["budget"]["reserved_cost_usd"], "0.00000000")
+        self.assertEqual(
+            expired["reservation_scope"], "tenant=self,status=active,expires_at>now()",
+        )
 
 
 class _StoreTaskService:

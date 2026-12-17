@@ -291,12 +291,17 @@ class PostgresQuotaStore:
         self, tenant_id: str, start: datetime, end: datetime, *,
         run_id: str | None = None, model_key: str | None = None,
         task_id: str | None = None,
-        cursor: tuple[datetime, str] | None = None, limit: int = 100,
+        cursor: tuple[datetime, str] | tuple[datetime, datetime, str] | None = None,
+        limit: int = 100,
     ) -> tuple[list[UsageEvent], bool]:
-        """Read the cost book with a stable ``(occurred_at, event_id)`` cursor.
+        """Read the cost book with a stable keyset cursor.
 
-        Offset pagination is deliberately not offered: usage rows are appended
-        continuously, so an offset would silently skip entries.
+        Current key is ``(occurred_at, recorded_at, event_id)``: ``recorded_at``
+        is the append-only insert timestamp and is the real intra-second
+        tiebreak, while ``event_id`` only breaks exact ties. The legacy
+        ``(occurred_at, event_id)`` pair is still accepted so old tokens keep
+        working. Offset pagination is deliberately not offered: usage rows are
+        appended continuously, so an offset would silently skip entries.
         """
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise ValueError("tenant_id is required")
@@ -313,31 +318,41 @@ class PostgresQuotaStore:
         for label, value in (("run_id", run_id), ("model_key", model_key), ("task_id", task_id)):
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"{label} filter must be a non-empty string")
-        cursor_time = cursor_id = None
+        cursor_time = cursor_recorded = cursor_id = None
         if cursor is not None:
-            if (
-                not isinstance(cursor, tuple) or len(cursor) != 2
-                or not isinstance(cursor[0], datetime) or cursor[0].tzinfo is None
-                or not isinstance(cursor[1], str) or not cursor[1].strip()
-            ):
-                raise ValueError("cursor must be a (timezone-aware occurred_at, event_id) pair")
-            cursor_time, cursor_id = cursor
+            valid = (
+                isinstance(cursor, tuple) and len(cursor) in (2, 3)
+                and isinstance(cursor[0], datetime) and cursor[0].tzinfo is not None
+                and isinstance(cursor[-1], str) and cursor[-1].strip()
+            )
+            if valid and len(cursor) == 3:
+                valid = isinstance(cursor[1], datetime) and cursor[1].tzinfo is not None
+            if not valid:
+                raise ValueError(
+                    "cursor must be (occurred_at, recorded_at, event_id) "
+                    "or the legacy (occurred_at, event_id) pair",
+                )
+            cursor_time, cursor_id = cursor[0], cursor[-1]
+            if len(cursor) == 3:
+                cursor_recorded = cursor[1]
         connection = await self._connection_factory()
         async with connection:
             cursor_row = await connection.execute(
                 """SELECT event_id,tenant_id,run_id,model_key,input_tokens,output_tokens,
                           cost_usd,occurred_at,project_id,agent_id,task_id,tool_calls,runtime_ms,
-                          storage_bytes,price_card_version,source,root_run_id
+                          storage_bytes,price_card_version,source,root_run_id,recorded_at
                    FROM platform_usage_ledger
                    WHERE tenant_id=%s AND occurred_at >= %s AND occurred_at < %s
                      AND (%s::text IS NULL OR run_id=%s)
                      AND (%s::text IS NULL OR model_key=%s)
                      AND (%s::text IS NULL OR task_id=%s)
-                     AND (%s::timestamptz IS NULL OR (occurred_at,event_id) > (%s::timestamptz,%s::uuid))
-                   ORDER BY occurred_at,event_id LIMIT %s""",
+                     AND (%s::timestamptz IS NULL
+                          OR (occurred_at,recorded_at,event_id) > (%s::timestamptz,%s::timestamptz,%s::uuid))
+                   ORDER BY occurred_at,recorded_at,event_id LIMIT %s""",
                 (
                     tenant_id, start, end, run_id, run_id, model_key, model_key,
-                    task_id, task_id, cursor_time, cursor_time, cursor_id, limit + 1,
+                    task_id, task_id, cursor_time, cursor_time, cursor_recorded,
+                    cursor_id, limit + 1,
                 ),
             )
             rows = await cursor_row.fetchall()
@@ -354,6 +369,7 @@ class PostgresQuotaStore:
                 tool_calls=row["tool_calls"],runtime_ms=row["runtime_ms"],
                 storage_bytes=row["storage_bytes"],price_card_version=row["price_card_version"],
                 source=row["source"],root_run_id=str(row["root_run_id"]) if row["root_run_id"] else str(row["run_id"]),
+                recorded_at=row.get("recorded_at"),
             )
             for row in rows
         ], has_more

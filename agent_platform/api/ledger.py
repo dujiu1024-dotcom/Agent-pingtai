@@ -12,8 +12,11 @@ Read model rules (architect contract):
   time. Company items additionally carry ``entry_date``.
 * every item carries ``book`` so clients never have to sniff field shapes;
 * cursors are opaque tokens. Internal keys are company
-  ``(entry_date, created_at, entry_id)``, cost ``(occurred_at, entry_id)`` and
-  all ``(occurred_at, book, entry_id)``.
+  ``(entry_date, created_at, entry_id)``, cost
+  ``(occurred_at, created_at, entry_id)`` and all
+  ``(occurred_at, created_at, book, entry_id)``. ``created_at`` is the real
+  intra-instant tiebreak (cost uses ``platform_usage_ledger.recorded_at``);
+  ``entry_id`` only breaks exact ties. Clients must not parse cursors.
 * money is a fixed-width decimal string (company 2 places, cost 8 places).
 """
 from __future__ import annotations
@@ -198,11 +201,13 @@ def _company_entry(entry: Any, tenant_id: str) -> dict[str, Any]:
 
 
 def _cost_entry(event: Any, tenant_id: str) -> dict[str, Any]:
+    recorded = getattr(event, "recorded_at", None) or event.occurred_at
     return {
         "book": "cost",
         "tenant_id": tenant_id,
         "entry_id": event.event_id,
         "occurred_at": event.occurred_at.astimezone(timezone.utc).isoformat(),
+        "created_at": recorded.astimezone(timezone.utc).isoformat(),
         "currency": "USD",
         "cost_usd": _money(event.cost_usd, COST_SCALE),
         "run_id": event.run_id,
@@ -248,6 +253,9 @@ def _union_entry(row: dict[str, Any], tenant_id: str) -> dict[str, Any]:
         "tenant_id": tenant_id,
         "entry_id": row["entry_id"],
         "occurred_at": occurred_text,
+        "created_at": (
+            row["created_at"].isoformat() if row["created_at"] else occurred_text
+        ),
         "currency": "USD",
         "cost_usd": _money(row["cost_usd"], COST_SCALE),
         "run_id": row["run_id"],
@@ -488,10 +496,12 @@ async def _cost_entries(
     start, end = _cost_range(date_from, date_to)
     cursor = None
     if decoded is not None:
-        cursor = (
-            _cursor_datetime(decoded.get("occurred_at"), "occurred_at"),
-            _require_id(decoded.get("entry_id")),
+        occurred = _cursor_datetime(decoded.get("occurred_at"), "occurred_at")
+        recorded = (
+            _cursor_datetime(decoded.get("created_at"), "created_at")
+            if decoded.get("created_at") else occurred  # 兼容旧 token
         )
+        cursor = (occurred, recorded, _require_id(decoded.get("entry_id")))
     try:
         rows, has_more = await reader.list_usage_page(
             actor.tenant_id, start, end,
@@ -503,8 +513,10 @@ async def _cost_entries(
     next_cursor = None
     if has_more and rows:
         last = rows[-1]
+        recorded = getattr(last, "recorded_at", None) or last.occurred_at
         next_cursor = encode_cursor({
             "occurred_at": last.occurred_at.astimezone(timezone.utc).isoformat(),
+            "created_at": recorded.astimezone(timezone.utc).isoformat(),
             "entry_id": last.event_id,
         })
     return {
@@ -531,11 +543,12 @@ async def _all_entries(
         book = decoded.get("book")
         if book not in ("company", "cost"):
             raise HTTPException(400, "invalid pagination cursor")
-        cursor = (
-            _cursor_datetime(decoded.get("occurred_at"), "occurred_at"),
-            book,
-            _require_id(decoded.get("entry_id")),
-        )
+        occurred = _cursor_datetime(decoded.get("occurred_at"), "occurred_at")
+        if "created_at" in decoded:
+            created = _cursor_datetime(decoded.get("created_at"), "created_at")
+        else:  # 兼容旧 token：没有 created_at 时退回 occurred_at
+            created = occurred
+        cursor = (occurred, created, book, _require_id(decoded.get("entry_id")))
     try:
         rows, has_more = await reader.list_entries(
             actor.tenant_id,
@@ -551,6 +564,11 @@ async def _all_entries(
         last = rows[-1]
         next_cursor = encode_cursor({
             "occurred_at": last["occurred_at"].astimezone(timezone.utc).isoformat(),
+            "created_at": (
+                last["created_at"].astimezone(timezone.utc).isoformat()
+                if last.get("created_at") else
+                last["occurred_at"].astimezone(timezone.utc).isoformat()
+            ),
             "book": last["book"],
             "entry_id": last["entry_id"],
         })

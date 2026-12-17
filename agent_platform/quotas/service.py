@@ -129,6 +129,7 @@ class UsageEvent:
     price_card_version: str | None = None
     source: str = "estimated"
     root_run_id: str | None = None
+    recorded_at: datetime | None = None
 
     def __post_init__(self) -> None:
         if not self.event_id or not self.tenant_id or not self.run_id or not self.model_key:

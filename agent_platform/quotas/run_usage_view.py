@@ -13,12 +13,14 @@ only known at quota-scope level stay ``None`` instead of being guessed.
 """
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 COST_SCALE = 8
+logger = logging.getLogger(__name__)
 
 
 def _money(value: Any) -> str:
@@ -27,7 +29,20 @@ def _money(value: Any) -> str:
 
 
 class RunBudgetUsageView:
-    """Tenant-scoped Run budget report with a cost-ledger fallback."""
+    """Tenant-scoped Run budget report with a cost-ledger fallback.
+
+    Contract constraints:
+
+    * strict read-only. Nothing in the enforcement path may import or call this
+      view; ``max_*``/``remaining_*`` are ``None`` in the fallback and must never
+      be treated as 0 or as unlimited by callers;
+    * ``source`` is exactly ``run_budget_ledger`` or ``quota_usage_ledger``;
+    * the append-only cost ledger is the single source of truth. A Run budget
+      account is only a projection of it: when the two disagree the cost ledger
+      wins, the disagreement is logged, and the response reports it;
+    * fallback reservations are restricted to the same tenant, ``status='active'``
+      and ``expires_at > now()``.
+    """
 
     def __init__(self, connection_factory: Any, run_budget_ledger: Any | None = None) -> None:
         self._connection_factory = connection_factory
@@ -35,14 +50,36 @@ class RunBudgetUsageView:
 
     async def get_run_budget_report(self, tenant_id: str, run_id: str) -> dict[str, Any] | None:
         UUID(run_id)
+        usage_report = None
         if self._run_budget_ledger is not None:
             try:
                 report = await self._run_budget_ledger.get_run_budget_report(tenant_id, run_id)
             except KeyError:
                 report = None
             if report is not None:
+                usage_report = await self._usage_backed_report(tenant_id, run_id)
+                if usage_report is None:
+                    return None
+                account_cost = Decimal(str(report["budget"]["actual_cost_usd"]))
+                ledger_cost = Decimal(str(usage_report["budget"]["actual_cost_usd"]))
+                if account_cost != ledger_cost:
+                    logger.warning(
+                        "run budget account disagrees with cost ledger; using ledger "
+                        "tenant=%s run=%s account_actual_cost_usd=%s ledger_actual_cost_usd=%s",
+                        tenant_id, run_id, account_cost, ledger_cost,
+                    )
+                    usage_report["account_mismatch"] = {
+                        "account_actual_cost_usd": _money(account_cost),
+                        "ledger_actual_cost_usd": _money(ledger_cost),
+                        "authoritative": "quota_usage_ledger",
+                    }
+                    return usage_report
                 report["source"] = "run_budget_ledger"
+                report["read_only"] = True
+                report["run_budget_enforced"] = False
                 return report
+        if usage_report is not None:
+            return usage_report
         return await self._usage_backed_report(tenant_id, run_id)
 
     async def snapshot(self, tenant_id: str, run_id: str) -> Any:
@@ -84,7 +121,8 @@ class RunBudgetUsageView:
             cursor = await connection.execute(
                 """SELECT scope_type,scope_id,reserved_tokens,reserved_cost_usd,status
                    FROM platform_quota_reservations
-                   WHERE tenant_id=%s AND run_id=%s AND status='active'""",
+                   WHERE tenant_id=%s AND run_id=%s AND status='active'
+                     AND expires_at > now()""",
                 (tenant_id, UUID(run_id)),
             )
             reservations = await cursor.fetchall()
@@ -122,6 +160,9 @@ class RunBudgetUsageView:
             "tenant_id": tenant_id,
             "run_id": run_id,
             "source": "quota_usage_ledger",
+            "read_only": True,
+            "run_budget_enforced": False,
+            "reservation_scope": "tenant=self,status=active,expires_at>now()",
             "budget": {
                 "max_tokens": None,
                 "max_cost_usd": None,

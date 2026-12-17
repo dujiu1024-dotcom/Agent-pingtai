@@ -31,9 +31,15 @@ class PostgresUnifiedLedgerReader:
         run_id: str | None = None,
         model_key: str | None = None,
         task_id: str | None = None,
-        cursor: tuple[datetime, str, str] | None = None,
+        cursor: tuple[datetime, datetime, str, str] | None = None,
         limit: int = 50,
     ) -> tuple[list[dict[str, Any]], bool]:
+        """Union both books ordered by ``(occurred_at, created_at, book, entry_id)``.
+
+        ``created_at`` is the real monotonic tiebreak inside the same instant:
+        company rows use ``platform_finance_entries.created_at``, cost rows use
+        ``platform_usage_ledger.recorded_at`` (append-only insert time).
+        """
         if not 1 <= limit <= 200:
             raise ValueError("limit must be between 1 and 200")
         params: list[Any] = [
@@ -113,10 +119,10 @@ class PostgresUnifiedLedgerReader:
         ])
         if cursor is not None:
             sql += """
-               AND (occurred_at, book, entry_id) > (%s::timestamptz, %s, %s)
+               AND (occurred_at, created_at, book, entry_id) > (%s::timestamptz, %s::timestamptz, %s, %s)
             """
-            params.extend([cursor[0], cursor[1], cursor[2]])
-        sql += " ORDER BY occurred_at ASC, book ASC, entry_id ASC LIMIT %s"
+            params.extend([cursor[0], cursor[1], cursor[2], cursor[3]])
+        sql += " ORDER BY occurred_at ASC, created_at ASC, book ASC, entry_id ASC LIMIT %s"
         params.append(limit + 1)
 
         connection = await self._connect()
