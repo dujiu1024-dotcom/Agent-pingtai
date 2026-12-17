@@ -299,9 +299,10 @@ class PostgresQuotaStore:
         Current key is ``(occurred_at, recorded_at, event_id)``: ``recorded_at``
         is the append-only insert timestamp and is the real intra-second
         tiebreak, while ``event_id`` only breaks exact ties. The legacy
-        ``(occurred_at, event_id)`` pair is still accepted so old tokens keep
-        working. Offset pagination is deliberately not offered: usage rows are
-        appended continuously, so an offset would silently skip entries.
+        ``(occurred_at, event_id)`` pair is still accepted and pages by that
+        older key, so old tokens neither return an empty page nor repeat the
+        cursor row. Offset pagination is deliberately not offered: usage rows
+        are appended continuously, so an offset would silently skip entries.
         """
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             raise ValueError("tenant_id is required")
@@ -319,6 +320,8 @@ class PostgresQuotaStore:
             if value is not None and (not isinstance(value, str) or not value.strip()):
                 raise ValueError(f"{label} filter must be a non-empty string")
         cursor_time = cursor_recorded = cursor_id = None
+        cursor_clause = ""
+        cursor_params: tuple[Any, ...] = ()
         if cursor is not None:
             valid: bool = (
                 isinstance(cursor, tuple) and len(cursor) in (2, 3)
@@ -335,6 +338,20 @@ class PostgresQuotaStore:
             cursor_time, cursor_id = cursor[0], cursor[-1]
             if len(cursor) == 3:
                 cursor_recorded = cursor[1]
+        if cursor_recorded is None:
+            # 旧二元组游标没有 recorded_at：按旧升序键翻页，否则
+            # (a,b,c) > (t,NULL,id) 恒为 NULL 会直接返回空页；用 occurred_at
+            # 顶替 recorded_at 又会把游标行本身再翻出来（recorded_at 更晚）。
+            cursor_clause = (
+                "AND (occurred_at,event_id) > (%s::timestamptz,%s::uuid) "
+            )
+            cursor_params = (cursor_time, cursor_id)
+        else:
+            cursor_clause = (
+                "AND (occurred_at,recorded_at,event_id)"
+                " > (%s::timestamptz,%s::timestamptz,%s::uuid) "
+            )
+            cursor_params = (cursor_time, cursor_recorded, cursor_id)
         connection = await self._connection_factory()
         async with connection:
             cursor_row = await connection.execute(
@@ -346,13 +363,12 @@ class PostgresQuotaStore:
                      AND (%s::text IS NULL OR run_id=%s)
                      AND (%s::text IS NULL OR model_key=%s)
                      AND (%s::text IS NULL OR task_id=%s)
-                     AND (%s::timestamptz IS NULL
-                          OR (occurred_at,recorded_at,event_id) > (%s::timestamptz,%s::timestamptz,%s::uuid))
-                   ORDER BY occurred_at,recorded_at,event_id LIMIT %s""",
+                   """
+                + cursor_clause
+                + "ORDER BY occurred_at,recorded_at,event_id LIMIT %s",
                 (
                     tenant_id, start, end, run_id, run_id, model_key, model_key,
-                    task_id, task_id, cursor_time, cursor_time, cursor_recorded,
-                    cursor_id, limit + 1,
+                    task_id, task_id, *cursor_params, limit + 1,
                 ),
             )
             rows = await cursor_row.fetchall()

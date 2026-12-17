@@ -505,11 +505,16 @@ async def _cost_entries(
     cursor = None
     if decoded is not None:
         occurred = _cursor_datetime(decoded.get("occurred_at"), "occurred_at")
-        recorded = (
-            _cursor_datetime(decoded.get("created_at"), "created_at")
-            if decoded.get("created_at") else occurred  # 兼容旧 token
-        )
-        cursor = (occurred, recorded, _require_id(decoded.get("entry_id")))
+        entry_id = _require_id(decoded.get("entry_id"))
+        if decoded.get("created_at"):
+            cursor = (
+                occurred,
+                _cursor_datetime(decoded.get("created_at"), "created_at"),
+                entry_id,
+            )
+        else:
+            # 兼容旧 token：没有 created_at，按旧二元组键翻页。
+            cursor = (occurred, entry_id)
     try:
         rows, has_more = await reader.list_usage_page(
             actor.tenant_id, start, end,

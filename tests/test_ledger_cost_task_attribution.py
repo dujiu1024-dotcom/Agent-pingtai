@@ -98,6 +98,60 @@ class SettleTaskAttributionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(params[8], "task-a")
 
 
+class _KeysetConnection(_Connection):
+    """在内存里按 platform_usage_ledger 的 keyset 条件分页。
+
+    按 SQL 里实际出现的游标子句判断当前是三元组还是旧二元组语义；没有游标
+    子句时表示第一页。参数位次与实现完全一致。
+    """
+
+    # 参数顺序：tenant,start,end,run,run,model,model,task,task,
+    #           [cursor_time,(cursor_recorded,),cursor_id,]limit
+    _TENANT, _START, _END = 0, 1, 2
+    _RUN, _MODEL, _TASK = 3, 5, 7
+
+    def __init__(self, rows):
+        super().__init__(rows=rows)
+        self.stored = sorted(
+            rows, key=lambda row: (row["occurred_at"], row["recorded_at"], row["event_id"]),
+        )
+
+    async def execute(self, sql, params=None):
+        self.calls.append((" ".join(str(sql).split()), params))
+        start, end = params[self._START], params[self._END]
+        run_id, model_key, task_id = params[self._RUN], params[self._MODEL], params[self._TASK]
+        legacy = "(occurred_at,event_id) >" in sql
+        keyed = "(occurred_at,recorded_at,event_id) >" in sql
+        limit = params[-1]
+        cursor_time = cursor_recorded = cursor_id = None
+        if legacy:
+            cursor_time, cursor_id = params[-3], params[-2]
+        elif keyed:
+            cursor_time, cursor_recorded, cursor_id = params[-4], params[-3], params[-2]
+        page = []
+        for row in self.stored:
+            if row["tenant_id"] != params[self._TENANT]:
+                continue
+            if not start <= row["occurred_at"] < end:
+                continue
+            if run_id is not None and row["run_id"] != run_id:
+                continue
+            if model_key is not None and row["model_key"] != model_key:
+                continue
+            if task_id is not None and row["task_id"] != task_id:
+                continue
+            if cursor_time is not None:
+                if legacy:
+                    if (row["occurred_at"], row["event_id"]) <= (cursor_time, cursor_id):
+                        continue
+                elif (row["occurred_at"], row["recorded_at"], row["event_id"]) <= (
+                    cursor_time, cursor_recorded, cursor_id,
+                ):
+                    continue
+            page.append(row)
+        return _Cursor(rows=page[:limit])
+
+
 class CostPaginationTests(unittest.IsolatedAsyncioTestCase):
     async def test_list_usage_page_uses_keyset_cursor_and_limit_plus_one(self):
         rows = [_usage_row(event_id=f"00000000-0000-0000-0000-00000000000{i}") for i in range(3)]
@@ -113,14 +167,66 @@ class CostPaginationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(page), 2)
         self.assertEqual(page[0].task_id, "task-a")
         sql, params = connection.calls[0]
-        self.assertIn(
-            "(occurred_at,recorded_at,event_id) > (%s::timestamptz,%s::timestamptz,%s::uuid)",
-            sql,
-        )
+        # 旧二元组游标按旧升序键翻页，既不返回空页，也不会把游标行再翻出来。
+        self.assertIn("(occurred_at,event_id) > (%s::timestamptz,%s::uuid)", sql)
         self.assertIn("ORDER BY occurred_at,recorded_at,event_id", sql)
         self.assertNotIn("OFFSET", sql.upper())
-        # 两元组是旧游标：只带 (occurred_at, event_id)，recorded_at 留空。
-        self.assertEqual(params[-3:], (None, cursor[1], 3))
+        self.assertEqual(params[-3:], (cursor[0], cursor[1], 3))
+
+    async def test_legacy_two_tuple_cursor_keeps_paging_in_full_order(self):
+        rows = [
+            _usage_row(
+                event_id=f"00000000-0000-0000-0000-00000000000{i}",
+                occurred_at=NOW + timedelta(minutes=i),
+                recorded_at=NOW + timedelta(minutes=i, seconds=1),
+            )
+            for i in range(5)
+        ]
+        connection = _KeysetConnection(rows)
+        store = _store(connection)
+        full_order = [row["event_id"] for row in connection.stored]
+
+        seen: list[str] = []
+        cursor: tuple[datetime, str] | None = None
+        for _ in range(len(rows) + 1):
+            page, has_more = await store.list_usage_page(
+                "tenant-a", NOW - timedelta(days=1), NOW + timedelta(days=1),
+                task_id="task-a", cursor=cursor, limit=2,
+            )
+            seen.extend(event.event_id for event in page)
+            if not has_more:
+                break
+            # 旧二元组游标：只带 (occurred_at, event_id)。
+            cursor = (page[-1].occurred_at, page[-1].event_id)
+
+        self.assertEqual(seen, full_order)
+
+    async def test_three_tuple_cursor_keeps_paging_in_full_order(self):
+        rows = [
+            _usage_row(
+                event_id=f"00000000-0000-0000-0000-00000000000{i}",
+                occurred_at=NOW + timedelta(minutes=i),
+                recorded_at=NOW + timedelta(minutes=i, seconds=1),
+            )
+            for i in range(5)
+        ]
+        connection = _KeysetConnection(rows)
+        store = _store(connection)
+        full_order = [row["event_id"] for row in connection.stored]
+
+        seen: list[str] = []
+        cursor: tuple[datetime, datetime, str] | None = None
+        for _ in range(len(rows) + 1):
+            page, has_more = await store.list_usage_page(
+                "tenant-a", NOW - timedelta(days=1), NOW + timedelta(days=1),
+                task_id="task-a", cursor=cursor, limit=2,
+            )
+            seen.extend(event.event_id for event in page)
+            if not has_more:
+                break
+            cursor = (page[-1].occurred_at, page[-1].recorded_at, page[-1].event_id)
+
+        self.assertEqual(seen, full_order)
 
     async def test_invalid_cursor_is_rejected(self):
         with self.assertRaises(ValueError):
