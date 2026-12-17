@@ -206,7 +206,7 @@ class PostgresRunStateStore(RunStateStore):
  async def get_task_record(self, tenant_id:str, task_id:str, *, actor_id:str|None=None)->dict[str,Any]|None:
   c=await self._connect()
   async with c:
-   query="""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
+   query=f"""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,registry_snapshot,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
@@ -233,7 +233,7 @@ class PostgresRunStateStore(RunStateStore):
  async def get_task_by_idempotency(self,tenant_id:str,actor_id:str,idempotency_key:str)->dict[str,Any]|None:
   c=await self._connect()
   async with c:
-   cur=await c.execute("""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
+   cur=await c.execute(f"""SELECT tenant_id,run_id,task_id,project_id,session_id,agent_id,agent_version,template_id,
     template_version,workflow_id,status,priority,input,output,usage,trace_id,created_by,retry_of_run_id,
     idempotency_key,request_digest,started_at,finished_at,created_at,updated_at,
     checkpoint_ref,last_error,registry_snapshot_digest,dispatch_ready,routing_reason,routing_rule_id,routing_matched_pattern,
